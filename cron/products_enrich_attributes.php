@@ -1,0 +1,407 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Cron: products_enrich_attributes.php
+ * 
+ * Analizuje dane produktów (raw_json, name, description) i wyciąga cechy.
+ * Zapisuje je w tabeli product_attributes.
+ * 
+ * Funkcje:
+ * - Inkrementalne przetwarzanie (state file)
+ * - Obsługa CLI: --reset, --shoper_id=XXXX
+ * - Cleanup: usuwa stare atrybuty enrich_regex
+ * - Precyzyjne regexy dla: producer_code, tech specs
+ * 
+ * Usage:
+ *   php83 integrator/cron/products_enrich_attributes.php
+ *   php83 integrator/cron/products_enrich_attributes.php --reset
+ *   php83 integrator/cron/products_enrich_attributes.php --shoper_id=5116
+ * 
+ * Debug:
+ *   SELECT p.shoper_product_id, p.sku, pa.* FROM products p JOIN product_attributes pa ON pa.product_id=p.id WHERE p.shoper_product_id=5116;
+ */
+
+$startTime = microtime(true);
+ob_start();
+
+$config = require __DIR__ . '/../config.php';
+require_once __DIR__ . '/../lib/Db.php';
+require_once __DIR__ . '/../lib/Logger.php';
+require_once __DIR__ . '/../lib/CronLock.php';
+
+// Parse CLI args
+$options = getopt('', ['reset', 'shoper_id:']);
+$resetMode = isset($options['reset']);
+$debugShoperId = isset($options['shoper_id']) ? (int) $options['shoper_id'] : null;
+
+try {
+    // Inicjalizacja klas
+    $db = new Db($config['db'] ?? []);
+    $pdo = $db->pdo();
+    $logger = new Logger($pdo);
+    $lock = new CronLock($pdo);
+
+    // CronLock acquire
+    if (!$lock->acquire('products_enrich_attributes', 0)) {
+        echo "LOCKED\n";
+        $logger->info('products_enrich_attributes', 'LOCKED', ['status' => 'locked'], 0);
+        exit(0);
+    }
+
+    try {
+        // Config parameters
+        $limit = (int) ($config['shoper']['products_enrich_limit'] ?? 500);
+        if ($limit < 1)
+            $limit = 500;
+
+        // Supported Keys Logic
+        $supportedKeys = [
+            'condition',
+            'ean',
+            'brand',
+            'cross_section_mm2',
+            'cores',
+            'length_m',
+            'producer_code'
+        ];
+
+        // State file logic (JSON)
+        $logDir = __DIR__ . '/../logs';
+        if (!is_dir($logDir)) {
+            mkdir($logDir, 0755, true);
+        }
+        $stateFile = $logDir . '/.products_enrich_attributes.state.json';
+
+        if ($resetMode) {
+            echo "RESET MODE: Deleting state file.\n";
+            if (file_exists($stateFile)) {
+                unlink($stateFile);
+            }
+        }
+
+        $lastUpdatedAt = '1970-01-01 00:00:00';
+        $lastId = 0;
+
+        // Skip state loading if in debug mode (single product)
+        if ($debugShoperId === null) {
+            if (file_exists($stateFile)) {
+                $content = file_get_contents($stateFile);
+                $stateData = json_decode($content, true);
+                if (is_array($stateData)) {
+                    $lastUpdatedAt = $stateData['last_updated_at'] ?? '1970-01-01 00:00:00';
+                    $lastId = (int) ($stateData['last_id'] ?? 0);
+                }
+            }
+            echo "MODE: Batch\n";
+            echo "START_LIMIT: $limit\n";
+            echo "STATE: updated_at=$lastUpdatedAt, id=$lastId\n";
+        } else {
+            echo "MODE: Single Product (shoper_id=$debugShoperId)\n";
+        }
+
+        // Log file
+        $logFile = $logDir . '/products_enrich_attributes.log';
+        file_put_contents($logFile, date('Y-m-d H:i:s') . " START" . ($debugShoperId !== null ? " shoper_id=$debugShoperId" : " limit=$limit state=[$lastUpdatedAt, $lastId]") . "\n", FILE_APPEND);
+
+        // Fetch products
+        if ($debugShoperId !== null) {
+            $stmt = $pdo->prepare("
+                SELECT id, sku, name, raw_json, updated_at, shoper_product_id
+                FROM products
+                WHERE shoper_product_id = :shoper_id
+                LIMIT 1
+            ");
+            $stmt->bindValue(':shoper_id', $debugShoperId, PDO::PARAM_INT);
+            $stmt->execute();
+        } else {
+            $stmt = $pdo->prepare("
+                SELECT id, sku, name, raw_json, updated_at, shoper_product_id
+                FROM products
+                WHERE (updated_at > :last_updated_at)
+                OR (updated_at = :last_updated_at AND id > :last_id)
+                ORDER BY updated_at ASC, id ASC
+                LIMIT :limit
+            ");
+            $stmt->bindValue(':last_updated_at', $lastUpdatedAt);
+            $stmt->bindValue(':last_id', $lastId, PDO::PARAM_INT);
+            $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
+            $stmt->execute();
+        }
+
+        $products = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $totalProducts = count($products);
+
+        if ($debugShoperId !== null && $totalProducts === 0) {
+            echo "NOT_FOUND shoper_id=$debugShoperId\n";
+            echo "DONE\n";
+            echo "TOTAL_PRODUCTS: 0\n";
+            echo "TOTAL_ATTR_UPSERTS: 0\n";
+            echo "TOTAL_CLEANUPS: 0\n";
+            if (isset($lock)) {
+                $lock->release();
+            }
+            exit(0);
+        }
+        $totalAttrUpserts = 0;
+        $totalCleanups = 0;
+
+        // Prepared statements
+        $stmtUpsert = $pdo->prepare("
+            INSERT INTO product_attributes (product_id, attr_key, value_text, value_num, value_json, source, created_at, updated_at)
+            VALUES (:product_id, :attr_key, :value_text, :value_num, :value_json, :source, NOW(), NOW())
+            ON DUPLICATE KEY UPDATE
+                value_text = IF(source <> 'enrich_regex', value_text, VALUES(value_text)),
+                value_num  = IF(source <> 'enrich_regex', value_num,  VALUES(value_num)),
+                value_json = IF(source <> 'enrich_regex', value_json, VALUES(value_json)),
+                source     = IF(source <> 'enrich_regex', source,     VALUES(source)),
+                updated_at = IF(source <> 'enrich_regex', updated_at, NOW())
+        ");
+
+        $stmtCleanup = $pdo->prepare("
+            DELETE FROM product_attributes 
+            WHERE product_id = :product_id 
+              AND source = 'enrich_regex' 
+              AND attr_key = :attr_key
+        ");
+
+        $processedLastUpdatedAt = $lastUpdatedAt;
+        $processedLastId = $lastId;
+
+        foreach ($products as $row) {
+            $productId = (int) $row['id'];
+            $shoperId = (int) $row['shoper_product_id'];
+            $sku = (string) $row['sku'];
+            $name = (string) $row['name'];
+            $rawJson = $row['raw_json'];
+
+            // Update cursor tracker (only if not debug)
+            if ($debugShoperId === null) {
+                $processedLastUpdatedAt = $row['updated_at'];
+                $processedLastId = $productId;
+            }
+
+            $p = json_decode($rawJson, true);
+            if (json_last_error() !== JSON_ERROR_NONE) {
+                $logger->error('products_enrich_attributes', 'JSON decode error', ['id' => $productId], 0);
+                continue;
+            }
+
+            // Text preparation
+            $desc = $p['translations']['pl_PL']['description'] ?? '';
+            $short = $p['translations']['pl_PL']['short_description'] ?? '';
+
+            // HTML Decode + Strip Tags (ENHANCED UTF-8 + HTML5)
+            $cleanName = html_entity_decode($name, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $cleanSku = html_entity_decode($sku, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $cleanDesc = strip_tags(html_entity_decode((string) $desc, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            $cleanShort = strip_tags(html_entity_decode((string) $short, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+
+            $fullText = $cleanName . ' ' . $cleanSku . ' ' . $cleanShort . ' ' . $cleanDesc;
+            // Normalize spaces
+            $fullText = preg_replace('/\s+/', ' ', $fullText);
+
+            // Detected attributes map: key => [values]
+            $detected = [];
+
+            // 1. Condition (Always)
+            $detected['condition'] = ['val_text' => 'Nowy', 'val_num' => null];
+
+            // 2. EAN
+            $ean = '';
+            if (!empty($p['ean']) && $p['ean'] !== '0') {
+                $ean = (string) $p['ean'];
+            } elseif (!empty($p['stock']['ean']) && $p['stock']['ean'] !== '0') {
+                $ean = (string) $p['stock']['ean'];
+            }
+            // Check additional codes (scalar check, numeric filter)
+            if ($ean === '' && isset($p['stock']['additional_codes']) && is_array($p['stock']['additional_codes'])) {
+                foreach ($p['stock']['additional_codes'] as $code) {
+                    if (is_scalar($code)) {
+                        $c = (string) $code;
+                        $cClean = preg_replace('/\D+/', '', $c); // digits only
+                        $len = strlen($cClean);
+                        if ($len >= 8 && $len <= 14) {
+                            $ean = $cClean;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if ($ean !== '') {
+                $detected['ean'] = ['val_text' => $ean, 'val_num' => null];
+            }
+
+            // 3. Brand
+            $brandsMap = [
+                'HELUKABEL' => 'Helukabel',
+                'JOLYWOOD' => 'Jolywood',
+                'HUAWEI' => 'Huawei',
+                'MUST' => 'MUST',
+                'DEYE' => 'Deye',
+                'FOXESS' => 'FoxESS'
+            ];
+            foreach ($brandsMap as $keyword => $niceValue) {
+                if (mb_stripos($fullText, $keyword) !== false) {
+                    $detected['brand'] = ['val_text' => $niceValue, 'val_num' => null];
+                    break;
+                }
+            }
+
+            // 4. Cross section mm2
+            if (preg_match('/(\d+(?:[.,]\d+)?)\s*mm(?:²|2)/ui', $fullText, $m)) {
+                $val = str_replace(',', '.', $m[1]);
+                $detected['cross_section_mm2'] = [
+                    'val_text' => $val . ' mm²',
+                    'val_num' => $val
+                ];
+            }
+
+            // 5. Cores
+            if (preg_match('/(\d+)\s*x\s*\d+(?:[.,]\d+)?\s*mm/ui', $fullText, $m)) {
+                $cores = $m[1];
+                $detected['cores'] = [
+                    'val_text' => $cores,
+                    'val_num' => $cores
+                ];
+            }
+
+            // 6. Length m (ENHANCED REGEX)
+            if (preg_match('/\b(\d+(?:[.,]\d+)?)\s*m(?!m|²|2)\b/ui', $fullText, $m)) {
+                $val = str_replace(',', '.', $m[1]);
+                $detected['length_m'] = [
+                    'val_text' => $val . ' m',
+                    'val_num' => $val
+                ];
+            }
+
+            // 7. Producer Code (Refined)
+            $producerCode = null;
+            // Matches "Kod producenta: XYZ"
+            if (preg_match('/kod\s*producenta[:\s]*([A-Za-z0-9\-\/\. ]{3,40})/iu', $fullText, $m)) {
+                $candidate = trim($m[1]);
+                // Cut off at stop words
+                $stopWords = ['Stan', 'Marka', 'Rodzaj', 'Liczba', 'Przekrój', 'Długość', 'Parametry'];
+                foreach ($stopWords as $stop) {
+                    $pos = mb_stripos($candidate, $stop);
+                    if ($pos !== false) {
+                        $candidate = mb_substr($candidate, 0, $pos);
+                    }
+                }
+                $candidate = trim($candidate);
+                if (mb_strlen($candidate) > 2) {
+                    $producerCode = mb_substr($candidate, 0, 40);
+                }
+            }
+            if (!$producerCode && preg_match('/H1Z2Z2-K/i', $fullText)) {
+                $producerCode = 'H1Z2Z2-K';
+            }
+
+            if ($producerCode) {
+                $detected['producer_code'] = ['val_text' => $producerCode, 'val_num' => null];
+            }
+
+            // EXECUTE: UPSERT detected keys
+            $upsertedCount = 0;
+            foreach ($detected as $key => $data) {
+                $stmtUpsert->execute([
+                    ':product_id' => $productId,
+                    ':attr_key' => $key,
+                    ':value_text' => (string) $data['val_text'],
+                    ':value_num' => $data['val_num'],
+                    ':value_json' => null,
+                    ':source' => 'enrich_regex'
+                ]);
+                $upsertedCount++;
+            }
+            $totalAttrUpserts += $upsertedCount;
+
+            // CLEANUP: Remove supported keys that were NOT detected this time
+            // Only touches attributes where source='enrich_regex'
+            $cleanupCount = 0;
+            foreach ($supportedKeys as $suppKey) {
+                if (!isset($detected[$suppKey])) {
+                    $stmtCleanup->execute([
+                        ':product_id' => $productId,
+                        ':attr_key' => $suppKey
+                    ]);
+                    $cleanupCount += $stmtCleanup->rowCount();
+                }
+            }
+            $totalCleanups += $cleanupCount;
+
+            echo "PRODUCT $shoperId ATTRS_UPSERTED $upsertedCount CLEANUP $cleanupCount\n";
+        }
+
+        // Save state (only if not debug mode)
+        $savedState = false;
+        if ($debugShoperId === null && $totalProducts > 0) {
+            $newState = [
+                'last_updated_at' => $processedLastUpdatedAt,
+                'last_id' => $processedLastId
+            ];
+            file_put_contents($stateFile, json_encode($newState, JSON_PRETTY_PRINT), LOCK_EX);
+            echo "NEXT_STATE: updated_at=$processedLastUpdatedAt, id=$processedLastId\n";
+            $savedState = true;
+        }
+
+        echo "DONE\n";
+        echo "TOTAL_PRODUCTS: $totalProducts\n";
+        echo "TOTAL_ATTR_UPSERTS: $totalAttrUpserts\n";
+        echo "TOTAL_CLEANUPS: $totalCleanups\n";
+
+        $endTime = microtime(true);
+        $durationMs = (int) (($endTime - $startTime) * 1000);
+        echo "DURATION_MS: $durationMs\n";
+
+        // Logs
+        file_put_contents($logFile, date('Y-m-d H:i:s') . " DONE products=$totalProducts attrs=$totalAttrUpserts cleanups=$totalCleanups duration_ms=$durationMs\n", FILE_APPEND);
+
+        $logger->info('products_enrich_attributes', 'OK', [
+            'total_products' => $totalProducts,
+            'attrs_upserted' => $totalAttrUpserts,
+            'cleanups' => $totalCleanups,
+            'shoper_id' => $debugShoperId
+        ], $durationMs);
+
+    } finally {
+        // Release Lock safely
+        if (isset($lock)) {
+            try {
+                // Method signature is release(), no args from CronLock.php
+                $lock->release();
+            } catch (Throwable $e) {
+                // Should not happen, but don't crash script
+                if (isset($logger)) {
+                    $logger->error('products_enrich_attributes', 'LOCK Release Error', ['error' => $e->getMessage()], 0);
+                } else {
+                    echo "WARN: Lock release error: " . $e->getMessage() . "\n";
+                }
+            }
+        }
+    }
+
+} catch (Throwable $e) {
+    $endTime = microtime(true);
+    $durationMs = (int) (($endTime - $startTime) * 1000);
+
+    echo "FATAL_ERROR: " . $e->getMessage() . "\n";
+    echo "TRACE: " . $e->getTraceAsString() . "\n";
+
+    if (isset($logger)) {
+        $logger->error('products_enrich_attributes', 'Exception', [
+            'error' => $e->getMessage(),
+            'file' => $e->getFile(),
+            'line' => $e->getLine(),
+            'trace' => $e->getTraceAsString()
+        ], $durationMs);
+    }
+
+    // Lock release handled in finally
+    exit(1);
+}
+
+$output = ob_get_clean();
+echo $output;
+exit(0);

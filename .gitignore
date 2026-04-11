@@ -1,0 +1,17 @@
+config.php
+config.env
+.env
+.env.*
+*.env
+
+logs/
+*.log
+*.lock
+*.state
+*.state.json
+
+vendor/
+.DS_Store
+
+*.sql
+*.bak
