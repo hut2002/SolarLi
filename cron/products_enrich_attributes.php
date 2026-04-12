@@ -29,7 +29,7 @@ $config = require __DIR__ . '/../config.php';
 require_once __DIR__ . '/../lib/Db.php';
 require_once __DIR__ . '/../lib/Logger.php';
 require_once __DIR__ . '/../lib/CronLock.php';
-aaaaasasdd
+
 // Parse CLI args
 $options = getopt('', ['reset', 'shoper_id:']);
 $resetMode = isset($options['reset']);
