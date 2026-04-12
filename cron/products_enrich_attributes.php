@@ -118,12 +118,13 @@ try {
             $stmt = $pdo->prepare("
                 SELECT id, sku, name, raw_json, updated_at, shoper_product_id
                 FROM products
-                WHERE (updated_at > :last_updated_at)
-                OR (updated_at = :last_updated_at AND id > :last_id)
+                WHERE (updated_at > :last_updated_at_gt)
+                OR (updated_at = :last_updated_at_eq AND id > :last_id)
                 ORDER BY updated_at ASC, id ASC
                 LIMIT :limit
             ");
-            $stmt->bindValue(':last_updated_at', $lastUpdatedAt);
+            $stmt->bindValue(':last_updated_at_gt', $lastUpdatedAt);
+            $stmt->bindValue(':last_updated_at_eq', $lastUpdatedAt);
             $stmt->bindValue(':last_id', $lastId, PDO::PARAM_INT);
             $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
             $stmt->execute();
@@ -204,6 +205,105 @@ try {
             // Detected attributes map: key => [values]
             $detected = [];
 
+            // Conservative extractor for semantically-safe structured attributes.
+            // Reads from feature/attribute collections only when label/key clearly matches allowed terms.
+            $extractStructuredValue = static function (array $payload, array $topLevelPaths, array $collectionKeys, array $allowedLabels): ?string {
+                $normalize = static function (string $value): string {
+                    return trim(preg_replace('/\s+/u', ' ', $value) ?? '');
+                };
+                $normalizeLabel = static function (string $label): string {
+                    $label = mb_strtolower(trim($label), 'UTF-8');
+                    return preg_replace('/\s+/u', ' ', $label) ?? $label;
+                };
+                $firstScalar = static function ($value): ?string {
+                    if (is_scalar($value)) {
+                        $v = trim((string) $value);
+                        return $v !== '' ? $v : null;
+                    }
+                    return null;
+                };
+                $getByPath = static function (array $arr, array $path) use ($firstScalar): ?string {
+                    $cursor = $arr;
+                    foreach ($path as $segment) {
+                        if (!is_array($cursor) || !array_key_exists($segment, $cursor)) {
+                            return null;
+                        }
+                        $cursor = $cursor[$segment];
+                    }
+                    return $firstScalar($cursor);
+                };
+
+                // 1) Direct structured paths (highest priority)
+                foreach ($topLevelPaths as $path) {
+                    $value = $getByPath($payload, $path);
+                    if ($value !== null) {
+                        $value = $normalize($value);
+                        if ($value !== '') {
+                            return $value;
+                        }
+                    }
+                }
+
+                // 2) Strictly labeled entries in features/attributes collections
+                $allowed = [];
+                foreach ($allowedLabels as $label) {
+                    $allowed[$normalizeLabel($label)] = true;
+                }
+
+                foreach ($collectionKeys as $collectionKey) {
+                    if (!isset($payload[$collectionKey]) || !is_array($payload[$collectionKey])) {
+                        continue;
+                    }
+
+                    $collection = $payload[$collectionKey];
+
+                    // Map-style: ['marka' => 'Huawei', ...]
+                    foreach ($collection as $entryKey => $entryValue) {
+                        if (is_string($entryKey) && isset($allowed[$normalizeLabel($entryKey)])) {
+                            $value = $firstScalar($entryValue);
+                            if ($value !== null) {
+                                $value = $normalize($value);
+                                if ($value !== '') {
+                                    return $value;
+                                }
+                            }
+                        }
+                    }
+
+                    // List-style: [['name' => 'Marka', 'value' => 'Huawei'], ...]
+                    foreach ($collection as $entry) {
+                        if (!is_array($entry)) {
+                            continue;
+                        }
+
+                        $labelRaw = null;
+                        foreach (['label', 'name', 'key', 'title'] as $labelField) {
+                            if (isset($entry[$labelField]) && is_scalar($entry[$labelField])) {
+                                $labelRaw = (string) $entry[$labelField];
+                                break;
+                            }
+                        }
+                        if ($labelRaw === null || !isset($allowed[$normalizeLabel($labelRaw)])) {
+                            continue;
+                        }
+
+                        foreach (['value', 'val', 'text', 'content'] as $valueField) {
+                            if (array_key_exists($valueField, $entry)) {
+                                $value = $firstScalar($entry[$valueField]);
+                                if ($value !== null) {
+                                    $value = $normalize($value);
+                                    if ($value !== '') {
+                                        return $value;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                return null;
+            };
+
             // 1. Condition (Always)
             $detected['condition'] = ['val_text' => 'Nowy', 'val_num' => null];
 
@@ -234,18 +334,41 @@ try {
             }
 
             // 3. Brand
-            $brandsMap = [
-                'HELUKABEL' => 'Helukabel',
-                'JOLYWOOD' => 'Jolywood',
-                'HUAWEI' => 'Huawei',
-                'MUST' => 'MUST',
-                'DEYE' => 'Deye',
-                'FOXESS' => 'FoxESS'
+            $brandValue = $extractStructuredValue(
+                $p,
+                [
+                    ['producer', 'name'],
+                    ['brand'],
+                    ['manufacturer']
+                ],
+                ['features', 'attributes'],
+                ['brand', 'marka', 'producent', 'manufacturer', 'producer']
+            );
+
+            if ($brandValue !== null) {
+                $detected['brand'] = ['val_text' => $brandValue, 'val_num' => null];
+            }
+
+            // Fallback only: strict token matching in product name (not full text)
+            $brandPatterns = [
+                '/(?:^|[^\p{L}\p{N}])HELUKABEL(?:$|[^\p{L}\p{N}])/ui' => 'Helukabel',
+                '/(?:^|[^\p{L}\p{N}])JOLYWOOD(?:$|[^\p{L}\p{N}])/ui' => 'Jolywood',
+                '/(?:^|[^\p{L}\p{N}])HUAWEI(?:$|[^\p{L}\p{N}])/ui' => 'Huawei',
+                '/(?:^|[^\p{L}\p{N}])MUST(?:$|[^\p{L}\p{N}])/ui' => 'MUST',
+                '/(?:^|[^\p{L}\p{N}])DEYE(?:$|[^\p{L}\p{N}])/ui' => 'Deye',
+                '/(?:^|[^\p{L}\p{N}])FOXESS(?:$|[^\p{L}\p{N}])/ui' => 'FoxESS'
             ];
-            foreach ($brandsMap as $keyword => $niceValue) {
-                if (mb_stripos($fullText, $keyword) !== false) {
-                    $detected['brand'] = ['val_text' => $niceValue, 'val_num' => null];
-                    break;
+            if (!isset($detected['brand'])) {
+                $matchedBrands = [];
+                foreach ($brandPatterns as $pattern => $niceValue) {
+                    if (preg_match($pattern, $cleanName) === 1) {
+                        $matchedBrands[$niceValue] = true;
+                    }
+                }
+                // Conservative rule: set only when exactly one unambiguous brand token matches name.
+                if (count($matchedBrands) === 1) {
+                    $brandValue = array_key_first($matchedBrands);
+                    $detected['brand'] = ['val_text' => $brandValue, 'val_num' => null];
                 }
             }
 
@@ -277,9 +400,27 @@ try {
             }
 
             // 7. Producer Code (Refined)
-            $producerCode = null;
-            // Matches "Kod producenta: XYZ"
-            if (preg_match('/kod\s*producenta[:\s]*([A-Za-z0-9\-\/\. ]{3,40})/iu', $fullText, $m)) {
+            $producerCode = $extractStructuredValue(
+                $p,
+                [
+                    ['producer_code'],
+                    ['manufacturer_code'],
+                    ['mpn'],
+                    ['catalog_number']
+                ],
+                ['features', 'attributes'],
+                ['kod producenta', 'producer code', 'mpn', 'nr katalogowy']
+            );
+
+            if ($producerCode !== null) {
+                $producerCode = mb_substr(trim($producerCode), 0, 40);
+                if (mb_strlen($producerCode) <= 2) {
+                    $producerCode = null;
+                }
+            }
+
+            // Fallback only: regex extraction from product text
+            if (!$producerCode && preg_match('/kod\s*producenta[:\s]*([A-Za-z0-9\-\/\. ]{3,40})/iu', $fullText, $m)) {
                 $candidate = trim($m[1]);
                 // Cut off at stop words
                 $stopWords = ['Stan', 'Marka', 'Rodzaj', 'Liczba', 'Przekrój', 'Długość', 'Parametry'];
