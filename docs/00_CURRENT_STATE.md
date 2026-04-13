@@ -104,15 +104,23 @@ Shoper RAW -> local catalog `products` -> generator ofert Allegro v2 -> `alg\_of
 
 ## Ostatni checkpoint
 
-- zamknięto task `1A` dla `product_attributes`
-- `condition` działa poprawnie jako lokalny fakt produktu
-- `brand` zostało poprawione:
-  - structured-first
-  - fallback tylko z nazwy produktu
-  - brak przypisania przy niejednoznaczności
-- batch `products_enrich_attributes.php` działa poprawnie po fixie błędu PDO / cursor query
-- `ean` i `producer_code` nie mają jeszcze szerokiego pokrycia w danych źródłowych i będą rozwijane dalej etapowo
-
+- zamknięto task `1B` dla `product_attributes`
+- wdrożono bezpieczny enrich dla:
+  - `ip_rating`
+  - `working_voltage`
+  - `rated_current`
+- `kind` pozostało poza zakresem tego etapu
+- `ip_rating` ma dobre pokrycie na danych źródłowych opartych głównie o opisy HTML
+- `rated_current` działa przy jawnych etykietach semantycznych
+- `working_voltage` działa, ale ma niskie pokrycie przy obecnej konserwatywnej regule
+- potwierdzono, że w sprawdzonych danych źródłowych:
+  - `attributes` są zwykle puste
+  - brak realnych pól strukturalnych typu `ip_rating`, `working_voltage`, `rated_current`
+  - dane techniczne siedzą głównie w `translations.pl_PL.description`
+- `1B` zostało świadomie zrobione zgodnie z zasadą:
+  - lepiej pusto niż błędnie
+- następny krok:
+  - pierwsza fala `alg_attribute_value_map`
 
 
 ## Następny krok

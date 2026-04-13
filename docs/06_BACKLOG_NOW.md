@@ -36,7 +36,6 @@
 - nie rozszerzać zakresu
 
 
-
 ### Foundation v3 — product_attributes
 
 - [x] `1A` zamknięte:
@@ -46,13 +45,16 @@
   - `condition`
 - [x] poprawiono logikę `brand` do bezpiecznego fallbacku tylko z nazwy produktu
 - [x] naprawiono batch runtime w `products_enrich_attributes.php`
-- [ ] przygotować `1B`:
-  - `kind`
+- [x] `1B` zamknięte:
   - `ip_rating`
   - `working_voltage`
   - `rated_current`
-- [ ] po `1B` wejść w plan pierwszej fali `alg_attribute_value_map`
-
+- [x] potwierdzono, że `working_voltage` ma niskie pokrycie przy obecnej bezpiecznej semantyce
+- [ ] osobno ocenić, czy później analizować dodatkowe lokalne pola dla napięć typu:
+  - `Voc`
+  - `Vmp`
+  - `napięcie systemowe`
+- [ ] wejść w plan pierwszej fali `alg_attribute_value_map`
 
 \---
 
