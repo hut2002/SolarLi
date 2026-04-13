@@ -327,7 +327,7 @@ try {
 
                     foreach ($labels as $label) {
                         $quotedLabel = preg_quote($label, '/');
-                        if (!preg_match('/(?:^|[\s\|\;])' . $quotedLabel . '\s*[:\-]\s*(.+)$/iu', $line, $m)) {
+                        if (!preg_match('/(?:^|[\s\|\;])' . $quotedLabel . '(?:\s*\([^)]+\))?\s*[:\-]\s*(.+)$/iu', $line, $m)) {
                             continue;
                         }
                         $candidate = trim($m[1]);
