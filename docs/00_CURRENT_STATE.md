@@ -104,22 +104,22 @@ Shoper RAW -> local catalog `products` -> generator ofert Allegro v2 -> `alg\_of
 
 ## Ostatni checkpoint
 
-- domknięto architekturę danych v3
-- przyjęto twardy podział warstw:
-  - `product_attributes` = fakty produktu
-  - `alg_attribute_value_map` = tłumaczenie lokalnych wartości na Allegro `value_id`
-  - `alg_category_parameters` = reguły kategorii Allegro
-  - `alg_offers` = stan oferty
-  - `alg_product_manual_attributes` = most do v2
-- ustalono rdzeniowe grupy `attr_key`
-- ustalono pierwszą falę foundation:
-  - 1A: `brand`, `ean`, `producer_code`, `condition`
-  - 1B: `kind`, `ip_rating`, `working_voltage`, `rated_current`
-- etap planowania architektury danych uznano za zamknięty
+- zamknięto task `1A` dla `product_attributes`
+- `condition` działa poprawnie jako lokalny fakt produktu
+- `brand` zostało poprawione:
+  - structured-first
+  - fallback tylko z nazwy produktu
+  - brak przypisania przy niejednoznaczności
+- batch `products_enrich_attributes.php` działa poprawnie po fixie błędu PDO / cursor query
+- `ean` i `producer_code` nie mają jeszcze szerokiego pokrycia w danych źródłowych i będą rozwijane dalej etapowo
 
 
 
 ## Następny krok
 
-Przygotowanie pierwszego małego taska wdrożeniowego dla foundation `product_attributes` (1A), a następnie wejście w branch roboczy pod ten zakres.
+Przygotowanie briefu `1B` dla `product_attributes` w zakresie:
+- `kind`
+- `ip_rating`
+- `working_voltage`
+- `rated_current`
 

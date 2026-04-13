@@ -806,3 +806,25 @@ Następny krok:
 
 \- dopiero potem wykonanie
 
+## Checkpoint po `1A`
+
+Task `1A` został zamknięty.
+
+Zakres `1A`:
+- `brand`
+- `ean`
+- `producer_code`
+- `condition`
+
+Wynik:
+- `condition` działa poprawnie
+- `brand` działa w modelu:
+  - structured-first
+  - fallback tylko z nazwy produktu
+  - brak przypisania przy niejednoznaczności
+- batch `products_enrich_attributes.php` działa poprawnie
+- `ean` i `producer_code` nie mają jeszcze szerokiego pokrycia w danych źródłowych
+
+Wniosek:
+`1A` jest zamknięte i kolejnym krokiem jest `1B`.
+

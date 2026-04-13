@@ -37,22 +37,21 @@
 
 
 
-### 3. Foundation v3 — dane produktu
+### Foundation v3 — product_attributes
 
-- zamknąć checkpoint architektury danych v3
-- przygotować pierwszy task wdrożeniowy 1A:
+- [x] `1A` zamknięte:
   - `brand`
   - `ean`
   - `producer_code`
   - `condition`
-- po 1A przygotować 1B:
+- [x] poprawiono logikę `brand` do bezpiecznego fallbacku tylko z nazwy produktu
+- [x] naprawiono batch runtime w `products_enrich_attributes.php`
+- [ ] przygotować `1B`:
   - `kind`
   - `ip_rating`
   - `working_voltage`
   - `rated_current`
-- następnie wejść w:
-  - `alg_attribute_value_map`
-  - `CategoryRuleResolver`
+- [ ] po `1B` wejść w plan pierwszej fali `alg_attribute_value_map`
 
 
 \---
