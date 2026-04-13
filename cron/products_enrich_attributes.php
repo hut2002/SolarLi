@@ -63,7 +63,10 @@ try {
             'cross_section_mm2',
             'cores',
             'length_m',
-            'producer_code'
+            'producer_code',
+            'ip_rating',
+            'working_voltage',
+            'rated_current'
         ];
 
         // State file logic (JSON)
@@ -197,6 +200,12 @@ try {
             $cleanSku = html_entity_decode($sku, ENT_QUOTES | ENT_HTML5, 'UTF-8');
             $cleanDesc = strip_tags(html_entity_decode((string) $desc, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
             $cleanShort = strip_tags(html_entity_decode((string) $short, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            $decodedDescHtml = html_entity_decode((string) $desc, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+            $descWithSeparators = preg_replace('/<\/t[dh]>\s*<t[dh][^>]*>/iu', ' : ', $decodedDescHtml);
+            $descWithSeparators = preg_replace('/<(br|\/p|\/li|\/tr|\/h[1-6])\b[^>]*>/iu', "\n", (string) $descWithSeparators);
+            $descTextForLabels = strip_tags((string) $descWithSeparators);
+            $descTextForLabels = preg_replace('/\R+/u', "\n", (string) $descTextForLabels);
 
             $fullText = $cleanName . ' ' . $cleanSku . ' ' . $cleanShort . ' ' . $cleanDesc;
             // Normalize spaces
@@ -302,6 +311,65 @@ try {
                 }
 
                 return null;
+            };
+
+            $extractLabeledValue = static function (string $text, array $labels, callable $validator): ?string {
+                if ($text === '') {
+                    return null;
+                }
+
+                $lines = preg_split('/\R/u', $text) ?: [];
+                foreach ($lines as $line) {
+                    $line = trim(preg_replace('/\s+/u', ' ', $line) ?? '');
+                    if ($line === '') {
+                        continue;
+                    }
+
+                    foreach ($labels as $label) {
+                        $quotedLabel = preg_quote($label, '/');
+                        if (!preg_match('/(?:^|[\s\|\;])' . $quotedLabel . '\s*[:\-]\s*(.+)$/iu', $line, $m)) {
+                            continue;
+                        }
+                        $candidate = trim($m[1]);
+                        $validated = $validator($candidate);
+                        if ($validated !== null) {
+                            return $validated;
+                        }
+                    }
+                }
+
+                return null;
+            };
+
+            $normalizeSingleVoltage = static function (string $value): ?string {
+                $value = trim($value);
+                if ($value === '') {
+                    return null;
+                }
+                if (preg_match('/\b(od|do|to)\b|[\/–—-]/iu', $value)) {
+                    return null;
+                }
+                if (!preg_match('/^(\d+(?:[.,]\d+)?)\s*V(?:\s*(AC|DC))?$/iu', $value, $m)) {
+                    return null;
+                }
+                $number = str_replace(',', '.', $m[1]);
+                $suffix = isset($m[2]) ? ' ' . strtoupper($m[2]) : '';
+                return $number . ' V' . $suffix;
+            };
+
+            $normalizeSingleCurrent = static function (string $value): ?string {
+                $value = trim($value);
+                if ($value === '') {
+                    return null;
+                }
+                if (preg_match('/\b(od|do|to)\b|[\/–—-]/iu', $value)) {
+                    return null;
+                }
+                if (!preg_match('/^(\d+(?:[.,]\d+)?)\s*A$/iu', $value, $m)) {
+                    return null;
+                }
+                $number = str_replace(',', '.', $m[1]);
+                return $number . ' A';
             };
 
             // 1. Condition (Always)
@@ -436,6 +504,77 @@ try {
 
             if ($producerCode) {
                 $detected['producer_code'] = ['val_text' => $producerCode, 'val_num' => null];
+            }
+
+            // 8. IP rating (structured first, then description, then name as secondary hint)
+            $ipRaw = $extractStructuredValue(
+                $p,
+                [
+                    ['ip_rating'],
+                    ['ip']
+                ],
+                ['features', 'attributes'],
+                ['ip', 'ip rating', 'stopień ochrony', 'klasa szczelności', 'ochrona ip']
+            );
+
+            $ipRating = null;
+            if ($ipRaw !== null && preg_match('/\bIP\s?(\d{2})\b/i', $ipRaw, $m)) {
+                $ipRating = 'IP' . $m[1];
+            }
+            if ($ipRating === null && preg_match('/\bIP\s?(\d{2})\b/i', $cleanDesc . ' ' . $cleanShort, $m)) {
+                $ipRating = 'IP' . $m[1];
+            }
+            if ($ipRating === null && preg_match('/\bIP\s?(\d{2})\b/i', $cleanName, $m)) {
+                $ipRating = 'IP' . $m[1];
+            }
+            if ($ipRating !== null) {
+                $detected['ip_rating'] = ['val_text' => strtoupper($ipRating), 'val_num' => null];
+            }
+
+            // 9. Working voltage (explicit label only)
+            $workingVoltage = $extractStructuredValue(
+                $p,
+                [
+                    ['working_voltage']
+                ],
+                ['features', 'attributes'],
+                ['napięcie pracy', 'working voltage']
+            );
+            if ($workingVoltage !== null) {
+                $workingVoltage = $normalizeSingleVoltage($workingVoltage);
+            }
+            if ($workingVoltage === null) {
+                $workingVoltage = $extractLabeledValue(
+                    (string) $descTextForLabels,
+                    ['Napięcie pracy', 'Working voltage'],
+                    $normalizeSingleVoltage
+                );
+            }
+            if ($workingVoltage !== null) {
+                $detected['working_voltage'] = ['val_text' => $workingVoltage, 'val_num' => null];
+            }
+
+            // 10. Rated current (explicit label only)
+            $ratedCurrent = $extractStructuredValue(
+                $p,
+                [
+                    ['rated_current']
+                ],
+                ['features', 'attributes'],
+                ['prąd znamionowy', 'rated current']
+            );
+            if ($ratedCurrent !== null) {
+                $ratedCurrent = $normalizeSingleCurrent($ratedCurrent);
+            }
+            if ($ratedCurrent === null) {
+                $ratedCurrent = $extractLabeledValue(
+                    (string) $descTextForLabels,
+                    ['Prąd znamionowy', 'Rated current'],
+                    $normalizeSingleCurrent
+                );
+            }
+            if ($ratedCurrent !== null) {
+                $detected['rated_current'] = ['val_text' => $ratedCurrent, 'val_num' => null];
             }
 
             // EXECUTE: UPSERT detected keys
