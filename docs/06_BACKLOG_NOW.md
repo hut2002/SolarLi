@@ -36,7 +36,6 @@
 - nie rozszerzać zakresu
 
 
-
 ### Foundation v3 — product_attributes
 
 - [x] `1A` zamknięte:
@@ -46,92 +45,79 @@
   - `condition`
 - [x] poprawiono logikę `brand` do bezpiecznego fallbacku tylko z nazwy produktu
 - [x] naprawiono batch runtime w `products_enrich_attributes.php`
-- [ ] przygotować `1B`:
-  - `kind`
+- [x] `1B` zamknięte:
   - `ip_rating`
   - `working_voltage`
   - `rated_current`
-- [ ] po `1B` wejść w plan pierwszej fali `alg_attribute_value_map`
+- [x] potwierdzono, że `working_voltage` ma niskie pokrycie przy obecnej bezpiecznej semantyce
 
+### 3. Audit 5 kategorii Allegro + pełne wymagania
 
-\---
+- [x] potwierdzono 5 aktywnych kategorii Allegro w katalogu:
+  - `322024`
+  - `46107`
+  - `121600`
+  - `121619`
+  - `261258`
+- [x] potwierdzono pełne snapshoty `alg_category_parameters` tylko dla:
+  - `322024`
+  - `46107`
+- [ ] pobrać brakujące `alg_category_parameters` dla:
+  - `121600`
+  - `121619`
+  - `261258`
+- [ ] rozpisać matrix wymagań dla 5 kategorii:
+  - `required`
+  - `required_for_product`
+  - źródło danych dla każdego parametru
+  - braki blokujące MVP publikacyjne
+- [ ] dopiero po matrixie ocenić, co jeszcze ma sens dopisać do enrich `product_attributes`
+- [ ] nie zakładać, że każdy produkt ma producenta zewnętrznego:
+  - uwzględnić markę własną / produkt własny / fallback / wyjątki ręczne
 
+---
 
+## NASTĘPNE
 
-\## NASTĘPNE
+### 4. MVP publikacyjne przed generatorem v3
 
+- minimalny model producentów
+- fallback własnej marki / produktów własnych
+- minimalny model bezpieczeństwa / GSPR
+- minimalny model safety information do oferty
+- profile dostawy i mapowanie produktów do dostaw
+- spięcie tego z wymaganiami 5 kategorii Allegro
 
+### 5. V3 foundation / końcowe spięcie generatora
 
-\### 4. V3 foundation
+- `alg_attribute_value_map`
+- `CategoryRuleResolver`
+- `PayloadBuilder`
+- `OfferValidator`
+- generator v3 jako punkt końcowy, nie następny bezpośredni task
 
-\- PricingResolver
+---
 
-\- CategoryRuleResolver
+## PÓŹNIEJ
 
-\- PayloadBuilder
+### 6. Rozszerzenia danych produktu
 
-\- OfferValidator
+- osobno ocenić, czy później analizować dodatkowe lokalne pola dla napięć typu:
+  - `Voc`
+  - `Vmp`
+  - `napięcie systemowe`
 
-\- OfferSyncService
+### 7. Orders / Woo
 
+- pobieranie zamówień
+- zapis lokalny
+- przekazanie do Shopera
+- przekazanie do Woo
+- statusy i tracking
 
+---
 
-\### 5. Przepięcie pierwszej kategorii do v3
-
-\- najpierw stabilna kategoria
-
-\- nie zaczynać od szerokiej migracji wszystkiego
-
-
-
-\---
-
-
-
-\## PÓŹNIEJ
-
-
-
-\### 6. Compliance / producenci / GSPR
-
-\- model danych
-
-\- minimalny model wdrożeniowy
-
-\- dopięcie do oferty
-
-
-
-\### 7. Shipping / cenniki
-
-\- model profili wysyłki
-
-\- mapowanie produktów do profili
-
-\- spięcie z ofertą Allegro
-
-
-
-\### 8. Orders / Woo
-
-\- pobieranie zamówień
-
-\- zapis lokalny
-
-\- przekazanie do Shopera
-
-\- przekazanie do Woo
-
-\- statusy i tracking
-
-
-
-\---
-
-
-
-\## NIE RUSZAĆ TERAZ
-
+## NIE RUSZAĆ TERAZ
 
 
 \- pełnej przebudowy bazy
