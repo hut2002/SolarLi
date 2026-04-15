@@ -61,14 +61,23 @@ Shoper RAW -> local catalog `products` -> generator ofert Allegro v2 -> `alg\_of
 
 ## Co jest teraz najważniejsze
 
-1. utrzymać działanie `322024` po naprawie
-2. zachować działanie `121600` i `46107`
-3. nie rozszerzać teraz zakresu o nowe feature'y
-4. przygotować grunt pod generator v3
-5. ustandaryzować repo, docs i workflow Codex
+1. domknąć audit 5 aktywnych kategorii Allegro
+2. pobrać brakujące `alg_category_parameters` dla:
+   - `121600`
+   - `121619`
+   - `261258`
+3. rozpisać matrix wymaganych parametrów dla 5 kategorii:
+   - co jest `required`
+   - co jest `required_for_product`
+   - skąd ma przyjść dana wartość
+   - co blokuje MVP publikacyjne
+4. przygotować minimalny model:
+   - producentów / fallbacku własnej marki
+   - bezpieczeństwa / GSPR
+   - dostaw / shipping
+5. dopiero potem spiąć generator v3 jako końcowy punkt integracyjny
 
-
-\## Źródła prawdy
+## Źródła prawdy
 
 \- kod w repo
 
@@ -110,17 +119,45 @@ Shoper RAW -> local catalog `products` -> generator ofert Allegro v2 -> `alg\_of
   - `working_voltage`
   - `rated_current`
 - `kind` pozostało poza zakresem tego etapu
-- `ip_rating` ma dobre pokrycie na danych źródłowych opartych głównie o opisy HTML
-- `rated_current` działa przy jawnych etykietach semantycznych
-- `working_voltage` działa, ale ma niskie pokrycie przy obecnej konserwatywnej regule
-- potwierdzono, że w sprawdzonych danych źródłowych:
-  - `attributes` są zwykle puste
-  - brak realnych pól strukturalnych typu `ip_rating`, `working_voltage`, `rated_current`
-  - dane techniczne siedzą głównie w `translations.pl_PL.description`
-- `1B` zostało świadomie zrobione zgodnie z zasadą:
-  - lepiej pusto niż błędnie
-- następny krok:
-  - pierwsza fala `alg_attribute_value_map`
+- potwierdzono 5 aktywnych kategorii Allegro w katalogu:
+  - `322024`
+  - `46107`
+  - `121600`
+  - `121619`
+  - `261258`
+- potwierdzono, że pełne snapshoty `alg_category_parameters` istnieją dziś tylko dla:
+  - `322024`
+  - `46107`
+- potwierdzono brak snapshotów `alg_category_parameters` dla:
+  - `121600`
+  - `121619`
+  - `261258`
+- potwierdzono, że obecny enrich `product_attributes` nie może być rozwijany w ciemno per globalna lista pól, bo każda kategoria ma inny zestaw wymagań Allegro
+- potwierdzono, że część produktów może nie mieć klasycznego producenta zewnętrznego i musi być obsłużona przez model:
+  - marka / produkt własny
+  - fallback
+  - ręczne wyjątki
+- zmieniono tor prac:
+  - najpierw pełny audit 5 kategorii i wymaganych parametrów Allegro
+  - potem MVP producentów / bezpieczeństwa / dostaw
+  - dopiero potem generator v3 jako końcowe spięcie
+
+## Następny krok
+
+Pobrać brakujące `alg_category_parameters` dla:
+- `121600`
+- `121619`
+- `261258`
+
+Następnie rozpisać matrix 5 kategorii:
+- wymagane parametry
+- źródło danych:
+  - `products`
+  - `product_attributes`
+  - `alg_product_manual_attributes`
+  - compliance / bezpieczeństwo
+  - shipping
+- braki blokujące MVP publikacyjne
 
 
 ## Następny krok
