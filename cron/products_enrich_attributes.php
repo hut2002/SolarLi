@@ -60,6 +60,7 @@ try {
             'condition',
             'ean',
             'brand',
+            'kind',
             'cross_section_mm2',
             'cores',
             'length_m',
@@ -433,6 +434,83 @@ try {
                         break;
                     }
                 }
+            }
+
+            // 3b. Kind (photovoltaics only, conservative)
+            $kind = null;
+            $kindSourceText = mb_strtolower(trim((string) $fullText), 'UTF-8');
+
+            // Optional structured hint - used only when label clearly denotes type/kind
+            $kindStructuredRaw = $extractStructuredValue(
+                $p,
+                [
+                    ['kind'],
+                    ['rodzaj'],
+                    ['type']
+                ],
+                ['features', 'attributes'],
+                ['rodzaj', 'typ', 'kind', 'type', 'rodzaj produktu', 'typ produktu']
+            );
+            if ($kindStructuredRaw !== null) {
+                $kindSourceText .= ' ' . mb_strtolower(trim($kindStructuredRaw), 'UTF-8');
+            }
+
+            $hasPvOrSolarContext = (bool) preg_match(
+                '/\b(fotowoltaiczn(?:y|a|e|ych|ym)?|fotowoltaik(?:a|i|ę|ą)?|solarn(?:y|a|e|ych|ym)?|pv)\b/iu',
+                $kindSourceText
+            );
+
+            if (
+                (preg_match('/\binwerter(?:y)?\b/iu', $kindSourceText) || preg_match('/\bfalownik(?:i)?\b/iu', $kindSourceText))
+                && $hasPvOrSolarContext
+            ) {
+                $kind = 'inwerter fotowoltaiczny';
+            } elseif (
+                preg_match('/\b(mc4)\b/iu', $kindSourceText)
+                && (
+                    preg_match('/\bkonektor(?:y)?\b/iu', $kindSourceText)
+                    || preg_match('/\bzłącz(?:e|a)\b/iu', $kindSourceText)
+                    || preg_match('/\bconnector(?:s)?\b/iu', $kindSourceText)
+                )
+            ) {
+                $kind = 'konektor';
+            } elseif (
+                $hasPvOrSolarContext
+                && (
+                    preg_match('/\bkonektor(?:y)?\b/iu', $kindSourceText)
+                    || preg_match('/\bzłącz(?:e|a)\b/iu', $kindSourceText)
+                    || preg_match('/\bconnector(?:s)?\b/iu', $kindSourceText)
+                )
+            ) {
+                $kind = 'konektor';
+            } elseif (
+                (
+                    preg_match('/\bmagazyn(?:y)?\s+energii\b/iu', $kindSourceText)
+                    || preg_match('/\bbattery\s+storage\b/iu', $kindSourceText)
+                ) && $hasPvOrSolarContext
+                || preg_match('/\bbateria(?:e)?\s+(?:do|dla)\s+fotowoltaik/i', $kindSourceText)
+            ) {
+                $kind = 'magazyn energii';
+            } elseif (
+                preg_match('/\bpanel(?:e)?\s+fotowoltaiczn(?:y|a|e|ych|ym)\b/iu', $kindSourceText)
+                || preg_match('/\bpanele\s+fotowoltaiczne\b/iu', $kindSourceText)
+                || preg_match('/\bpanel\s+solarn(?:y|a|e|ych|ym)\b/iu', $kindSourceText)
+            ) {
+                $kind = 'panel fotowoltaiczny';
+            } elseif (
+                preg_match('/\bprofil(?:e)?\s+montażow(?:y|a|e|ych|ym)\b/iu', $kindSourceText)
+            ) {
+                $kind = 'profil montażowy';
+            } elseif (
+                preg_match('/\bprzewód\s+solarn(?:y|a|e|ych|ym)\b/iu', $kindSourceText)
+                || preg_match('/\bkabel\s+solarn(?:y|a|e|ych|ym)\b/iu', $kindSourceText)
+                || preg_match('/\bsolar\s+cable\b/iu', $kindSourceText)
+            ) {
+                $kind = 'przewód solarny';
+            }
+
+            if ($kind !== null) {
+                $detected['kind'] = ['val_text' => $kind, 'val_num' => null];
             }
 
             // 4. Cross section mm2
