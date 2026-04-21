@@ -464,7 +464,11 @@ try {
             // Name-first logic with strict priority:
             // magazyn energii > inwerter > panel > przewód > konektor > profil
             if (
-                preg_match('/\b(magazyn(?:y)?\s+energii|battery\s+storage|bms|akumulator(?:y)?|bateria(?:e)?)\b/iu', $kindNameText)
+                preg_match('/\bmagazyn(?:y)?\s+energii\b/iu', $kindNameText)
+            ) {
+                $kind = 'magazyn energii';
+            } elseif (
+                preg_match('/\b(battery\s+storage|bms|akumulator(?:y)?|bateria(?:e)?)\b/iu', $kindNameText)
                 && preg_match('/\b(fotowoltaiczn(?:y|a|e|ych|ym)?|fotowoltaik(?:a|i|ę|ą)?|solarn(?:y|a|e|ych|ym)?|hv\s+battery)\b/iu', $kindNameText)
             ) {
                 $kind = 'magazyn energii';
