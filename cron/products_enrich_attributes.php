@@ -439,6 +439,7 @@ try {
             // 3b. Kind (photovoltaics only, conservative)
             $kind = null;
             $kindSourceText = mb_strtolower(trim((string) $fullText), 'UTF-8');
+            $kindNameText = mb_strtolower(trim((string) $cleanName), 'UTF-8');
 
             // Optional structured hint - used only when label clearly denotes type/kind
             $kindStructuredRaw = $extractStructuredValue(
@@ -459,8 +460,17 @@ try {
                 '/\b(fotowoltaiczn(?:y|a|e|ych|ym)?|fotowoltaik(?:a|i|ę|ą)?|solarn(?:y|a|e|ych|ym)?|pv)\b/iu',
                 $kindSourceText
             );
+            $hasStrongSolarCableNameSignal = (bool) (
+                preg_match('/\bprzewód\s+solarn(?:y|a|e|ych|ym)\b/iu', $kindNameText)
+                || preg_match('/\bkabel\s+solarn(?:y|a|e|ych|ym)\b/iu', $kindNameText)
+                || preg_match('/\bsolar\s+cable\b/iu', $kindNameText)
+            );
 
             if (
+                $hasStrongSolarCableNameSignal
+            ) {
+                $kind = 'przewód solarny';
+            } elseif (
                 (preg_match('/\binwerter(?:y)?\b/iu', $kindSourceText) || preg_match('/\bfalownik(?:i)?\b/iu', $kindSourceText))
                 && $hasPvOrSolarContext
             ) {
