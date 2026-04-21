@@ -95,7 +95,7 @@ try {
         // Fetch products
         if ($debugShoperId !== null) {
             $stmt = $pdo->prepare("
-                SELECT id, sku, name, raw_json, updated_at, shoper_product_id
+                SELECT id, sku, name, raw_json, updated_at, shoper_product_id, allegro_category_id
                 FROM products
                 WHERE shoper_product_id = :shoper_id
                 LIMIT 1
@@ -104,7 +104,7 @@ try {
             $stmt->execute();
         } else {
             $stmt = $pdo->prepare("
-                SELECT id, sku, name, raw_json, updated_at, shoper_product_id
+                SELECT id, sku, name, raw_json, updated_at, shoper_product_id, allegro_category_id
                 FROM products
                 ORDER BY id ASC
             ");
@@ -153,6 +153,7 @@ try {
             $sku = (string) $row['sku'];
             $name = (string) $row['name'];
             $rawJson = $row['raw_json'];
+            $allegroCategoryId = isset($row['allegro_category_id']) ? (string) $row['allegro_category_id'] : '';
 
             $p = json_decode($rawJson, true);
             if (json_last_error() !== JSON_ERROR_NONE) {
@@ -424,8 +425,10 @@ try {
                 $kindFallbackText .= ' ' . mb_strtolower(trim($kindStructuredRaw), 'UTF-8');
             }
 
+            $isPvScope = in_array($allegroCategoryId, ['322024', '121619'], true);
+            $hasPvNameContext = (bool) preg_match('/\b(fotowoltaiczn(?:y|a|e|ych|ym)?|fotowoltaik(?:a|i|ę|ą)?|solarn(?:y|a|e|ych|ym)?|pv)\b/iu', $kindNameText);
             $hasUnsupportedNameSignal = (bool) preg_match(
-                '/\b(carport|śruba|wkręt|podkładka|backup\s*box|meter|guard|komplet\s+zabezpieczeń)\b/iu',
+                '/\b(śruba|wkręt|podkładka|backup\s*box|meter|guard|komplet\s+zabezpieczeń)\b/iu',
                 $kindNameText
             );
 
@@ -451,7 +454,7 @@ try {
                 $kind = 'inwerter fotowoltaiczny';
             } elseif (
                 preg_match('/\b(panel(?:e)?|moduł(?:y)?)\b/iu', $kindNameText)
-                && preg_match('/\b(fotowoltaiczn(?:y|a|e|ych|ym)?|solarn(?:y|a|e|ych|ym)?|bifacial|pv)\b/iu', $kindNameText)
+                && preg_match('/\b(fotowoltaiczn(?:y|a|e|ych|ym)?|solarn(?:y|a|e|ych|ym)?|bifacial|pv|rama|wp|jinko|longi|trina|ja\s*solar|canadian|jolywood)\b/iu', $kindNameText)
             ) {
                 $kind = 'panel fotowoltaiczny';
             } elseif (
@@ -466,7 +469,11 @@ try {
                 $kind = 'konektor';
             } elseif (
                 !$hasUnsupportedNameSignal
-                && preg_match('/\b(profil(?:e)?|uchwyt(?:y)?|klema(?:y)?|ekierka|kątownik(?:i)?|mostek|adapter\s+montażowy)\b/iu', $kindNameText)
+                && (
+                    $isPvScope
+                    || $hasPvNameContext
+                )
+                && preg_match('/\b(profil(?:e)?|uchwyt(?:y)?|klema(?:y)?|ekierka|kątownik(?:i)?|mostek|adapter\s+montażowy|carport|stół|konstrukcja|taca\s+balastowa|wspornik(?:i)?|trójkąt(?:y)?|łącznik\s+krzyżowy|osłona\s+przeciwwiatrowa|kształtownik(?:i)?)\b/iu', $kindNameText)
             ) {
                 $kind = 'profil montażowy';
             }
