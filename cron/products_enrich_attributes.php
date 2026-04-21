@@ -8,7 +8,7 @@ declare(strict_types=1);
  * Zapisuje je w tabeli product_attributes.
  * 
  * Funkcje:
- * - Inkrementalne przetwarzanie (state file)
+ * - Pełne przetwarzanie wsadowe przy każdym uruchomieniu
  * - Obsługa CLI: --reset, --shoper_id=XXXX
  * - Cleanup: usuwa stare atrybuty enrich_regex
  * - Precyzyjne regexy dla: producer_code, tech specs
@@ -50,16 +50,12 @@ try {
     }
 
     try {
-        // Config parameters
-        $limit = (int) ($config['shoper']['products_enrich_limit'] ?? 500);
-        if ($limit < 1)
-            $limit = 500;
-
         // Supported Keys Logic
         $supportedKeys = [
             'condition',
             'ean',
             'brand',
+            'kind',
             'cross_section_mm2',
             'cores',
             'length_m',
@@ -69,7 +65,7 @@ try {
             'rated_current'
         ];
 
-        // State file logic (JSON)
+        // Legacy state file path (kept only for backward-compatible --reset behavior)
         $logDir = __DIR__ . '/../logs';
         if (!is_dir($logDir)) {
             mkdir($logDir, 0755, true);
@@ -77,35 +73,24 @@ try {
         $stateFile = $logDir . '/.products_enrich_attributes.state.json';
 
         if ($resetMode) {
-            echo "RESET MODE: Deleting state file.\n";
+            echo "RESET MODE: Legacy state file cleanup.\n";
             if (file_exists($stateFile)) {
                 unlink($stateFile);
             }
         }
 
-        $lastUpdatedAt = '1970-01-01 00:00:00';
-        $lastId = 0;
-
-        // Skip state loading if in debug mode (single product)
+        // Execution mode info
         if ($debugShoperId === null) {
-            if (file_exists($stateFile)) {
-                $content = file_get_contents($stateFile);
-                $stateData = json_decode($content, true);
-                if (is_array($stateData)) {
-                    $lastUpdatedAt = $stateData['last_updated_at'] ?? '1970-01-01 00:00:00';
-                    $lastId = (int) ($stateData['last_id'] ?? 0);
-                }
-            }
             echo "MODE: Batch\n";
-            echo "START_LIMIT: $limit\n";
-            echo "STATE: updated_at=$lastUpdatedAt, id=$lastId\n";
+            echo "SCOPE: Full Scan\n";
+            echo "ORDER: id ASC\n";
         } else {
             echo "MODE: Single Product (shoper_id=$debugShoperId)\n";
         }
 
         // Log file
         $logFile = $logDir . '/products_enrich_attributes.log';
-        file_put_contents($logFile, date('Y-m-d H:i:s') . " START" . ($debugShoperId !== null ? " shoper_id=$debugShoperId" : " limit=$limit state=[$lastUpdatedAt, $lastId]") . "\n", FILE_APPEND);
+        file_put_contents($logFile, date('Y-m-d H:i:s') . " START" . ($debugShoperId !== null ? " shoper_id=$debugShoperId" : " full_scan=1 order=id_asc") . "\n", FILE_APPEND);
 
         // Fetch products
         if ($debugShoperId !== null) {
@@ -121,15 +106,8 @@ try {
             $stmt = $pdo->prepare("
                 SELECT id, sku, name, raw_json, updated_at, shoper_product_id
                 FROM products
-                WHERE (updated_at > :last_updated_at_gt)
-                OR (updated_at = :last_updated_at_eq AND id > :last_id)
-                ORDER BY updated_at ASC, id ASC
-                LIMIT :limit
+                ORDER BY id ASC
             ");
-            $stmt->bindValue(':last_updated_at_gt', $lastUpdatedAt);
-            $stmt->bindValue(':last_updated_at_eq', $lastUpdatedAt);
-            $stmt->bindValue(':last_id', $lastId, PDO::PARAM_INT);
-            $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
             $stmt->execute();
         }
 
@@ -169,21 +147,12 @@ try {
               AND attr_key = :attr_key
         ");
 
-        $processedLastUpdatedAt = $lastUpdatedAt;
-        $processedLastId = $lastId;
-
         foreach ($products as $row) {
             $productId = (int) $row['id'];
             $shoperId = (int) $row['shoper_product_id'];
             $sku = (string) $row['sku'];
             $name = (string) $row['name'];
             $rawJson = $row['raw_json'];
-
-            // Update cursor tracker (only if not debug)
-            if ($debugShoperId === null) {
-                $processedLastUpdatedAt = $row['updated_at'];
-                $processedLastId = $productId;
-            }
 
             $p = json_decode($rawJson, true);
             if (json_last_error() !== JSON_ERROR_NONE) {
@@ -435,6 +404,88 @@ try {
                 }
             }
 
+            // 3b. Kind (photovoltaics only, conservative)
+            $kind = null;
+            $kindNameText = mb_strtolower(trim((string) $cleanName), 'UTF-8');
+            $kindFallbackText = mb_strtolower(trim((string) ($cleanShort . ' ' . $cleanDesc)), 'UTF-8');
+
+            // Optional structured hint - used only when label clearly denotes type/kind
+            $kindStructuredRaw = $extractStructuredValue(
+                $p,
+                [
+                    ['kind'],
+                    ['rodzaj'],
+                    ['type']
+                ],
+                ['features', 'attributes'],
+                ['rodzaj', 'typ', 'kind', 'type', 'rodzaj produktu', 'typ produktu']
+            );
+            if ($kindStructuredRaw !== null) {
+                $kindFallbackText .= ' ' . mb_strtolower(trim($kindStructuredRaw), 'UTF-8');
+            }
+
+            $hasUnsupportedNameSignal = (bool) preg_match(
+                '/\b(carport|śruba|wkręt|podkładka|backup\s*box|meter|guard|komplet\s+zabezpieczeń)\b/iu',
+                $kindNameText
+            );
+
+            // Name-first logic with strict priority:
+            // magazyn energii > inwerter > panel > przewód > konektor > profil
+            if (
+                preg_match('/\bmagazyn(?:y)?\s+energii\b/iu', $kindNameText)
+            ) {
+                $kind = 'magazyn energii';
+            } elseif (
+                preg_match('/\b(battery\s+storage|bms|akumulator(?:y)?|bateria(?:e)?)\b/iu', $kindNameText)
+                && preg_match('/\b(fotowoltaiczn(?:y|a|e|ych|ym)?|fotowoltaik(?:a|i|ę|ą)?|solarn(?:y|a|e|ych|ym)?|hv\s+battery)\b/iu', $kindNameText)
+            ) {
+                $kind = 'magazyn energii';
+            } elseif (
+                !$hasUnsupportedNameSignal
+                && (
+                    preg_match('/\binwerter(?:y)?\b/iu', $kindNameText)
+                    || preg_match('/\bfalownik(?:i)?\b/iu', $kindNameText)
+                    || preg_match('/\bsolaredge\s+se\d+/iu', $kindNameText)
+                )
+            ) {
+                $kind = 'inwerter fotowoltaiczny';
+            } elseif (
+                preg_match('/\b(panel(?:e)?|moduł(?:y)?)\b/iu', $kindNameText)
+                && preg_match('/\b(fotowoltaiczn(?:y|a|e|ych|ym)?|solarn(?:y|a|e|ych|ym)?|bifacial|pv)\b/iu', $kindNameText)
+            ) {
+                $kind = 'panel fotowoltaiczny';
+            } elseif (
+                preg_match('/\bprzewód\s+solarn(?:y|a|e|ych|ym)\b/iu', $kindNameText)
+                || preg_match('/\bkabel\s+solarn(?:y|a|e|ych|ym)\b/iu', $kindNameText)
+                || preg_match('/\bsolar\s+cable\b/iu', $kindNameText)
+            ) {
+                $kind = 'przewód solarny';
+            } elseif (
+                preg_match('/\b(konektor(?:y)?|złącz(?:e|a)|connector(?:s)?|mc4)\b/iu', $kindNameText)
+            ) {
+                $kind = 'konektor';
+            } elseif (
+                !$hasUnsupportedNameSignal
+                && preg_match('/\b(profil(?:e)?|uchwyt(?:y)?|klema(?:y)?|ekierka|kątownik(?:i)?|mostek|adapter\s+montażowy)\b/iu', $kindNameText)
+            ) {
+                $kind = 'profil montażowy';
+            }
+
+            // Fallback only if name is inconclusive; never allow fallback to force "konektor".
+            if ($kind === null && !$hasUnsupportedNameSignal) {
+                if (
+                    preg_match('/\bprzewód\s+solarn(?:y|a|e|ych|ym)\b/iu', $kindFallbackText)
+                    || preg_match('/\bkabel\s+solarn(?:y|a|e|ych|ym)\b/iu', $kindFallbackText)
+                    || preg_match('/\bsolar\s+cable\b/iu', $kindFallbackText)
+                ) {
+                    $kind = 'przewód solarny';
+                }
+            }
+
+            if ($kind !== null) {
+                $detected['kind'] = ['val_text' => $kind, 'val_num' => null];
+            }
+
             // 4. Cross section mm2
             if (preg_match('/(\d+(?:[.,]\d+)?)\s*mm(?:²|2)/ui', $fullText, $m)) {
                 $val = str_replace(',', '.', $m[1]);
@@ -607,18 +658,6 @@ try {
             $totalCleanups += $cleanupCount;
 
             echo "PRODUCT $shoperId ATTRS_UPSERTED $upsertedCount CLEANUP $cleanupCount\n";
-        }
-
-        // Save state (only if not debug mode)
-        $savedState = false;
-        if ($debugShoperId === null && $totalProducts > 0) {
-            $newState = [
-                'last_updated_at' => $processedLastUpdatedAt,
-                'last_id' => $processedLastId
-            ];
-            file_put_contents($stateFile, json_encode($newState, JSON_PRETTY_PRINT), LOCK_EX);
-            echo "NEXT_STATE: updated_at=$processedLastUpdatedAt, id=$processedLastId\n";
-            $savedState = true;
         }
 
         echo "DONE\n";
