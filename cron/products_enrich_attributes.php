@@ -438,8 +438,8 @@ try {
 
             // 3b. Kind (photovoltaics only, conservative)
             $kind = null;
-            $kindSourceText = mb_strtolower(trim((string) $fullText), 'UTF-8');
             $kindNameText = mb_strtolower(trim((string) $cleanName), 'UTF-8');
+            $kindFallbackText = mb_strtolower(trim((string) ($cleanShort . ' ' . $cleanDesc)), 'UTF-8');
 
             // Optional structured hint - used only when label clearly denotes type/kind
             $kindStructuredRaw = $extractStructuredValue(
@@ -453,70 +453,61 @@ try {
                 ['rodzaj', 'typ', 'kind', 'type', 'rodzaj produktu', 'typ produktu']
             );
             if ($kindStructuredRaw !== null) {
-                $kindSourceText .= ' ' . mb_strtolower(trim($kindStructuredRaw), 'UTF-8');
+                $kindFallbackText .= ' ' . mb_strtolower(trim($kindStructuredRaw), 'UTF-8');
             }
 
-            $hasPvOrSolarContext = (bool) preg_match(
-                '/\b(fotowoltaiczn(?:y|a|e|ych|ym)?|fotowoltaik(?:a|i|ę|ą)?|solarn(?:y|a|e|ych|ym)?|pv)\b/iu',
-                $kindSourceText
-            );
-            $hasStrongSolarCableNameSignal = (bool) (
-                preg_match('/\bprzewód\s+solarn(?:y|a|e|ych|ym)\b/iu', $kindNameText)
-                || preg_match('/\bkabel\s+solarn(?:y|a|e|ych|ym)\b/iu', $kindNameText)
-                || preg_match('/\bsolar\s+cable\b/iu', $kindNameText)
+            $hasUnsupportedNameSignal = (bool) preg_match(
+                '/\b(carport|śruba|wkręt|podkładka|backup\s*box|meter|guard|komplet\s+zabezpieczeń)\b/iu',
+                $kindNameText
             );
 
+            // Name-first logic with strict priority:
+            // magazyn energii > inwerter > panel > przewód > konektor > profil
             if (
-                $hasStrongSolarCableNameSignal
-            ) {
-                $kind = 'przewód solarny';
-            } elseif (
-                (preg_match('/\binwerter(?:y)?\b/iu', $kindSourceText) || preg_match('/\bfalownik(?:i)?\b/iu', $kindSourceText))
-                && $hasPvOrSolarContext
-            ) {
-                $kind = 'inwerter fotowoltaiczny';
-            } elseif (
-                preg_match('/\b(mc4)\b/iu', $kindSourceText)
-                && (
-                    preg_match('/\bkonektor(?:y)?\b/iu', $kindSourceText)
-                    || preg_match('/\bzłącz(?:e|a)\b/iu', $kindSourceText)
-                    || preg_match('/\bconnector(?:s)?\b/iu', $kindSourceText)
-                )
-            ) {
-                $kind = 'konektor';
-            } elseif (
-                $hasPvOrSolarContext
-                && (
-                    preg_match('/\bkonektor(?:y)?\b/iu', $kindSourceText)
-                    || preg_match('/\bzłącz(?:e|a)\b/iu', $kindSourceText)
-                    || preg_match('/\bconnector(?:s)?\b/iu', $kindSourceText)
-                )
-            ) {
-                $kind = 'konektor';
-            } elseif (
-                (
-                    preg_match('/\bmagazyn(?:y)?\s+energii\b/iu', $kindSourceText)
-                    || preg_match('/\bbattery\s+storage\b/iu', $kindSourceText)
-                ) && $hasPvOrSolarContext
-                || preg_match('/\bbateria(?:e)?\s+(?:do|dla)\s+fotowoltaik/i', $kindSourceText)
+                preg_match('/\b(magazyn(?:y)?\s+energii|battery\s+storage|bms|akumulator(?:y)?|bateria(?:e)?)\b/iu', $kindNameText)
+                && preg_match('/\b(fotowoltaiczn(?:y|a|e|ych|ym)?|fotowoltaik(?:a|i|ę|ą)?|solarn(?:y|a|e|ych|ym)?|hv\s+battery)\b/iu', $kindNameText)
             ) {
                 $kind = 'magazyn energii';
             } elseif (
-                preg_match('/\bpanel(?:e)?\s+fotowoltaiczn(?:y|a|e|ych|ym)\b/iu', $kindSourceText)
-                || preg_match('/\bpanele\s+fotowoltaiczne\b/iu', $kindSourceText)
-                || preg_match('/\bpanel\s+solarn(?:y|a|e|ych|ym)\b/iu', $kindSourceText)
+                !$hasUnsupportedNameSignal
+                && (
+                    preg_match('/\binwerter(?:y)?\b/iu', $kindNameText)
+                    || preg_match('/\bfalownik(?:i)?\b/iu', $kindNameText)
+                    || preg_match('/\bsolaredge\s+se\d+/iu', $kindNameText)
+                )
+            ) {
+                $kind = 'inwerter fotowoltaiczny';
+            } elseif (
+                preg_match('/\b(panel(?:e)?|moduł(?:y)?)\b/iu', $kindNameText)
+                && preg_match('/\b(fotowoltaiczn(?:y|a|e|ych|ym)?|solarn(?:y|a|e|ych|ym)?|bifacial|pv)\b/iu', $kindNameText)
             ) {
                 $kind = 'panel fotowoltaiczny';
             } elseif (
-                preg_match('/\bprofil(?:e)?\s+montażow(?:y|a|e|ych|ym)\b/iu', $kindSourceText)
-            ) {
-                $kind = 'profil montażowy';
-            } elseif (
-                preg_match('/\bprzewód\s+solarn(?:y|a|e|ych|ym)\b/iu', $kindSourceText)
-                || preg_match('/\bkabel\s+solarn(?:y|a|e|ych|ym)\b/iu', $kindSourceText)
-                || preg_match('/\bsolar\s+cable\b/iu', $kindSourceText)
+                preg_match('/\bprzewód\s+solarn(?:y|a|e|ych|ym)\b/iu', $kindNameText)
+                || preg_match('/\bkabel\s+solarn(?:y|a|e|ych|ym)\b/iu', $kindNameText)
+                || preg_match('/\bsolar\s+cable\b/iu', $kindNameText)
             ) {
                 $kind = 'przewód solarny';
+            } elseif (
+                preg_match('/\b(konektor(?:y)?|złącz(?:e|a)|connector(?:s)?|mc4)\b/iu', $kindNameText)
+            ) {
+                $kind = 'konektor';
+            } elseif (
+                !$hasUnsupportedNameSignal
+                && preg_match('/\b(profil(?:e)?|uchwyt(?:y)?|klema(?:y)?|ekierka|kątownik(?:i)?|mostek|adapter\s+montażowy)\b/iu', $kindNameText)
+            ) {
+                $kind = 'profil montażowy';
+            }
+
+            // Fallback only if name is inconclusive; never allow fallback to force "konektor".
+            if ($kind === null && !$hasUnsupportedNameSignal) {
+                if (
+                    preg_match('/\bprzewód\s+solarn(?:y|a|e|ych|ym)\b/iu', $kindFallbackText)
+                    || preg_match('/\bkabel\s+solarn(?:y|a|e|ych|ym)\b/iu', $kindFallbackText)
+                    || preg_match('/\bsolar\s+cable\b/iu', $kindFallbackText)
+                ) {
+                    $kind = 'przewód solarny';
+                }
             }
 
             if ($kind !== null) {
