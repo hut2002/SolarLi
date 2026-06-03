@@ -190,7 +190,13 @@ try {
         }
 
         $shoperProductId = $productId;
-        $sku = (string) ($productData['code'] ?? '');
+        $rawSku = (string) ($productData['code'] ?? '');
+        $sku = $rawSku;
+        $rawSkuLength = mb_strlen($rawSku, 'UTF-8');
+        if ($rawSkuLength > 64) {
+            $sku = mb_substr($rawSku, 0, 64, 'UTF-8');
+            echo "SKU_TRUNCATED product_id=$productId original_len=$rawSkuLength stored_len=64\n";
+        }
 
         $name = '';
         if (isset($productData['translations']['pl_PL']['name'])) {
