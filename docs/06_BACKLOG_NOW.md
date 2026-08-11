@@ -1,132 +1,267 @@
-\# 06\_BACKLOG\_NOW
+# 06_BACKLOG_NOW
 
+## TERAZ
 
+### 1. Uporządkować dokumentację Solarli
 
-\## TERAZ
+- [x] ustalić aktualną kolejność pracy
+- [x] zaktualizować `00_CURRENT_STATE.md`
+- [x] zaktualizować `06_BACKLOG_NOW.md`
+- [x] sprawdzić pozostałe docs
+- [x] usunąć stare i sprzeczne informacje
 
+Cel:
 
+docs mają pokazywać prawdziwy stan projektu przed rozpoczęciem większej pracy z Claude Code.
 
-\### 1. Repo i standard projektu
+---
 
-\- czyste repo
+### 2. Przygotować Claude Code
 
-\- docs
+Po aktualizacji docs:
 
-\- README
+- [ ] przygotować `CLAUDE.md`
+- [ ] ustawić bezpieczne uprawnienia
+- [ ] przygotować dostęp read-only do testowej bazy
+- [ ] przygotować agentów i reviewerów
+- [ ] sprawdzić i ewentualnie zainstalować `claude-council`
 
-\- operator manual
+Claude Code ma mieć dużą swobodę przy pracy lokalnej,
+ale nie może sam wykonywać ryzykownych operacji.
 
-\- config.example.php
+---
 
-\- bezpieczny workflow pod Git + Codex
+### 3. P1 — Shoper reconciliation
 
+Potwierdzony problem:
 
+system pobiera i aktualizuje rekordy z Shopera,
+ale nie usuwa ani nie dezaktywuje rekordów,
+które przestały istnieć w źródle.
 
-### 2. Stabilizacja generatora v2
+Problem dotyczy co najmniej:
 
-- checkpoint `121600` utrzymany
-- checkpoint `46107` utrzymany
-- `322024` naprawiona
-- parametry krytyczne `322024` odblokowane:
-  - `Stan`
-  - `Rodzaj`
-  - `Marka`
-  - `Kod producenta`
-- dodane zabezpieczenie na martwe URL-e obrazków przed send stage
-- nie rozszerzać zakresu
+- `src_shoper_products`
+- `src_shoper_product_stocks`
+- `src_shoper_product_images`
 
+Nie potwierdzono obecnie problemu dla:
 
-### Foundation v3 — product_attributes
+- `src_shoper_option_values`
 
-- [x] `1A` zamknięte:
-  - `brand`
-  - `ean`
-  - `producer_code`
-  - `condition`
-- [x] poprawiono logikę `brand` do bezpiecznego fallbacku tylko z nazwy produktu
-- [x] naprawiono batch runtime w `products_enrich_attributes.php`
-- [x] `1B` zamknięte:
-  - `ip_rating`
-  - `working_voltage`
-  - `rated_current`
-- [x] potwierdzono, że `working_voltage` ma niskie pokrycie przy obecnej bezpiecznej semantyce
+#### Potwierdzone przypadki
 
-### 3. Audit 5 kategorii Allegro + pełne wymagania
+Produkty:
 
-- [x] potwierdzono 5 aktywnych kategorii Allegro w katalogu:
-  - `322024`
-  - `46107`
-  - `121600`
-  - `121619`
-  - `261258`
-- [x] potwierdzono pełne snapshoty `alg_category_parameters` tylko dla:
-  - `322024`
-  - `46107`
-- [ ] pobrać brakujące `alg_category_parameters` dla:
-  - `121600`
-  - `121619`
-  - `261258`
-- [ ] rozpisać matrix wymagań dla 5 kategorii:
-  - `required`
-  - `required_for_product`
-  - źródło danych dla każdego parametru
-  - braki blokujące MVP publikacyjne
-- [ ] dopiero po matrixie ocenić, co jeszcze ma sens dopisać do enrich `product_attributes`
-- [ ] nie zakładać, że każdy produkt ma producenta zewnętrznego:
-  - uwzględnić markę własną / produkt własny / fallback / wyjątki ręczne
+- `6672`
+- `6675`
+
+nie istnieją już w Shoperze,
+ale nadal są w lokalnym RAW.
+
+Produkt:
+
+- `5116`
+
+ma stare warianty w RAW.
+
+Stare warianty wpłynęły na cenę:
+
+- aktualne `purchase_price_net`: `3.20`
+- oczekiwane z aktualnych wariantów: około `4.05`
+
+Potwierdzono również stare rekordy zdjęć.
+
+#### Zasada
+
+Nie wolno usuwać rekordów tylko dlatego,
+że mają stare `fetched_at`.
+
+Najpierw trzeba potwierdzić,
+że cały cykl pobierania zakończył się poprawnie.
+
+#### Kolejność
+
+- [ ] Claude analizuje problem bez zmiany kodu
+- [ ] review planu
+- [ ] wybrać minimalne rozwiązanie
+- [ ] wdrożyć mały patch
+- [ ] przetestować
+- [ ] dopiero potem rozszerzać rozwiązanie
+
+#### Produkty testowe
+
+- `5116`
+- `6672`
+- `6675`
+
+---
+
+### 4. Manualny smoke test Solarli
+
+Status:
+
+**WSTRZYMANY**
+
+Powód:
+
+podczas testu znaleziono P1 Shoper reconciliation.
+
+Po naprawie:
+
+- [ ] ponownie sprawdzić Shoper RAW
+- [ ] uruchomić `shoper_build_products.php`
+- [ ] sprawdzić `products`
+- [ ] uruchomić enrich `product_attributes`
+- [ ] sprawdzić dane Allegro
+- [ ] sprawdzić lokalny model ofert
+- [ ] zrobić końcowy sanity check bazy
 
 ---
 
 ## NASTĘPNE
 
-### 4. MVP publikacyjne przed generatorem v3
+### 5. Allegro foundation
 
-- minimalny model producentów
-- fallback własnej marki / produktów własnych
-- minimalny model bezpieczeństwa / GSPR
-- minimalny model safety information do oferty
-- profile dostawy i mapowanie produktów do dostaw
-- spięcie tego z wymaganiami 5 kategorii Allegro
+Po zakończeniu problemu RAW i smoke testu:
 
-### 5. V3 foundation / końcowe spięcie generatora
+- [ ] sprawdzić aktualny stan 5 kategorii
+- [ ] sprawdzić wymagane parametry
+- [ ] przygotować matrix parametrów
+- [ ] wskazać źródło każdej wartości
+- [ ] znaleźć braki blokujące publikację
 
-- `alg_attribute_value_map`
-- `CategoryRuleResolver`
-- `PayloadBuilder`
-- `OfferValidator`
-- generator v3 jako punkt końcowy, nie następny bezpośredni task
+Kategorie:
+
+- `322024`
+- `46107`
+- `121600`
+- `121619`
+- `261258`
+
+Nie rozwijamy generatora v2.
+
+V2 zostaje jako referencja.
+
+---
+
+### 6. Compliance / GPSR
+
+- [ ] model producentów
+- [ ] fallback własnej marki
+- [ ] dane bezpieczeństwa
+- [ ] GPSR
+- [ ] sprawdzenie blokad publikacji
+
+---
+
+### 7. Shipping
+
+- [ ] sprawdzić dane wysyłkowe z Shopera
+- [ ] przygotować mapowanie do Allegro
+- [ ] przygotować profile dostawy
+- [ ] przypisać produkty do odpowiednich dostaw
+
+---
+
+### 8. Generator v3
+
+Dopiero po uporządkowaniu wcześniejszych fundamentów:
+
+- [ ] `alg_attribute_value_map`
+- [ ] `PricingResolver`
+- [ ] `CategoryRuleResolver`
+- [ ] `PayloadBuilder`
+- [ ] `OfferValidator`
+- [ ] lifecycle `alg_offers`
+
+Nie robimy teraz dużego refactoru v3.
+
+---
+
+## BŁĘDY / DO SPRAWDZENIA
+
+### Produkt `6917`
+
+- [ ] sprawdzić, czy brak zdjęcia w Shoperze jest prawidłowy
+
+### Schema bazy
+
+`database/` istnieje,
+ale pliki `*.sql` są ignorowane przez Git.
+
+- [ ] później przygotować bezpieczny sposób wersjonowania schematu
+
+Nie jest to obecny blocker.
 
 ---
 
 ## PÓŹNIEJ
 
-### 6. Rozszerzenia danych produktu
-
-- osobno ocenić, czy później analizować dodatkowe lokalne pola dla napięć typu:
-  - `Voc`
-  - `Vmp`
-  - `napięcie systemowe`
-
-### 7. Orders / Woo
+### Orders / Woo
 
 - pobieranie zamówień
 - zapis lokalny
-- przekazanie do Shopera
-- przekazanie do Woo
-- statusy i tracking
+- przekazywanie zamówień
+- statusy
+- tracking
+
+### Dalsze kanały sprzedaży
+
+- kolejne konta Allegro
+- własny sklep
+- inne marketplace'y
+- B2B
+
+### Dalsza automatyzacja
+
+- opcjonalny performance reviewer
+- opcjonalne zewnętrzne modele dla `claude-council`
+- większa automatyzacja testów
+- większa automatyzacja deployu po ustaleniu bezpiecznych bramek
 
 ---
 
 ## NIE RUSZAĆ TERAZ
 
+- dużego refactoru generatora v2
+- pełnego generatora v3
+- produkcyjnego deployu przez Claude
+- produkcyjnego zapisu do bazy przez Claude
+- dużych zmian schematu bez osobnego planu
+- wielu modułów jednocześnie
 
-\- pełnej przebudowy bazy
+---
 
-\- pełnego update flow ofert
+## NAJBLIŻSZY KROK
 
-\- nowych marketplace'ów
+**P1 — Shoper full-sync reconciliation**
 
-\- dużych eksperymentów w generatorze v2
+Najpierw analiza aktualnego kodu, schematu i danych.
 
-\- szerokiego przepisywania projektu bez checkpointu
+Bez pisania patcha na tym etapie.
 
+Sprawdzić:
+
+1. `shoper_fetch_products.php`
+2. `shoper_fetch_product_stocks.php`
+3. `shoper_fetch_product_images.php`
+4. sposób oznaczania kompletnego cyklu importu
+5. najmniejszy bezpieczny mechanizm reconciliation
+6. wpływ na `products`, pricing, stock i zdjęcia
+
+Znane przypadki kontrolne:
+
+- produkt `5116` — stale stock wpływa na pricing
+- produkt `6672` — usunięty w Shoper, nadal w RAW
+- produkt `6675` — usunięty w Shoper, nadal w RAW
+
+Manualny smoke test jest wstrzymany do czasu naprawy P1.
+
+Po diagnozie:
+
+plan
+-> review
+-> patch
+-> testy
+-> wznowienie smoke testu

@@ -1,830 +1,737 @@
-\# 09\_V3\_DATA\_ARCHITECTURE
+# 09_V3_DATA_ARCHITECTURE
 
+## Cel
 
+Ten dokument opisuje architekturę danych dla generatora Allegro v3 w projekcie Solarli.
 
-\## Cel
+Celem v3 jest odejście od dużej, monolitycznej logiki v2
+i przejście do modelu z jasno rozdzielonymi warstwami danych.
 
+---
 
+## Status
 
-Ten dokument zamyka etap planowania architektury danych dla generatora Allegro v3 w projekcie Solarli.
-
-
-
-Celem v3 jest odejście od monolitycznej logiki v2 i przejście do modelu opartego na jasno rozdzielonych warstwach danych i odpowiedzialności.
-
-
-
-\---
-
-
-
-\## Status
-
-
-
-Etap planowania architektury danych uznajemy za domknięty.
-
-
+Podstawowa architektura danych v3 jest ustalona.
 
 Na tym etapie:
 
-\- nie wdrażamy jeszcze kodu
+- nie budujemy jeszcze pełnego generatora v3
+- nie robimy dużego refactoru
+- nie dokładamy nowych dużych mechanizmów do generatora v2
 
-\- nie robimy jeszcze migracji
+Najpierw stabilizujemy dane wejściowe i pozostałe fundamenty systemu.
 
-\- nie projektujemy jeszcze SQL
+---
 
-\- nie uruchamiamy jeszcze dużego refactoru
+## Główne warstwy v3
 
+### 1. `products`
 
+Bazowy lokalny katalog produktów.
 
-Najpierw zapisujemy model danych i kolejność przejścia do wdrożenia.
+To jest główna warstwa katalogowa.
 
+Przechowuje podstawowe dane produktu zbudowane na podstawie danych źródłowych.
 
+---
 
-\---
-
-
-
-\## Główne warstwy v3
-
-
-
-\### 1. `products`
-
-Bazowy lokalny katalog produktu.
-
-
-
-To jest główna warstwa katalogowa i źródło bazowych danych produktu.
-
-
-
-\### 2. `product\_attributes`
+### 2. `product_attributes`
 
 Kanałowo-neutralna warstwa faktów o produkcie.
 
-
-
 Ta tabela odpowiada na pytanie:
 
-\*\*co produkt ma / czym jest\*\*
-
-
+**co produkt ma / czym jest**
 
 Przykłady:
 
-\- `brand = HELUKABEL`
+- `brand = HELUKABEL`
+- `kind = profil montażowy`
+- `condition = nowy`
+- `ean = ...`
+- `ip_rating = IP20`
 
-\- `kind = elektrownia solarna`
+To nie jest warstwa Allegro.
 
-\- `condition = nowy`
+Nie przechowujemy tutaj logiki konkretnego marketplace.
 
-\- `ean = ...`
+---
 
+### 3. `alg_attribute_value_map`
 
-
-To nie jest warstwa Allegro i nie jest warstwa oferty.
-
-
-
-\### 3. `alg\_attribute\_value\_map`
-
-Warstwa tłumaczenia lokalnej wartości produktu na Allegro `value\_id`.
-
-
+Warstwa tłumaczenia lokalnych wartości na wartości Allegro.
 
 Ta tabela odpowiada na pytanie:
 
-\*\*jak zakodować lokalny fakt produktu do Allegro\*\*
-
-
+**jak zakodować lokalny fakt produktu do Allegro**
 
 Przykład:
 
-\- `brand = HELUKABEL`
+lokalnie:
 
-\- parametr Allegro `Marka`
+`brand = HELUKABEL`
 
-\- `value\_id = 248811\_1098229`
+Allegro:
 
+- parametr `Marka`
+- odpowiedni `value_id`
 
+---
 
-\### 4. `alg\_category\_parameters`
+### 4. `alg_category_parameters`
 
-Warstwa reguł kategorii Allegro.
-
-
-
-Ta tabela odpowiada na pytanie:
-
-\*\*czego Allegro wymaga dla danej kategorii\*\*
-
-
-
-Zawiera m.in.:
-
-\- typ parametru
-
-\- required
-
-\- required\_for\_product
-
-\- describes\_product
-
-\- custom\_values\_enabled
-
-\- dictionary\_json
-
-\- restrictions\_json
-
-
-
-\### 5. `alg\_offers`
-
-Warstwa lokalnego stanu oferty i późniejszego lifecycle.
-
-
+Warstwa wymagań kategorii Allegro.
 
 Ta tabela odpowiada na pytanie:
 
-\*\*jaki jest stan lokalnej oferty i co dalej trzeba z nią zrobić\*\*
+**czego Allegro wymaga dla danej kategorii**
 
+Zawiera między innymi:
 
+- typ parametru
+- `required`
+- `required_for_product`
+- `describes_product`
+- `custom_values_enabled`
+- `dictionary_json`
+- `restrictions_json`
 
-Na dziś jest zalążkiem tego modelu.
+---
 
-Docelowo ma wspierać:
+### 5. `alg_offers`
 
-\- create
+Warstwa lokalnego stanu ofert.
 
-\- update
+Ta tabela odpowiada na pytanie:
 
-\- disable / end
+**jaki jest stan oferty i co dalej trzeba z nią zrobić**
 
-\- resume
+Docelowo powinna obsługiwać:
 
-\- skip
+- create
+- update
+- pause
+- end
+- resume
+- skip
 
+---
 
+### 6. `alg_product_manual_attributes`
 
-\### 6. `alg\_product\_manual\_attributes`
+Warstwa ręcznych wyjątków.
 
-Most kompatybilności do v2.
-
-
-
-Ta tabela zostaje tymczasowo jako warstwa ręcznych wyjątków i zabezpieczenie okresu przejściowego.
+Zostaje jako rozwiązanie pomocnicze i most ze starszym flow.
 
 Nie jest docelowym rdzeniem v3.
 
+---
 
+## Twardy podział odpowiedzialności
 
-\---
-
-
-
-\## Twarde granice odpowiedzialności
-
-
-
-\### `product\_attributes`
+### `products`
 
 Przechowuje:
 
-\- lokalne fakty produktu
+- bazowy lokalny produkt
+- cenę
+- stock
+- dane źródłowe
+- podstawowe informacje katalogowe
 
-\- kanałowo-neutralne wartości
+Nie powinno przechowywać całej logiki Allegro.
 
-\- biznesowe znaczenie produktu
+---
 
+### `product_attributes`
 
+Przechowuje:
+
+- lokalne fakty produktu
+- wartości niezależne od kanału sprzedaży
+- biznesowe znaczenie cechy produktu
 
 Nie przechowuje jako głównego sensu:
 
-\- Allegro `value\_id`
+- Allegro `value_id`
+- `parameter_id`
+- reguł kategorii Allegro
+- stanu oferty
 
-\- `parameter\_id`
+---
 
-\- `category\_id`
-
-\- stanu oferty
-
-\- decyzji lifecycle
-
-\- reguł kategorii
-
-
-
-\### `alg\_attribute\_value\_map`
+### `alg_attribute_value_map`
 
 Przechowuje:
 
-\- tłumaczenie lokalnej wartości produktu na Allegro `value\_id`
-
-
-
-Nie przechowuje:
-
-\- źródła prawdy o produkcie
-
-\- pełnych reguł kategorii
-
-\- stanu oferty
-
-\- pełnego słownika Allegro jako kopii `alg\_category\_parameters`
-
-
-
-\### `alg\_category\_parameters`
-
-Przechowuje:
-
-\- wymagania i reguły kategorii Allegro
-
-
-
-Nie przechowuje:
-
-\- lokalnych faktów produktu
-
-\- decyzji per produkt
-
-\- stanu oferty
-
-\- głównego mapowania lokalna wartość -> Allegro `value\_id`
-
-
-
-\### `alg\_offers`
-
-Przechowuje:
-
-\- lokalny stan oferty
-
-\- identyfikator Allegro
-
-\- status
-
-\- snapshot lokalnego modelu oferty
-
-
-
-Nie przechowuje jako źródła prawdy:
-
-\- faktów produktu
-
-\- reguł kategorii
-
-\- mapowań słownikowych
-
-
-
-\### `alg\_product\_manual\_attributes`
-
-Przechowuje:
-
-\- ręczne wyjątki potrzebne do utrzymania v2 i okresu przejściowego
-
-
+- mapowanie lokalnej wartości na Allegro `value_id`
 
 Nie jest:
 
-\- głównym modelem produktu
+- źródłem prawdy o produkcie
+- kopią całych słowników Allegro
+- miejscem stanu oferty
 
-\- głównym modelem mapowania Allegro
+---
 
-\- docelowym rdzeniem v3
+### `alg_category_parameters`
 
+Przechowuje:
 
+- wymagania kategorii Allegro
+- parametry
+- słowniki
+- ograniczenia
 
-\---
+Nie przechowuje:
 
+- lokalnych faktów produktu
+- decyzji per produkt
+- stanu ofert
 
+---
 
-\## Najważniejsza zasada v3
+### `alg_offers`
 
+Przechowuje:
 
+- lokalny stan oferty
+- identyfikator Allegro
+- status
+- snapshot lokalnego modelu oferty
+- informacje potrzebne do lifecycle
 
-W v3 obowiązuje twardy rozdział:
+Nie jest źródłem prawdy o:
 
+- produkcie
+- wymaganiach kategorii
+- mapowaniach parametrów
 
+---
 
-\- `product\_attributes` = \*\*co produkt ma\*\*
+### `alg_product_manual_attributes`
 
-\- `alg\_attribute\_value\_map` = \*\*jak to zakodować do Allegro\*\*
+Przechowuje:
 
-\- `alg\_category\_parameters` = \*\*czego wymaga Allegro\*\*
+- ręczne wyjątki
+- dane potrzebne w okresie przejściowym
 
-\- `alg\_offers` = \*\*stan oferty\*\*
+Nie jest:
 
-\- `alg\_product\_manual\_attributes` = \*\*most do v2\*\*
+- głównym modelem produktu
+- główną warstwą mapowania
+- docelowym rdzeniem v3
 
+---
 
+## Najważniejsza zasada v3
 
-\---
+Podział odpowiedzialności:
 
+`product_attributes`
+= **co produkt ma**
 
+`alg_attribute_value_map`
+= **jak zakodować to do Allegro**
 
-\## Kanoniczne grupy `attr\_key`
+`alg_category_parameters`
+= **czego wymaga Allegro**
 
+`alg_offers`
+= **jaki jest stan oferty**
 
+`alg_product_manual_attributes`
+= **ręczny wyjątek / most ze starszym flow**
 
-\### Tożsamość i identyfikacja
+---
 
-\- `brand`
+## Kanoniczne grupy `attr_key`
 
-\- `manufacturer\_name`
+### Tożsamość produktu
 
-\- `producer\_code`
+- `brand`
+- `manufacturer_name`
+- `producer_code`
+- `ean`
+- `model`
+- `series`
 
-\- `ean`
+---
 
-\- `model`
+### Klasyfikacja
 
-\- `series`
+- `kind`
+- `condition`
+- `application`
+- `material`
+- `mounting_type`
+- `product_family`
 
+---
 
+### Parametry elektryczne
 
-\### Klasyfikacja biznesowa
+- `working_voltage`
+- `rated_current`
+- `power_w`
+- `voltage_v`
+- `current_a`
+- `cross_section_mm2`
+- `cores`
 
-\- `kind`
+---
 
-\- `condition`
+### Parametry środowiskowe i mechaniczne
 
-\- `application`
+- `ip_rating`
+- `protection_class`
+- `operating_temperature`
+- `housing_material`
+- `color`
+- `connector_type`
 
-\- `material`
+---
 
-\- `mounting\_type`
+### Wymiary i parametry fizyczne
 
-\- `product\_family`
+- `length_m`
+- `width_mm`
+- `height_mm`
+- `diameter_mm`
+- `weight_g`
+- `weight_kg`
 
+---
 
+### Parametry zestawu
 
-\### Parametry techniczne elektryczne
+- `unit_count`
+- `package_type`
+- `contains_accessories`
+- `set_elements`
 
-\- `working\_voltage`
+---
 
-\- `rated\_current`
+## Rdzeniowe `attr_key`
 
-\- `power\_w`
+### Foundation 1A
 
-\- `voltage\_v`
-
-\- `current\_a`
-
-\- `cross\_section\_mm2`
-
-\- `cores`
-
-
-
-\### Parametry środowiskowo-mechaniczne
-
-\- `ip\_rating`
-
-\- `protection\_class`
-
-\- `operating\_temperature`
-
-\- `housing\_material`
-
-\- `color`
-
-\- `connector\_type`
-
-
-
-\### Parametry wymiarowe i fizyczne
-
-\- `length\_m`
-
-\- `width\_mm`
-
-\- `height\_mm`
-
-\- `diameter\_mm`
-
-\- `weight\_g`
-
-\- `weight\_kg`
-
-
-
-\### Parametry zestawu jako cecha produktu
-
-\- `unit\_count`
-
-\- `package\_type`
-
-\- `contains\_accessories`
-
-\- `set\_elements`
-
-
-
-\---
-
-
-
-\## Rdzeniowe `attr\_key` na start
-
-
-
-\### Foundation 1A
-
-\- `brand`
-
-\- `ean`
-
-\- `producer\_code`
-
-\- `condition`
-
-
-
-\### Foundation 1B
-
-\- `kind`
-
-\- `ip\_rating`
-
-\- `working\_voltage`
-
-\- `rated\_current`
-
-
-
-Uwaga:
-
-`1B` jest celowo oddzielone od `1A`, bo te pola są bardziej ryzykowne semantycznie i częściej zależą od ręcznych uzupełnień lub mostu v2.
-
-
-
-\---
-
-
-
-\## Pierwsza fala Allegro
-
-
-
-Najważniejsze dla pierwszej fali porządkowania:
-
-
-
-\- `condition`
-
-\- `kind`
-
-\- `brand`
-
-\- `producer\_code`
-
-\- `ean`
-
-\- `working\_voltage`
-
-\- `rated\_current`
-
-\- `ip\_rating`
-
-
-
-To jest pierwszy praktyczny zestaw pod późniejsze mapowania i resolver kategorii.
-
-
-
-\---
-
-
-
-\## Oficjalne tryby mapowań w `alg\_attribute\_value\_map`
-
-
-
-Dopuszczalne tryby:
-
-
-
-\- `exact\_manual`
-
-\- `exact\_auto`
-
-\- `normalized\_auto`
-
-\- `fallback\_manual`
-
-\- `disabled`
-
-
-
-Nie dopuszczamy na starcie:
-
-\- `fuzzy\_auto`
-
-\- `ai\_guess`
-
-\- `semantic\_guess`
-
-
-
-Priorytet zaufania:
-
-1\. `exact\_manual`
-
-2\. `exact\_auto`
-
-3\. `normalized\_auto`
-
-4\. `fallback\_manual`
-
-5\. `disabled`
-
-
-
-\---
-
-
-
-\## Minimalny model logiczny `product\_attributes`
-
-
-
-\### Obowiązkowo
-
-\- `product\_id`
-
-\- `attr\_key`
-
-\- `value\_type`
-
-\- `value`
-
-\- `source`
-
-\- `is\_active`
-
-\- `confidence\_level`
-
-
-
-\### Pomocniczo
-
-\- `normalized\_value`
-
-\- `unit`
-
-\- `source\_detail`
-
-\- `notes`
-
-\- czas aktualizacji logicznej
-
-
-
-\### Semantyka
-
-\- jeden rekord = jeden lokalny fakt produktu
-
-\- jeden aktywny rekord dla `product\_id + attr\_key`
-
-
-
-\---
-
-
-
-\## Minimalny model logiczny `alg\_attribute\_value\_map`
-
-
-
-\### Obowiązkowo
-
-\- `channel`
-
-\- `category\_id`
-
-\- `parameter\_id`
-
-\- `attr\_key`
-
-\- `local\_value`
-
-\- `allegro\_value\_id`
-
-\- `mapping\_mode`
-
-\- `source`
-
-\- `is\_active`
-
-\- `confidence\_level`
-
-
-
-\### Pomocniczo
-
-\- `allegro\_value\_label`
-
-\- `normalized\_local\_value`
-
-\- `source\_detail`
-
-\- `notes`
-
-\- czas aktualizacji logicznej
-
-
-
-\### Semantyka
-
-\- jeden rekord = jedna reguła tłumaczenia lokalnej wartości produktu na Allegro `value\_id`
-
-\- jeden aktywny rekord dla:
-
-&#x20; `channel + category\_id + parameter\_id + attr\_key + local\_value`
-
-
-
-\---
-
-
-
-\## Kolejność przejścia do wdrożenia
-
-
-
-\### Etap 0
-
-Planowanie architektury danych — zamknięte.
-
-
-
-\### Etap 1
-
-Foundation danych produktu:
-
-\- uporządkowanie `product\_attributes`
-
-\- pierwszy bezpieczny task 1A
-
-
-
-\### Etap 2
-
-Foundation cen:
-
-\- `PricingResolver`
-
-
-
-\### Etap 3
-
-Główny obszar porządkowania:
-
-\- `alg\_attribute\_value\_map`
-
-\- mapowania słowników
-
-\- `CategoryRuleResolver`
-
-
-
-\### Etap 4
-
-Szersze spięcie z:
-
-\- lokalnym modelem oferty
-
-\- walidacją
-
-\- `alg\_offers`
-
-
-
-\### Etap 5
-
-Później:
-
-\- compliance / GPSR
-
-\- shipping / delivery
-
-\- orders / Woo
-
-
-
-\---
-
-
-
-\## Pierwszy realny task wdrożeniowy
-
-
-
-\### Task 1A
-
-Foundation `product\_attributes` dla:
-
-\- `brand`
-
-\- `ean`
-
-\- `producer\_code`
-
-\- `condition`
-
-
-
-Cel:
-
-ustawić `product\_attributes` jako kanałowo-neutralną warstwę lokalnych faktów produktu dla pierwszego, najbezpieczniejszego zestawu kluczy, bez ruszania sync flow, lifecycle i szerokiej logiki generatora v2.
-
-
-
-\### Naturalny drugi task
-
-\### Task 1B
-
-Foundation `product\_attributes` dla:
-
-\- `kind`
-
-\- `ip\_rating`
-
-\- `working\_voltage`
-
-\- `rated\_current`
-
-
-
-\---
-
-
-
-\## Co zostaje mostem z v2
-
-
-
-Tymczasowo zostają:
-
-\- `alg\_product\_manual\_attributes`
-
-\- obecny enrich do `product\_attributes`
-
-\- obecny generator v2 jako referencja
-
-\- obecna ścieżka `alg\_offers` + create draft
-
-
-
-Nie wygaszamy tych elementów na starcie.
-
-
-
-\---
-
-
-
-\## Wniosek końcowy
-
-
-
-Etap planowania architektury danych i kolejności przejścia do wdrożenia uznajemy za zamknięty.
-
-
-
-Następny krok:
-
-\- checkpoint docs
-
-\- przygotowanie briefu wykonawczego
-
-\- branch pod task 1A
-
-\- dopiero potem wykonanie
-
-## Checkpoint po `1A`
-
-Task `1A` został zamknięty.
-
-Zakres `1A`:
 - `brand`
 - `ean`
 - `producer_code`
 - `condition`
 
-Wynik:
-- `condition` działa poprawnie
-- `brand` działa w modelu:
-  - structured-first
-  - fallback tylko z nazwy produktu
-  - brak przypisania przy niejednoznaczności
-- batch `products_enrich_attributes.php` działa poprawnie
-- `ean` i `producer_code` nie mają jeszcze szerokiego pokrycia w danych źródłowych
+Status:
 
-Wniosek:
-`1A` jest zamknięte i kolejnym krokiem jest `1B`.
+**wykonane**
 
+---
+
+### Foundation 1B
+
+- `kind`
+- `ip_rating`
+- `working_voltage`
+- `rated_current`
+
+Status:
+
+- `ip_rating` — wykonane
+- `working_voltage` — wykonane
+- `rated_current` — wykonane
+- `kind` — częściowo wdrożone, wymaga dalszego sprawdzania per kategoria
+
+---
+
+## Pierwsza fala danych pod Allegro
+
+Najważniejsze lokalne fakty produktu:
+
+- `condition`
+- `kind`
+- `brand`
+- `producer_code`
+- `ean`
+- `working_voltage`
+- `rated_current`
+- `ip_rating`
+
+To jest podstawowy zestaw,
+na którym później można budować mapowania Allegro.
+
+---
+
+## Tryby mapowania w `alg_attribute_value_map`
+
+Dopuszczalne tryby:
+
+- `exact_manual`
+- `exact_auto`
+- `normalized_auto`
+- `fallback_manual`
+- `disabled`
+
+Na początku nie używamy:
+
+- `fuzzy_auto`
+- `ai_guess`
+- `semantic_guess`
+
+---
+
+## Priorytet zaufania mapowania
+
+Od najwyższego:
+
+1. `exact_manual`
+2. `exact_auto`
+3. `normalized_auto`
+4. `fallback_manual`
+5. `disabled`
+
+Nie zgadujemy wartości Allegro.
+
+---
+
+## Minimalny model logiczny `product_attributes`
+
+### Główne pola
+
+- `product_id`
+- `attr_key`
+- `value_type`
+- `value`
+- `source`
+- `is_active`
+- `confidence_level`
+
+### Pola pomocnicze
+
+- `normalized_value`
+- `unit`
+- `source_detail`
+- `notes`
+- czas aktualizacji
+
+### Zasada
+
+Jeden rekord oznacza jeden lokalny fakt produktu.
+
+Docelowo powinien istnieć jeden aktywny rekord dla:
+
+`product_id + attr_key`
+
+---
+
+## Minimalny model logiczny `alg_attribute_value_map`
+
+### Główne pola
+
+- `channel`
+- `category_id`
+- `parameter_id`
+- `attr_key`
+- `local_value`
+- `allegro_value_id`
+- `mapping_mode`
+- `source`
+- `is_active`
+- `confidence_level`
+
+### Pola pomocnicze
+
+- `allegro_value_label`
+- `normalized_local_value`
+- `source_detail`
+- `notes`
+- czas aktualizacji
+
+### Zasada
+
+Jeden rekord oznacza jedną regułę mapowania lokalnej wartości na Allegro.
+
+Docelowo jeden aktywny rekord dla:
+
+`channel + category_id + parameter_id + attr_key + local_value`
+
+---
+
+## Shoper RAW jako fundament v3
+
+V3 nie może działać poprawnie,
+jeżeli dane wejściowe z Shopera są błędne.
+
+Aktualny przepływ:
+
+Shoper
+-> `src_shoper_*`
+-> `products`
+-> `product_attributes`
+-> dalsze warstwy
+
+Dlatego poprawność RAW jest wcześniejszym fundamentem niż generator v3.
+
+---
+
+## Potwierdzony problem Shoper reconciliation
+
+Obecne fetchery potrafią:
+
+- dodawać rekordy
+- aktualizować rekordy
+
+Nie potrafią jeszcze bezpiecznie obsługiwać rekordów,
+które zniknęły ze źródła.
+
+Potwierdzony problem dotyczy:
+
+- `src_shoper_products`
+- `src_shoper_product_stocks`
+- `src_shoper_product_images`
+
+Nie potwierdzono obecnie problemu dla:
+
+- `src_shoper_option_values`
+
+---
+
+## Wpływ reconciliation na v3
+
+Stare dane RAW mogą powodować:
+
+- błędny stock
+- błędny pricing
+- stare zdjęcia
+- błędną aktywność produktu
+- błędne dane przekazane dalej do ofert
+
+Przykład:
+
+produkt `5116`
+
+Stare warianty pozostające w RAW spowodowały:
+
+`purchase_price_net = 3.20`
+
+Na podstawie aktualnych wariantów oczekiwana wartość wynosi około:
+
+`4.05`
+
+Dlatego reconciliation jest wymaganym fundamentem przed dalszą budową v3.
+
+---
+
+## Oczekiwany kierunek reconciliation
+
+Nie wolno opierać rozwiązania tylko na:
+
+`fetched_at`
+
+Pojedyncze uruchomienie fetchera nie zawsze oznacza pełny cykl synchronizacji.
+
+Bezpieczny kierunek:
+
+START pełnego cyklu
+-> pobranie wszystkich stron
+-> zapamiętanie rekordów widzianych w cyklu
+-> potwierdzenie sukcesu całego cyklu
+-> wykrycie rekordów niewidzianych
+-> kontrolowana dezaktywacja
+
+Dla produktu znikającego ze źródła preferowany jest model:
+
+source missing
+-> produkt lokalny nieaktywny
+-> stock 0
+-> blokada publikacji
+-> później pause / end aktywnej oferty
+
+Nie chcemy automatycznie usuwać całej historii produktu.
+
+---
+
+## Kolejność przejścia do wdrożenia
+
+### Etap 0 — architektura danych
+
+Zamknięte.
+
+Podstawowy podział odpowiedzialności v3 jest ustalony.
+
+---
+
+### Etap 1 — `product_attributes`
+
+Foundation `1A` wykonane:
+
+- `brand`
+- `ean`
+- `producer_code`
+- `condition`
+
+Foundation `1B` wykonane dla:
+
+- `ip_rating`
+- `working_voltage`
+- `rated_current`
+
+`kind` jest częściowo wdrożone i będzie dalej sprawdzane per kategoria.
+
+---
+
+### Etap 2 — stabilizacja danych źródłowych
+
+Aktualny priorytet techniczny.
+
+Najpierw trzeba naprawić:
+
+**Shoper full-sync reconciliation**
+
+Potwierdzony problem dotyczy:
+
+- produktów
+- stocków / wariantów
+- zdjęć
+
+Dalsza budowa v3 jest wstrzymana,
+dopóki dane wejściowe nie będą stabilne.
+
+---
+
+### Etap 3 — pełny checkpoint systemu
+
+Po naprawie reconciliation:
+
+- ponownie sprawdzić Shoper RAW
+- ponownie zbudować `products`
+- sprawdzić pricing
+- sprawdzić stock
+- sprawdzić zdjęcia
+- uruchomić `product_attributes`
+- dokończyć manualny smoke test
+
+---
+
+### Etap 4 — fundamenty przed generatorem v3
+
+Następnie:
+
+- odświeżyć wymagania kategorii Allegro
+- przygotować matrix parametrów
+- przygotować mapowania atrybutów
+- uporządkować pricing
+- przygotować compliance / GPSR
+- przygotować shipping
+
+Dopiero po potwierdzeniu tych fundamentów przechodzimy dalej.
+
+---
+
+### Etap 5 — generator v3
+
+Docelowe elementy:
+
+- `PricingResolver`
+- `alg_attribute_value_map`
+- `CategoryRuleResolver`
+- `PayloadBuilder`
+- `OfferValidator`
+- `OfferRepository`
+- `OfferSyncService`
+
+Generator v3 jest końcowym spięciem wcześniejszych warstw.
+
+Nie jest aktualnym taskiem.
+
+---
+
+## Rola generatora v2
+
+Generator v2 pozostaje w repo.
+
+Może służyć jako:
+
+- referencja
+- punkt porównania
+- źródło wiedzy o starym flow
+- pomoc przy sprawdzaniu wcześniejszych zachowań
+
+Nie rozwijamy go dalej jako docelowego rozwiązania.
+
+Nie dokładamy do niego kolejnych dużych hardcodów.
+
+Nie robimy dużego refactoru v2.
+
+---
+
+## Co zostaje ze starego flow
+
+Na okres przejściowy zostają:
+
+- `alg_product_manual_attributes`
+- obecny enrich `product_attributes`
+- generator v2 jako referencja
+- `alg_offers`
+- techniczny create draft Allegro
+
+Nie usuwamy tych elementów teraz.
+
+---
+
+## Aktualny checkpoint
+
+Stan na:
+
+`2026-08-11`
+
+Potwierdzono:
+
+- architektura danych v3 jest ustalona
+- Foundation `1A` jest wykonane
+- `ip_rating`, `working_voltage`, `rated_current` z `1B` są wykonane
+- `kind` jest częściowo wdrożone
+- wszystkie 5 używanych kategorii ma snapshot w `alg_category_parameters`
+- snapshoty Allegro wymagają później odświeżenia
+- znaleziono P1 w Shoper RAW
+- stare stocki mogą realnie psuć pricing
+- stare zdjęcia mogą pozostawać w RAW
+- usunięte produkty mogą pozostawać w RAW
+- `option_values` po pełnym cyklu nie wykazały stale rekordów
+
+---
+
+## Aktualny następny krok
+
+Nie implementujemy teraz kolejnego modułu v3.
+
+Najpierw przygotowujemy środowisko pracy Claude Code:
+
+docs
+-> `CLAUDE.md`
+-> permissions
+-> testowa baza read-only
+-> agenci / reviewerzy
+
+Następnie:
+
+Shoper reconciliation
+-> test
+-> pełny smoke test
+-> dalsze fundamenty
+-> generator v3
+
+---
+
+## Wniosek końcowy
+
+Architektura v3 pozostaje aktualnym kierunkiem projektu.
+
+Nie zaczynamy jednak od generatora.
+
+Najpierw musimy mieć poprawne i stabilne dane wejściowe.
+
+Dlatego obecny najważniejszy problem techniczny to:
+
+**Shoper full-sync reconciliation**
+
+Po jego rozwiązaniu wracamy do dalszych fundamentów v3.

@@ -1,226 +1,355 @@
-\# 01\_ARCHITECTURE
+# 01_ARCHITECTURE
 
+## Cel
 
+Ten dokument opisuje aktualną architekturę Solarli.
 
-\## Cel
+Pokazuje główne warstwy systemu i ich odpowiedzialność.
 
-Ten dokument opisuje faktyczną architekturę Solarli na obecnym etapie.
+---
 
+## Główny przepływ danych
 
+Shoper
+-> Shoper RAW
+-> `products`
+-> `product_attributes`
+-> dane i wymagania Allegro
+-> lokalny model oferty
+-> `alg_offers`
 
-\## Warstwy systemu
+---
 
+## 1. Shoper RAW
 
+Dane z Shopera trafiają do tabel:
 
-\### 1. Warstwa źródłowa
+- `src_shoper_products`
+- `src_shoper_product_stocks`
+- `src_shoper_product_images`
+- `src_shoper_option_values`
+- `src_shoper_shippings`
+- `src_shoper_shipping_ranges`
+- `src_shoper_shipping_gauges`
 
-Dane pochodzą z Shopera i są pobierane do lokalnych tabel RAW:
+To jest surowa warstwa danych dostawcy.
 
-\- `src\_shoper\_products`
+Fetchery pobierają dane i zapisują je lokalnie.
 
-\- `src\_shoper\_product\_stocks`
+---
 
-\- `src\_shoper\_product\_images`
+## Problem Shoper RAW
 
-\- `src\_shoper\_option\_values`
+Obecne fetchery dobrze obsługują:
 
-\- `src\_shoper\_shippings`
+- nowe rekordy
+- zmienione rekordy
 
-\- `src\_shoper\_shipping\_ranges`
+Ale nie obsługują jeszcze poprawnie rekordów,
+które zniknęły ze Shopera.
 
-\- `src\_shoper\_shipping\_gauges`
+Przez to w RAW mogą zostać:
 
+- usunięte produkty
+- stare warianty
+- stare zdjęcia
 
+Potwierdzono, że ten problem może wpływać na dalsze dane,
+w tym na pricing.
 
-To jest surowa warstwa źródłowa.
+Dlatego potrzebny jest mechanizm:
 
+full sync
+-> potwierdzenie pełnego cyklu
+-> reconciliation brakujących rekordów
 
+Nie można opierać tego tylko na starym `fetched_at`.
 
-\### 2. Warstwa katalogu lokalnego
+---
 
-Tabela `products` jest lokalnym katalogiem roboczym projektu.
+## 2. Lokalny katalog `products`
 
-Na tym poziomie mamy:
+Tabela `products` jest głównym lokalnym katalogiem produktów.
 
-\- podstawowe dane produktu
+Zawiera między innymi:
 
-\- stock
+- nazwę
+- cenę
+- stock
+- kategorię Allegro
+- dane producenta
+- obrazy
+- `raw_json`
 
-\- ceny
+`products` jest budowane z danych Shoper RAW.
 
-\- kategorię Allegro
+Dlatego błędne lub stare dane w RAW mogą wpływać na `products`.
 
-\- `raw\_json`
+---
 
-\- obrazy i część logiki brand/producer fallback
+## 3. `product_attributes`
 
+Tabela `product_attributes` przechowuje lokalne fakty o produkcie.
 
+Przykłady:
 
-\### 3. Warstwa wzbogacania
+- marka
+- EAN
+- kod producenta
+- stan
+- rodzaj
+- stopień IP
+- napięcie
+- prąd
 
-Tabela `product\_attributes` przechowuje dodatkowe atrybuty wyciągane lub uzupełniane lokalnie.
+Ta warstwa nie powinna zawierać logiki konkretnego marketplace.
 
-To jest warstwa pomocnicza, nie pełna prawda domenowa.
+Jej zadanie to odpowiedzieć:
 
+**co wiemy o produkcie**
 
+---
 
-\### 4. Warstwa wiedzy o Allegro
+## 4. Dane Allegro
 
-Tabela `alg\_category\_parameters` przechowuje wymagania kategorii Allegro:
+### `alg_category_parameters`
 
-\- typy parametrów
+Przechowuje wymagania kategorii Allegro.
 
-\- wymagania
+Między innymi:
 
-\- słowniki
+- parametry
+- wymagane pola
+- słowniki
+- ograniczenia
+- odpowiedzi API
 
-\- ograniczenia
+### `alg_product_manual_attributes`
 
-\- dane raw odpowiedzi API
+Przechowuje ręczne wyjątki dla produktów.
 
+Jest to rozwiązanie pomocnicze.
 
+Nie jest docelowym głównym modelem danych.
 
-Tabela `alg\_product\_manual\_attributes` przechowuje ręczne uzupełnienia per produkt i kategoria.
+---
 
+## 5. Generator Allegro v2
 
+Plik:
 
-\### 5. Warstwa generowania oferty
+`cron/allegro_generate_offer_v2.php`
 
-Aktywny generator:
+nadal istnieje.
 
-\- `cron/allegro\_generate\_offer\_v2.php`
+V2 może służyć jako:
 
+- referencja
+- źródło wiedzy o starym flow
+- punkt porównania
+- narzędzie do ograniczonych testów
 
+Nie jest już docelową architekturą.
 
-Obecny pipeline generatora:
+Nie dokładamy do niego kolejnych dużych mechanizmów.
 
-1\. ładowanie produktu z `products`
+Nie robimy dużego refactoru v2.
 
-2\. budowa source model
+---
 
-3\. ładowanie manual attributes
+## 6. `alg_offers`
 
-4\. pricing / pakiety / stock
+Tabela `alg_offers` przechowuje lokalny stan oferty Allegro.
 
-5\. budowa content
+Docelowo powinna obsługiwać:
 
-6\. walidacja lokalna
+- utworzenie
+- aktualizację
+- wstrzymanie
+- zakończenie
+- wznowienie
+- pominięcie oferty
 
-7\. zapis do `alg\_offers`
+Nie jest źródłem prawdy o produkcie.
 
-8\. precheck parametrów kategorii
+---
 
-9\. opcjonalny send draftu do Allegro
+## 7. Status produktu źródłowego
 
+Docelowo system musi rozpoznawać,
+czy produkt nadal istnieje u dostawcy.
 
+Jeżeli produkt znika ze Shopera:
 
-\### 6. Warstwa publikacji / sync
+- lokalny rekord produktu powinien pozostać
+- produkt powinien zostać oznaczony jako nieaktywny
+- stock powinien zostać wyzerowany
+- publikacja powinna zostać zablokowana
+- aktywna oferta powinna docelowo zostać zatrzymana lub zakończona
 
-Tabela `alg\_offers` przechowuje:
+Jeżeli produkt wróci,
+system powinien móc go ponownie aktywować.
 
-\- lokalny stan oferty
+---
 
-\- status
+## 8. Pricing
 
-\- `allegro\_offer\_id`
+Pricing korzysta z danych źródłowych,
+w tym z wariantów produktu.
 
-\- `raw\_json`
+Dlatego stare rekordy stocków mogą wpływać na cenę.
 
-\- sync metadata
+Potwierdzony przykład:
 
+produkt `5116`
 
+Stare warianty pozostałe w RAW spowodowały błędne:
 
-Obecna ścieżka publikacji jest zorientowana na create draft, nie na pełny update istniejących ofert.
+`purchase_price_net = 3.20`
 
+Oczekiwana wartość z aktualnych wariantów:
 
+około `4.05`
 
-\### 7. Warstwa zamówień
+Dlatego reconciliation RAW jest częścią poprawności pricingu.
 
-Tabela `alg\_orders` istnieje i ma fundament pod idempotentne pobieranie zamówień, ale flow biznesowe nie jest jeszcze domknięte.
+---
 
+## 9. Warstwa publikacji
 
+Obecny flow potrafi technicznie tworzyć drafty Allegro.
 
-\### 8. Warstwa WooCommerce
+Pełny lifecycle ofert nie jest jeszcze gotowy.
 
-Istnieje `WooApi.php` i test połączenia, ale nie ma jeszcze pełnego, stabilnego flow biznesowego.
+Docelowo system ma obsługiwać:
 
+- create
+- update
+- pause
+- end
+- resume
 
+Lifecycle ofert powinien korzystać ze stanu lokalnego produktu.
 
-\## Struktura katalogów
+---
 
+## 10. Zamówienia
 
+Tabela `alg_orders` daje podstawę do obsługi zamówień.
 
-\### `cron/`
+Pełny flow biznesowy nie jest jeszcze gotowy.
 
-Skrypty produkcyjne / cykliczne.
+Docelowo:
 
+Allegro
+-> Solarli
+-> Shoper dostawcy
+-> status
+-> tracking
 
+---
 
-\### `lib/`
+## 11. WooCommerce
 
-Klasy wspólne:
+Istnieje integracja techniczna WooCommerce.
 
-\- DB
+Nie ma jeszcze pełnego gotowego flow biznesowego.
 
-\- logger
+WooCommerce ma być później:
 
-\- lock
+- panelem
+- kanałem sprzedaży
+- częścią obsługi zamówień
 
-\- HTTP
+---
 
-\- Allegro API
+## Struktura katalogów
 
-\- Woo API
+### `cron/`
 
+Główne skrypty synchronizacji i przetwarzania danych.
 
+### `lib/`
 
-\### `scripts/`
+Wspólne klasy:
 
-Narzędzia ręczne:
+- DB
+- HTTP
+- logger
+- lock
+- Allegro API
+- Woo API
 
-\- auth
+### `scripts/`
 
-\- healthcheck
+Narzędzia ręczne i diagnostyczne.
 
-\- manual
+### `tests/`
 
+Testy i stare eksperymenty.
 
+Nie każdy plik w `tests/` jest aktualnym źródłem prawdy.
 
-\### `tests/`
+### `docs/`
 
-Testy ręczne / stare proof-of-concepty.
+Dokumentacja projektu.
 
+### `database/`
 
+Miejsce związane ze schematem bazy.
 
-\### `docs/`
+Obecnie schema wymaga jeszcze uporządkowania pod wersjonowanie w repo.
 
-Pamięć operacyjna projektu.
+---
 
+## Kierunek v3
 
+Docelowo chcemy rozdzielić odpowiedzialności.
 
-\### `database/`
+Planowane moduły:
 
-Schema i pliki związane z bazą.
+- `ProductSourceLoader`
+- `PricingResolver`
+- `CategoryRuleResolver`
+- `PayloadBuilder`
+- `OfferValidator`
+- `OfferRepository`
+- `OfferSyncService`
 
+Ale nie budujemy ich wszystkich teraz.
 
+Najpierw stabilizujemy dane i główne fundamenty.
 
-\## Docelowy kierunek
+---
 
-Nie rozbudowujemy dalej generatora v2 przez dokładanie kolejnych if-ów.
+## Kolejność architektoniczna
 
-Docelowo przechodzimy do kontrolowanego v3 przez wydzielanie osobnych modułów:
+Najpierw:
 
-\- ProductSourceLoader
+Shoper RAW
+-> reconciliation
+-> `products`
+-> `product_attributes`
 
-\- PricingResolver
+Potem:
 
-\- CategoryRuleResolver
+wymagania Allegro
+-> pricing
+-> compliance
+-> shipping
 
-\- PayloadBuilder
+Dopiero później:
 
-\- OfferValidator
+generator v3
+-> lifecycle ofert
+-> orders
+-> kolejne kanały
 
-\- OfferRepository
+---
 
-\- OfferSyncService
+## Najważniejsza zasada
 
+Każda warstwa ma mieć jedną jasną odpowiedzialność.
+
+Nie chcemy ponownie stworzyć dużego pliku,
+który robi wszystko naraz.

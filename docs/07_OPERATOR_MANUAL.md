@@ -1,280 +1,351 @@
-\# 07\_OPERATOR\_MANUAL
+# 07_OPERATOR_MANUAL
 
+## Cel
 
+To jest prosta instrukcja codziennej pracy nad Solarli.
 
-\## Cel
+Najważniejsza zasada:
 
-To jest instrukcja codziennej obsługi projektu Solarli tak, żeby nie gubić się w pracy.
+**jeden cel na jedną sesję.**
 
+Nie robimy kilku dużych tematów naraz.
 
+---
 
-\## Zasada główna
+## Co sprawdzam przed rozpoczęciem pracy
 
-Jedna sesja = jeden główny cel.
+Zawsze najpierw:
 
+1. `docs/00_CURRENT_STATE.md`
+2. `docs/06_BACKLOG_NOW.md`
+3. odpowiedni dokument dla modułu
+4. aktualny kod w repo
 
+Jeżeli coś w docs nie zgadza się z aktualnym kodem lub bazą,
+najpierw wyjaśniamy różnicę.
 
-Nie wolno robić naraz:
+---
 
-\- repo cleanup
+## Główne role
 
-\- generator
-
-\- shipping
-
-\- orders
-
-\- compliance
-
-
-
-\## Co otwieram przed każdą sesją
-
-Zawsze najpierw otwieram:
-
-1\. `docs/00\_CURRENT\_STATE.md`
-
-2\. `docs/06\_BACKLOG\_NOW.md`
-
-3\. odpowiedni czat projektu GPT
-
-
-
-Jeśli pracuję nad kategorią Allegro, otwieram też:
-
-4\. `docs/04\_CATEGORY\_STATUS.md`
-
-
-
-\## Jak wybieram model
-
-
-
-\### GPT-5.4 Pro
+### ChatGPT
 
 Używam do:
 
-\- tworzenia fundamentów
+- planowania
+- porządkowania tasków
+- analizy problemów
+- decyzji architektonicznych
+- przygotowania tasków dla Claude
+- review wyników Claude
+- aktualizacji docs
 
-\- projektowania architektury
+ChatGPT nie jest źródłem prawdy.
 
-\- instrukcji projektu
+---
 
-\- trudnych decyzji o refactorze
+### Claude Code
 
+Claude Code jest głównym wykonawcą technicznym.
 
+Używam go do:
 
-\### GPT-5.4 Thinking
+- czytania repo
+- analizy kodu
+- zmian kodu
+- tworzenia testów
+- lintowania
+- sprawdzania `git diff`
+- małych refactorów
 
-Używam do:
+Claude ma pracować według `CLAUDE.md`.
 
-\- codziennej pracy managera
+---
 
-\- planowania tasków
+### Reviewer
 
-\- analizy bieżącego stanu
+Reviewer ma sprawdzać pracę Claude.
 
-\- aktualizacji dokumentacji
+Nie ma tylko potwierdzać, że wszystko jest dobrze.
 
+Ma szukać:
 
+- błędów
+- regresji
+- złych założeń
+- niepotrzebnych zmian
+- ryzyka dla danych
+- ryzyka dla pricingu
+- problemów bezpieczeństwa
 
-\### Codex
+---
 
-Używam do:
+## Jak zaczynam task
 
-\- małych tasków wykonawczych
+Każdy większy task zaczynam od:
 
-\- zmian w jednym module
+### 1. Stan
 
-\- zmian w jednej funkcji
+Co mamy teraz?
 
-\- zmian w jednej kategorii
+### 2. Problem
 
-\- ograniczonych refactorów
+Co dokładnie nie działa?
 
+### 3. Plan
 
+Co chcemy zmienić?
 
-\## Jak zaczynam sesję
+### 4. Test
 
-1\. czytam `00\_CURRENT\_STATE.md`
+Jak sprawdzimy, że działa?
 
-2\. czytam `06\_BACKLOG\_NOW.md`
+Dopiero potem zmieniamy kod.
 
-3\. wybieram jeden konkretny task
+---
 
-4\. otwieram właściwy czat albo korzystam z istniejącego
+## Jak zlecam task Claude
 
-5\. formułuję cel w 1 zdaniu
+Task dla Claude powinien zawierać:
 
+1. kontekst
+2. dokładny cel
+3. pliki lub moduł
+4. czego nie wolno ruszać
+5. ryzyko
+6. sposób testu
+7. definition of done
 
+Nie dajemy tasków typu:
 
-Przykład:
+`napraw cały system`
 
-\- dziś naprawiam `322024`
+albo:
 
-\- dziś porządkuję repo
+`zrób całe v3`
 
-\- dziś aktualizuję docs
+---
 
-\- dziś planuję v3 pricing
+## Większe zmiany
 
+Przy większej zmianie pracujemy tak:
 
+1. Claude robi analizę
+2. Claude proponuje plan
+3. plan jest sprawdzany
+4. dopiero potem Claude zmienia kod
+5. Claude robi test
+6. reviewer sprawdza zmianę
+7. człowiek zatwierdza wynik
 
-\## Kiedy otwieram nowy czat
+---
 
-Nowy czat otwieram, gdy:
+## Małe zmiany
 
-\- zmienia się moduł
+Przy małym i bezpiecznym tasku Claude może:
 
-\- zmienia się cel
+- zrobić zmianę lokalnie
+- uruchomić test
+- pokazać diff
+- opisać wynik
 
-\- poprzedni czat jest zaśmiecony debugiem
+Ale nadal nie może sam robić ryzykownych operacji.
 
-\- potrzebuję nowego briefu startowego
+---
 
+## Baza danych
 
+Na początku Claude powinien mieć tylko:
 
-\## Jak zlecam task do Codex
+**read-only dostęp do testowej bazy**
 
-Każdy task musi zawierać:
+Może:
 
-1\. kontekst
+- robić `SELECT`
+- sprawdzać dane
+- analizować tabele
+- sprawdzać logi
 
-2\. cel
+Nie może sam:
 
-3\. zakres
+- robić `INSERT`
+- robić `UPDATE`
+- robić `DELETE`
+- zmieniać schematu
+- pracować na produkcyjnej bazie
 
-4\. czego nie ruszać
+Zmiany bazy wymagają osobnej zgody.
 
-5\. definition of done
+---
 
-6\. sposób weryfikacji
+## Git
 
+Claude może:
 
+- `git status`
+- `git diff`
+- `git log`
+- sprawdzać branch
+- przygotowywać zmiany lokalnie
 
-Nie daję Codexowi zadań szerokich.
+Bez zgody nie może:
 
+- `git push`
+- force push
+- resetować historii
+- kasować branchy
+- wykonywać dużych operacji Git
 
+---
 
-\## Co robię po każdej większej sesji
+## Deploy
 
-Zawsze zapisuję:
+Claude nie robi sam produkcyjnego deployu.
 
-\- co zrobiłem
+Na początku:
 
-\- co działa
+- zmiany powstają lokalnie
+- testujemy je
+- sprawdzamy diff
+- człowiek decyduje o deployu
 
-\- co nie działa
+Deploy pozostaje kontrolowany ręcznie.
 
-\- co jest następnym krokiem
+---
 
-\- jakie jest ryzyko
+## Sekrety
 
+Claude nie powinien:
 
+- drukować sekretów
+- kopiować sekretów do odpowiedzi
+- dodawać sekretów do repo
+- commitować `config.php`
+- commitować `config.env`
 
-I aktualizuję:
+Jeżeli podczas pracy znajdzie sekret,
+nie powinien go pokazywać.
 
-\- `00\_CURRENT\_STATE.md`
+---
 
-\- `06\_BACKLOG\_NOW.md`
+## Agenci
 
+Na start planujemy trzy role:
 
+### Implementer
 
-Jeśli zmienił się stan kategorii:
+Wykonuje konkretny task.
 
-\- `04\_CATEGORY\_STATUS.md`
+### Code Reviewer
 
+Sprawdza kod i regresje.
 
+### DB Reviewer
 
-\## Kiedy aktualizuję docs
+Sprawdza wpływ zmiany na:
 
+- RAW
+- `products`
+- stock
+- pricing
+- zdjęcia
+- integralność danych
 
+Później można dodać kolejne role.
 
-\### Często
+---
 
-\- `00\_CURRENT\_STATE.md`
+## Claude Council
 
-\- `06\_BACKLOG\_NOW.md`
+`claude-council` może być używany przy większych decyzjach.
 
+Przykłady:
 
+- wybór architektury
+- zmiana modelu danych
+- większy refactor
+- wybór między kilkoma rozwiązaniami
 
-\### Po zmianie stanu kategorii
+Nie trzeba go używać do każdego małego patcha.
 
-\- `04\_CATEGORY\_STATUS.md`
+---
 
+## Jak kończę task
 
+Po większym tasku zawsze zapisuję:
 
-\### Rzadko
+- co zmieniono
+- co działa
+- co nie działa
+- wynik testu
+- ryzyko
+- następny krok
 
-\- `01\_ARCHITECTURE.md`
+Jeżeli zmienił się stan projektu,
+aktualizuję odpowiednie docs.
 
-\- `02\_PROJECT\_RULES.md`
+---
 
-\- `03\_CHAT\_RULES.md`
+## Jak aktualizuję docs
 
-\- `05\_CODEX\_RULES.md`
+Najczęściej:
 
+- `00_CURRENT_STATE.md`
+- `06_BACKLOG_NOW.md`
 
+Jeżeli zmieniła się architektura:
 
-\## Jak wygląda dobry dzień pracy
+- `01_ARCHITECTURE.md`
+- `09_V3_DATA_ARCHITECTURE.md`
 
-1\. sprawdzam current state
+Jeżeli zmieniły się zasady pracy:
 
-2\. wybieram 1 task
+- `02_PROJECT_RULES.md`
+- `07_OPERATOR_MANUAL.md`
 
-3\. robię task
+Jeżeli zmienił się stan kategorii Allegro:
 
-4\. weryfikuję wynik
+- `04_CATEGORY_STATUS.md`
 
-5\. aktualizuję docs
+---
 
-6\. kończę sesję z jasnym następnym krokiem
+## Reguła awaryjna
 
+Jeżeli zaczyna robić się chaos:
 
+1. zatrzymujemy kodowanie
+2. sprawdzamy aktualny stan
+3. wybieramy jeden problem
+4. ustalamy jeden następny krok
+5. dopiero potem wracamy do pracy
 
-\## Jak wygląda zły dzień pracy
+---
 
-\- 5 tematów naraz
+## Aktualna kolejność przygotowania Claude Code
 
-\- kilka czatów bez celu
+1. uporządkować docs
+2. przygotować `CLAUDE.md`
+3. ustawić permissions
+4. przygotować read-only dostęp do testowej bazy
+5. przygotować agentów i reviewerów
+6. sprawdzić `claude-council`
+7. dopiero potem dać Claude większy task techniczny
 
-\- brak aktualizacji docs
+---
 
-\- brak checkpointu
+## Aktualny pierwszy duży task dla Claude
 
-\- zmiany bez opisania ryzyka
+Po przygotowaniu środowiska:
 
+**Shoper full-sync reconciliation**
 
+Najpierw:
 
-\## Reguła awaryjna
+- analiza
+- plan
+- review
 
-Jeśli czuję chaos:
+Dopiero potem:
 
-1\. zatrzymuję kodowanie
-
-2\. aktualizuję `00\_CURRENT\_STATE.md`
-
-3\. aktualizuję `06\_BACKLOG\_NOW.md`
-
-4\. otwieram nowy czat tylko do uporządkowania stanu
-
-
-
-\## Reguła samodzielności
-
-Najpierw sprawdzam:
-
-\- current state
-
-\- backlog
-
-\- category status
-
-\- operator manual
-
-
-
-Dopiero potem pytam dalej.
-
-Celem jest samodzielne prowadzenie projektu z pomocą AI, a nie zależność od jednego czatu.
-
+- implementacja
+- test

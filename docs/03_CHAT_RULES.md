@@ -1,157 +1,212 @@
-\# 03\_CHAT\_RULES
+# 03_CHAT_RULES
 
+## Cel
 
+Ten dokument określa, jak prowadzić rozmowy i sesje pracy w projekcie Solarli.
 
-\## Cel
+Najważniejsza zasada:
 
-Ten dokument określa, jak prowadzić czaty w projekcie Solarli, żeby nie gubić kontekstu.
+**jeden czat / jedna sesja = jeden główny cel.**
 
+---
 
+## Nie mieszamy tematów
 
-\## Zasada główna
+Nie robimy w jednym czacie jednocześnie:
 
-Jeden czat = jeden moduł albo jeden cel.
+- Shoper sync
+- Allegro
+- shipping
+- compliance
+- orders
+- konfiguracji Claude
+- dużego refactoru
 
+Jeżeli zmienia się główny cel, otwieramy nowy czat.
 
+---
 
-\## Typy czatów
+## Kiedy zostać w tym samym czacie
 
+Zostajemy w tym samym czacie, jeżeli:
 
+- nadal rozwiązujemy ten sam problem
+- pracujemy nad tym samym modułem
+- nie zmienia się definition of done
+- nie zmienia się główny zakres
 
-\### 00 — zarządzanie projektem
+---
 
-Przykład:
+## Kiedy otworzyć nowy czat
 
-\- `00 CTO / Current State`
+Nowy czat otwieramy, gdy:
 
-\- `00 Repo / Cleanup / Security`
+- zmienia się moduł
+- zmienia się główny problem
+- zmienia się zakres plików
+- poprzedni czat jest pełny starego debugowania
+- zaczynamy osobny większy etap
 
+---
 
+## Format pracy
 
-\### 10 — generator Allegro v2
+Przy większym tasku rozmowa powinna mieć cztery proste części:
 
-Przykład:
+### Stan
 
-\- `10 Allegro V2 / Stabilizacja 322024`
+Co wiemy teraz?
 
+### Problem
 
+Co dokładnie nie działa?
 
-\### 20 — generator v3
+### Plan
 
-Przykład:
+Co chcemy zrobić?
 
-\- `20 V3 / Architektura`
+### Test
 
-\- `21 V3 / PricingResolver`
+Jak sprawdzimy wynik?
 
-\- `22 V3 / CategoryRuleResolver`
+---
 
+## Najpierw dane, potem rozwiązanie
 
-
-\### 30 — compliance / producenci / GSPR
-
-
-
-\### 40 — shipping / cenniki / profile
-
-
-
-\### 50 — orders / Woo / flow zamówień
-
-
-
-\## Kiedy zostać w tym samym czacie
-
-Zostajesz w tym samym czacie, jeśli:
-
-\- nadal pracujesz nad tym samym modułem
-
-\- nadal masz ten sam cel
-
-\- nie zmienia się definition of done
-
-\- nie wchodzisz w nowy obszar systemu
-
-
-
-\## Kiedy otworzyć nowy czat
-
-Otwórz nowy czat, jeśli:
-
-\- zmienia się moduł
-
-\- zmienia się cel
-
-\- zmienia się zakres plików
-
-\- poprzedni czat jest już zaśmiecony debugiem
-
-\- potrzebujesz nowego briefu startowego
-
-
-
-\## Format pracy w czacie
-
-Każdy ważny task powinien mieć:
-
-1\. kontekst
-
-2\. cel
-
-3\. zakres
-
-4\. czego nie ruszać
-
-5\. wynik końcowy
-
-6\. sposób weryfikacji
-
-
-
-\## Czego nie robić
-
-\- nie mieszaj kilku modułów w jednym czacie
-
-\- nie wrzucaj do jednego czatu repo cleanup, generatora i shippingu naraz
-
-\- nie rób “napraw wszystko”
-
-\- nie opieraj się na pamięci z innego czatu
-
-
-
-\## Obowiązkowy koniec większej sesji
-
-Na końcu sesji trzeba zapisać:
-
-\- co zmieniono
-
-\- co działa
-
-\- co dalej
-
-\- co jest ryzykiem
-
-
-## Zasada brakujących danych
-
-Jeśli chat nie ma kompletu danych potrzebnych do wdrożenia, nie może zgadywać brakujących wartości.
+Jeżeli brakuje danych, nie zgadujemy.
 
 Dotyczy to szczególnie:
+
+- danych z bazy
+- logów
+- odpowiedzi API
 - `parameter_id`
 - `value_id`
-- mapowań słowników
-- danych z bazy
-- danych z logów
-- danych z API
-- rzeczy, które nie wynikają jednoznacznie z kodu
+- ID produktów
+- ID wariantów
+- mapowań
+- cen
+- wymaganych parametrów
 
-W takiej sytuacji chat ma:
-1. napisać, czego dokładnie mu brakuje
-2. wskazać, skąd to pobrać
-3. podać konkretne zapytanie SQL, log lub miejsce w kodzie
-4. dopiero po uzupełnieniu danych podać finalny patch
+Najpierw trzeba napisać:
 
+1. czego brakuje
+2. skąd to pobrać
+3. jak to sprawdzić
 
-I zaktualizować odpowiednie docs.
+Dopiero po otrzymaniu danych przygotowujemy rozwiązanie.
 
+---
+
+## Praca z kodem
+
+Przed większą zmianą:
+
+1. sprawdzić aktualny kod
+2. sprawdzić dane
+3. ustalić problem
+4. przygotować plan
+5. ocenić ryzyko
+6. dopiero potem zmieniać kod
+
+Nie robimy dużych zmian od razu.
+
+---
+
+## Praca z Claude Code
+
+Claude Code jest głównym wykonawcą technicznym.
+
+Przy większym tasku:
+
+1. Claude czyta odpowiednie docs
+2. Claude sprawdza kod
+3. Claude robi analizę
+4. Claude proponuje plan
+5. plan jest sprawdzany
+6. dopiero potem Claude implementuje
+7. Claude uruchamia testy
+8. reviewer sprawdza zmianę
+
+Claude nie jest źródłem prawdy.
+
+---
+
+## Rola ChatGPT
+
+ChatGPT pomaga w:
+
+- planowaniu
+- diagnozie
+- porządkowaniu tasków
+- przygotowaniu zadań dla Claude
+- sprawdzaniu planów Claude
+- review wyników
+- aktualizacji dokumentacji
+
+ChatGPT również nie jest źródłem prawdy.
+
+---
+
+## Reviewer
+
+Reviewer ma szukać problemów.
+
+Nie ma tylko pisać:
+
+`wygląda dobrze`
+
+Powinien sprawdzać:
+
+- błędy
+- regresje
+- złe założenia
+- niepotrzebne zmiany
+- ryzyko dla danych
+- ryzyko dla pricingu
+- bezpieczeństwo
+
+---
+
+## Czego nie robić
+
+Nie robimy:
+
+- „napraw wszystko”
+- „przepisz cały system”
+- kilku dużych modułów naraz
+- zmian bez testu
+- zmian na podstawie pamięci z czatu
+- zgadywania brakujących danych
+- rozszerzania zakresu bez zgody
+
+---
+
+## Koniec większej sesji
+
+Na końcu zapisujemy:
+
+- co zrobiono
+- co działa
+- co nie działa
+- co zostało sprawdzone
+- jakie jest ryzyko
+- jaki jest następny krok
+
+Jeżeli zmienił się stan projektu,
+aktualizujemy odpowiednie docs.
+
+---
+
+## Ważna zasada
+
+Czat służy do prowadzenia pracy.
+
+Nie jest trwałym źródłem prawdy o projekcie.
+
+Ważne ustalenia muszą trafić do:
+
+- kodu
+- docs
+- schematu bazy
+- aktywnych danych systemu
