@@ -1,184 +1,238 @@
-\# 04\_CATEGORY\_STATUS
+# 04_CATEGORY_STATUS
 
+## Cel
 
+Ten dokument pokazuje aktualny stan 5 kategorii Allegro używanych w Solarli.
 
-\## Cel
+Stan został sprawdzony na aktualnej bazie.
 
-To jest aktualna mapa statusu kategorii Allegro.
+Ostatni checkpoint:
 
+2026-08-11
 
+---
 
-\---
+## Kategorie używane w katalogu
 
+### `322024`
 
+Produkty:
 
-\## Kategoria `121600`
+`509`
 
+Parametry zapisane w `alg_category_parameters`:
 
+`13`
 
-\### Status
+Wymagane:
 
-Technicznie odblokowana / działająca referencyjnie.
+`4`
 
+Wymagane dla produktu:
 
+`3`
 
-\### Co działa
+Ostatni zapis parametrów:
 
-\- podstawowy payload
+`2026-04-16 00:27:15`
 
-\- krytyczne parametry
+Status:
 
-\- flow draft create
+**snapshot istnieje**
 
-\- checkpoint referencyjny
+---
 
+### `46107`
 
+Produkty:
 
-\### Ryzyka
+`181`
 
-\- nadal zależna od hardcoded rules w generatorze v2
+Parametry:
 
-\- jeszcze nie jest częścią modularnego v3
+`26`
 
+Wymagane:
 
+`8`
 
-\### Uwagi
+Wymagane dla produktu:
 
-To jest jedna z kategorii kontrolnych przy każdej zmianie generatora.
+`7`
 
+Ostatni zapis parametrów:
 
+`2026-04-16 00:27:18`
 
-\---
+Status:
 
+**snapshot istnieje**
 
+---
 
-\## Kategoria `322024`
+### `121600`
 
+Produkty:
 
+`42`
 
-\### Status
+Parametry:
 
-Regresja / niestabilna.
+`21`
 
+Wymagane:
 
+`4`
 
-\### Problem
+Wymagane dla produktu:
 
-Parametry słownikowe są niepełne lub rozjechane, szczególnie:
+`3`
 
-\- Stan
+Ostatni zapis parametrów:
 
-\- Rodzaj
+`2026-04-15 23:27:20`
 
-\- częściowo Marka
+Status:
 
+**snapshot istnieje**
 
+---
 
-\### Cel
+### `121619`
 
-Przywrócić działanie minimalną zmianą bez naruszania `121600` i `46107`.
+Produkty:
 
+`10`
 
+Parametry:
 
-\### Ryzyka
+`13`
 
-\- niespójna obsługa słowników
+Wymagane:
 
-\- słabszy zestaw fallbacków niż w `121600`
+`5`
 
-\- duże ryzyko regresji, jeśli zakres zmiany będzie za szeroki
+Wymagane dla produktu:
 
+`4`
 
+Ostatni zapis parametrów:
 
-\### Uwagi
+`2026-04-16 00:27:07`
 
-To jest obecnie najwyższy priorytet techniczny w generatorze v2.
+Status:
 
+**snapshot istnieje**
 
+---
 
-\---
+### `261258`
 
+Produkty:
 
+`7`
 
-\## Kategoria `46107`
+Parametry:
 
+`19`
 
+Wymagane:
 
-\### Status
+`6`
 
-Technicznie odblokowana przy wsparciu manual attributes.
+Wymagane dla produktu:
 
+`5`
 
+Ostatni zapis parametrów:
 
-\### Co działa
+`2026-04-16 00:27:11`
 
-\- ręczne pola per produkt / kategoria
+Status:
 
-\- EAN
+**snapshot istnieje**
 
-\- napięcie pracy
+---
 
-\- prąd znamionowy
+## Ważny wniosek
 
-\- IP
+Wszystkie 5 aktywnych kategorii ma obecnie dane w:
 
-\- kind\_value\_id
+`alg_category_parameters`
 
-\- brand\_value\_id
+Nie ma już problemu:
 
+`brak snapshotu kategorii`
 
+który był zapisany w starszych docs.
 
-\### Ryzyka
+---
 
-\- mocne uzależnienie od danych ręcznych
+## Uwaga o aktualności
 
-\- nie jest jeszcze wzorcem pełnej automatyzacji
+Snapshoty parametrów pochodzą z kwietnia 2026.
 
+Nie zakładamy automatycznie,
+że wymagania Allegro od tego czasu się nie zmieniły.
 
+Przed przygotowaniem finalnego matrixu parametrów
+należy ponownie pobrać parametry wszystkich 5 kategorii.
 
-\### Uwagi
+---
 
-To jest dobra kategoria kontrolna dla trudniejszych przypadków.
+## Generator v2
 
+Nie rozwijamy dalej generatora v2.
 
+Kategorie:
 
-\---
+- `121600`
+- `322024`
+- `46107`
 
+mogą być używane jako historyczne przypadki testowe
+i źródło wiedzy o wcześniejszym flow.
 
+Nie traktujemy v2 jako docelowego rozwiązania.
 
-\## Szablon dla kolejnej kategorii
+---
 
+## Następna praca z kategoriami
 
+Nie jest teraz głównym priorytetem.
 
-\## Kategoria `ID`
+Najpierw:
 
+Shoper reconciliation
+-> smoke test
+-> stabilne dane produktu
 
+Dopiero potem wracamy do Allegro.
 
-\### Status
+Wtedy trzeba:
 
-Nowa / analiza / test / działa / regresja
+1. odświeżyć parametry 5 kategorii
+2. sprawdzić `required`
+3. sprawdzić `required_for_product`
+4. ustalić źródło każdej wartości
+5. znaleźć braki blokujące publikację
 
+---
 
+## Kategorie kontrolne
 
-\### Co działa
+Aktualny zestaw:
 
-\- ...
+`322024`
 
+`46107`
 
+`121600`
 
-\### Problem
+`121619`
 
-\- ...
+`261258`
 
-
-
-\### Ryzyka
-
-\- ...
-
-
-
-\### Uwagi
-
-\- ...
-
+Nie zakładamy,
+że wcześniejszy status kategorii nadal jest prawdziwy
+bez ponownego testu.

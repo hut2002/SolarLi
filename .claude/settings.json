@@ -1,0 +1,44 @@
+{
+    "$schema": "https://json.schemastore.org/claude-code-settings.json",
+    "permissions": {
+        "defaultMode": "acceptEdits",
+        "disableBypassPermissionsMode": "disable",
+        "allow": [
+            "Bash(php83 -l *)"
+        ],
+        "ask": [
+            "Bash(git commit *)",
+            "Bash(git checkout *)",
+            "Bash(git switch *)",
+            "Bash(git merge *)",
+            "Bash(git rebase *)",
+            "Bash(git restore *)",
+            "Bash(mysql *)",
+            "Bash(ssh *)",
+            "Bash(scp *)",
+            "Bash(sftp *)",
+            "Bash(rsync *)",
+            "Bash(curl *)",
+            "Bash(wget *)",
+            "WebFetch"
+        ],
+        "deny": [
+            "Read(/config.php)",
+            "Edit(/config.php)",
+            "Read(/config.env)",
+            "Edit(/config.env)",
+            "Read(/.env)",
+            "Edit(/.env)",
+            "Read(/.env.*)",
+            "Edit(/.env.*)",
+            "Read(**/*.pem)",
+            "Edit(**/*.pem)",
+            "Read(**/*.key)",
+            "Edit(**/*.key)",
+            "Bash(git push *)",
+            "Bash(git reset --hard *)",
+            "Bash(git clean *)",
+            "Bash(git branch -D *)"
+        ]
+    }
+}

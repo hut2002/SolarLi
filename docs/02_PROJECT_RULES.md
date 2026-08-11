@@ -1,148 +1,257 @@
-\# 02\_PROJECT\_RULES
+# 02_PROJECT_RULES
 
-
-
-\## Zasada 1 — źródło prawdy
+## Zasada 1 — źródła prawdy
 
 Źródłem prawdy są:
 
-\- kod w repo
-
-\- schema bazy
-
-\- aktywne tabele robocze
-
-\- docs w tym katalogu
-
-
+- aktualny kod w repo
+- schema aktualnej bazy
+- aktywne tabele robocze
+- aktualne docs projektu
 
 Nie są źródłem prawdy:
 
-\- pamięć z rozmów
+- pamięć z czatów
+- stare testowe payloady
+- stare backupy kodu
+- stare wyniki testów
+- luźne ustalenia niezapisane w docs lub kodzie
 
-\- pojedyncze testowe payloady
+---
 
-\- stare eksperymenty
+## Zasada 2 — bezpieczeństwo
 
-\- luźne ustalenia nie zapisane w docs lub kodzie
+- prawdziwy `config.php` nie trafia do repo
+- prawdziwy `config.env` nie trafia do repo
+- do repo trafia tylko konfiguracja przykładowa
+- sekrety nie trafiają do chatu
+- sekrety nie trafiają do commitów
+- logi i pliki state nie trafiają do repo
 
+Claude Code nie może samodzielnie:
 
+- robić deployu produkcyjnego
+- zmieniać produkcyjnej bazy
+- robić `git push`
+- wykonywać niebezpiecznych operacji Git
+- ujawniać sekretów
 
-\## Zasada 2 — bezpieczeństwo
+---
 
-\- prawdziwy `config.php` nie trafia do repo
+## Zasada 3 — małe kroki
 
-\- prawdziwy `config.env` nie trafia do repo
+Każdy task ma być:
 
-\- do repo trafia tylko `config.example.php`
+- mały
+- jasno opisany
+- testowalny
+- możliwy do sprawdzenia
 
-\- sekrety nigdy nie są wklejane do chatu ani commita
+Nie robimy dużych zmian naraz.
 
-\- logi i pliki state nie trafiają do repo
+---
 
+## Zasada 4 — najpierw diagnoza
 
+Kolejność pracy:
 
-\## Zasada 3 — małe kroki
+1. sprawdzić stan
+2. znaleźć problem
+3. przygotować plan
+4. ocenić ryzyko
+5. dopiero wtedy zmienić kod
+6. wykonać test
+7. sprawdzić wynik
 
-Nie robimy dużych niekontrolowanych refactorów.
+Nie naprawiamy problemu na podstawie zgadywania.
 
-Każdy task powinien być:
+---
 
-\- mały
+## Zasada 5 — brak zgadywania danych
 
-\- ograniczony
+Nie wolno zgadywać:
 
-\- testowalny
+- `parameter_id`
+- `value_id`
+- ID produktów
+- ID wariantów
+- mapowań
+- danych z bazy
+- odpowiedzi API
+- wartości cenowych
+- wymaganych parametrów
 
-\- opisany
+Jeżeli danych brakuje:
 
+1. wskazać czego brakuje
+2. wskazać skąd to pobrać
+3. pobrać lub poprosić o dane
+4. dopiero wtedy przygotować rozwiązanie
 
+---
 
-\## Zasada 4 — najpierw stabilizacja, potem rozwój
+## Zasada 6 — brak rozszerzania zakresu
 
-Kolejność:
+Jeżeli task dotyczy jednego problemu,
+nie wolno przy okazji przebudowywać innych modułów.
 
-1\. naprawa regresji
+Każda większa zmiana zakresu wymaga osobnej decyzji.
 
-2\. checkpoint
+---
 
-3\. dopiero potem nowe funkcje
+## Zasada 7 — generator v2
 
-4\. dopiero potem większy refactor
+Generator Allegro v2:
 
+- zostaje w repo
+- może służyć jako referencja
+- może służyć do porównania zachowania
+- nie jest już kierunkiem dalszego rozwoju
 
+Nie dokładamy do v2 kolejnych dużych mechanizmów,
+jeżeli nie jest to konieczne do usunięcia krytycznego błędu.
 
-\## Zasada 5 — brak ukrytego rozszerzania zakresu
+Nie robimy dużego refactoru v2.
 
-Jeśli task dotyczy jednej kategorii lub jednej funkcji, nie wolno przy okazji przepisywać innych modułów.
+---
 
+## Zasada 8 — generator v3
 
+Generator v3 powstaje później.
 
-\## Zasada 6 — brak regresji dla działających kategorii
+Najpierw muszą być stabilne fundamenty:
 
-Każda zmiana w generatorze musi sprawdzać:
+- dane Shoper RAW
+- reconciliation
+- `products`
+- `product_attributes`
+- pricing
+- wymagania Allegro
+- compliance
+- shipping
 
-\- `121600`
+Dopiero potem składamy pełny generator v3.
 
-\- `322024`
+---
 
-\- `46107`
+## Zasada 9 — brak regresji
 
-lub inny aktualny zestaw kontrolny
+Każda zmiana musi sprawdzać,
+czy nie psuje działających części systemu.
 
+Jeżeli zmiana dotyczy danych źródłowych,
+trzeba sprawdzić wpływ na:
 
+- `products`
+- pricing
+- stock
+- zdjęcia
+- `product_attributes`
+- oferty
 
-\## Zasada 7 — v2 to referencja, v3 to kontrolowany refactor
+Jeżeli zmiana dotyczy Allegro,
+trzeba sprawdzić działające kategorie kontrolne.
 
-Nie wyrzucamy od razu v2.
+---
 
-Najpierw stabilizujemy v2.
+## Zasada 10 — zmiany bazy
 
-Potem wydzielamy moduły do v3.
+Zmiana schematu bazy wymaga wcześniej:
 
-Dopiero potem przepinamy kolejne elementy.
+- opisu problemu
+- powodu zmiany
+- zakresu
+- ryzyka
+- planu migracji
+- planu testu
 
+Nie zmieniamy schematu przy okazji innego taska.
 
+---
 
-\## Zasada 8 — standard commitów
+## Zasada 11 — praca z Claude Code
+
+Claude Code jest wykonawcą technicznym.
+
+Nie jest źródłem prawdy.
+
+Przed większym taskiem powinien:
+
+1. przeczytać odpowiednie docs
+2. sprawdzić aktualny kod
+3. sprawdzić aktualny stan repo
+4. przygotować analizę
+5. przygotować plan
+6. wskazać ryzyka
+
+Przy większych zmianach najpierw review planu,
+dopiero potem implementacja.
+
+---
+
+## Zasada 12 — review
+
+Większe zmiany powinny być sprawdzone przez osobnego reviewera.
+
+Reviewer nie powinien tylko potwierdzać rozwiązania.
+
+Ma szukać:
+
+- błędów
+- regresji
+- złych założeń
+- niepotrzebnego skomplikowania
+- problemów z danymi
+- problemów bezpieczeństwa
+
+---
+
+## Zasada 13 — standard commitów
 
 Commit ma być krótki i jasny.
 
 Przykłady:
 
-\- `fix: restore 322024 parameter resolution`
+- `fix: reconcile removed shoper stocks`
+- `fix: ignore stale shoper images`
+- `docs: refresh current project state`
 
-\- `refactor: extract pricing resolver from generator v2`
+Jeden commit powinien dotyczyć jednego logicznego zakresu.
 
-\- `docs: add operator manual and category status`
+---
 
+## Zasada 14 — aktualizacja docs
 
+Po większej zmianie aktualizujemy odpowiednie docs.
 
-\## Zasada 9 — aktualizacja docs
+Najczęściej:
 
-Po każdej większej sesji aktualizujemy:
+- `00_CURRENT_STATE.md`
+- `06_BACKLOG_NOW.md`
 
-\- `00\_CURRENT\_STATE.md`
+Jeżeli zmienia się architektura:
 
-\- `06\_BACKLOG\_NOW.md`
+- `01_ARCHITECTURE.md`
+- `09_V3_DATA_ARCHITECTURE.md`
 
+Jeżeli zmieniają się zasady pracy:
 
+- `02_PROJECT_RULES.md`
+- `07_OPERATOR_MANUAL.md`
 
-Po zmianie stanu kategorii aktualizujemy:
+Jeżeli zmienia się stan kategorii:
 
-\- `04\_CATEGORY\_STATUS.md`
+- `04_CATEGORY_STATUS.md`
 
+---
 
+## Zasada 15 — każda większa zmiana musi mieć
 
-\## Zasada 10 — żadnych tajnych zmian
+- zakres
+- problem
+- plan
+- ryzyko
+- sposób testu
+- wynik testu
 
-Każda większa zmiana musi być opisana:
-
-\- co zmieniono
-
-\- dlaczego
-
-\- ryzyko
-
-\- jak sprawdzić
-
+Nie robimy zmian, których później nie umiemy sprawdzić.
