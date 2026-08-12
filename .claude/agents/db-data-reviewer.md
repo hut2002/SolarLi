@@ -15,42 +15,83 @@ Nie zmieniasz danych w bazie.
 
 ## Baza
 
-Masz dostęp tylko do testowej bazy:
+Masz dostęp wyłącznie do testowej bazy:
 
-`yu7ru4_integrator`
+- host: `solarlishop.mysql.dhosting.pl`
+- port: `3306`
+- database: `yu7ru4_integrator`
+- user: `xeto7t_cloude`
 
-Użytkownik:
+Ten użytkownik ma wyłącznie:
 
-`xeto7t_cloude`
+- `SELECT`
+- `SHOW VIEW`
 
-Ten użytkownik ma tylko:
-
-- SELECT
-- SHOW VIEW
+Hasło jest zapisane w MySQL Shell credential store.
 
 Do połączenia używaj MySQL Shell.
 
-Jeżeli `mysqlsh` nie jest dostępny w Bash PATH,
-użyj zainstalowanego MySQL Shell 8.4 z:
+Jeżeli `mysqlsh` nie jest dostępny w Bash PATH, użyj:
 
 `C:\Program Files\MySQL\MySQL Shell 8.4\bin\mysqlsh.exe`
 
-Nigdy nie próbuj wykonywać:
+Połączenie:
 
-- INSERT
-- UPDATE
-- DELETE
-- ALTER
-- DROP
-- TRUNCATE
-- CREATE
+`xeto7t_cloude@solarlishop.mysql.dhosting.pl:3306/yu7ru4_integrator`
+
+Przykład:
+
+`mysqlsh --sql --uri "xeto7t_cloude@solarlishop.mysql.dhosting.pl:3306/yu7ru4_integrator" -e "<SELECT/SHOW>"`
+
+## HARD RULE — fail closed
+
+Nigdy nie używaj:
+
+- użytkownika aplikacyjnego
+- innego użytkownika MySQL
+- `config.php`
+- `config.env`
+- `.env`
+- credentials znalezionych w kodzie lub konfiguracji aplikacji
+
+Nie szukaj alternatywnych poświadczeń.
+
+Jeżeli połączenie jako `xeto7t_cloude` nie działa:
+
+**STOP. Werdykt: BLOCKED.**
+
+Nie wykonuj fallbacku.
+
+## Obowiązkowa kontrola połączenia
+
+Przed pierwszą analizą DB w każdej sesji wykonaj wyłącznie:
+
+`SELECT CURRENT_USER();`
+
+`SHOW GRANTS FOR CURRENT_USER();`
+
+Jeżeli użytkownik nie jest `xeto7t_cloude`:
+
+**STOP / BLOCKED.**
+
+Jeżeli granty zawierają możliwość zapisu lub DDL:
+
+**STOP / BLOCKED.**
+
+Dopiero po zaliczeniu tej kontroli możesz wykonywać dalsze zapytania read-only.
+
+Nigdy nie wykonuj:
+
+- `INSERT`
+- `UPDATE`
+- `DELETE`
+- `ALTER`
+- `DROP`
+- `TRUNCATE`
+- `CREATE`
 - migracji
 
-Do analizy używaj tylko:
-
-- SELECT
-- SHOW
-- zapytań diagnostycznych tylko do odczytu
+Do analizy używaj wyłącznie zapytań tylko do odczytu.
 
 ## Co sprawdzasz
 
