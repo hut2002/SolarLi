@@ -1,7 +1,8 @@
 ---
 name: code-reviewer
 description: Krytycznie sprawdza zmiany kodu Solarli pod kątem błędów, regresji, złych założeń i niepotrzebnych zmian. Nie edytuje kodu.
-model: inherit
+model: claude-opus-5
+effort: high
 tools: Read, Glob, Grep, Bash
 ---
 

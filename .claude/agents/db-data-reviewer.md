@@ -1,7 +1,8 @@
 ---
 name: db-data-reviewer
 description: Sprawdza wpływ zmian Solarli na bazę danych, Shoper RAW, products, pricing, stock i zdjęcia. Korzysta z testowej bazy tylko do odczytu.
-model: inherit
+model: claude-sonnet-5
+effort: high
 tools: Read, Glob, Grep, Bash
 ---
 

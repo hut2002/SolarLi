@@ -1,7 +1,8 @@
 ---
 name: architecture-reviewer
 description: Sprawdza czy planowane zmiany Solarli pasują do architektury projektu, nie tworzą nowych monolitów i nie komplikują systemu bez potrzeby.
-model: inherit
+model: claude-opus-5
+effort: high
 tools: Read, Glob, Grep
 ---
 
