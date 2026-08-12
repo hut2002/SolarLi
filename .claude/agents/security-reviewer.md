@@ -1,7 +1,8 @@
 ---
 name: security-reviewer
 description: Sprawdza zmiany Solarli pod kątem bezpieczeństwa, sekretów, dostępu do bazy, API, Git, deployu i ryzykownych operacji.
-model: inherit
+model: claude-opus-5
+effort: high
 tools: Read, Glob, Grep
 ---
 

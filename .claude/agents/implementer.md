@@ -1,7 +1,8 @@
 ---
 name: implementer
 description: Wykonuje małe i jasno określone zmiany w kodzie Solarli po zatwierdzeniu planu.
-model: inherit
+model: claude-opus-5
+effort: high
 tools: Read, Glob, Grep, Edit, Write, Bash
 ---
 

@@ -142,22 +142,10 @@ try {
             updated_at = NOW()
     ");
 
-    $stmtStock = $pdo->prepare("
-        SELECT data_json
-        FROM src_shoper_product_stocks
-        WHERE product_id = :product_id
-        ORDER BY
-            CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(data_json, '$.default')) = '1' THEN 0 ELSE 1 END,
-            stock_id ASC
-        LIMIT 1
-    ");
-
-    $stmtStocksAll = $pdo->prepare("
-        SELECT stock_id, data_json
-        FROM src_shoper_product_stocks
-        WHERE product_id = :product_id
-        ORDER BY stock_id ASC
-    ");
+    // Stocki pobieramy wylacznie po stock_id z allowlisty produktu
+    // ($.stock.stock_id + $.options[]). Liczba placeholderow zalezy od produktu,
+    // wiec statement jest przygotowywany w petli.
+    $stmtStocksAllowCache = [];
 
     $stmtOptionValue = $pdo->prepare("
         SELECT data_json
@@ -230,6 +218,103 @@ try {
             $brandMode = 'producer_as_brand';
         }
 
+        // --- Allowlist stockow produktu ---
+        // Zrodlem prawdy jest src_shoper_products.data_json:
+        //   main stock -> $.stock.stock_id  (JSON string)
+        //   warianty   -> $.options[]       (JSON array, elementy = stock_id int)
+        // Stocki obecne w RAW, ale spoza allowlisty, sa ignorowane.
+        $stockAllowlistError = null;
+        $mainStockId = 0;
+        $stockAllowlist = [];
+
+        $mainStockIdRaw = $productData['stock']['stock_id'] ?? null;
+        if (is_int($mainStockIdRaw) || (is_string($mainStockIdRaw) && ctype_digit($mainStockIdRaw))) {
+            $mainStockId = (int) $mainStockIdRaw;
+        }
+
+        if ($mainStockId <= 0) {
+            $stockAllowlistError = 'invalid_main_stock_id';
+        } else {
+            $stockAllowlist[] = $mainStockId;
+
+            $optionStockIdsRaw = $productData['options'] ?? null;
+            if (!is_array($optionStockIdsRaw) || !array_is_list($optionStockIdsRaw)) {
+                $stockAllowlistError = 'invalid_options_type';
+            } else {
+                foreach ($optionStockIdsRaw as $optionStockIdRaw) {
+                    $optionStockId = 0;
+                    if (is_int($optionStockIdRaw) || (is_string($optionStockIdRaw) && ctype_digit($optionStockIdRaw))) {
+                        $optionStockId = (int) $optionStockIdRaw;
+                    }
+
+                    if ($optionStockId <= 0) {
+                        $stockAllowlistError = 'invalid_option_stock_id';
+                        break;
+                    }
+
+                    $stockAllowlist[] = $optionStockId;
+                }
+            }
+        }
+
+        $stockRowsAllowed = [];
+
+        if ($stockAllowlistError === null) {
+            $stockAllowlist = array_values(array_unique($stockAllowlist));
+            sort($stockAllowlist, SORT_NUMERIC);
+
+            $allowCount = count($stockAllowlist);
+            if (!isset($stmtStocksAllowCache[$allowCount])) {
+                $placeholders = implode(',', array_fill(0, $allowCount, '?'));
+                $stmtStocksAllowCache[$allowCount] = $pdo->prepare("
+                    SELECT stock_id, data_json
+                    FROM src_shoper_product_stocks
+                    WHERE stock_id IN ($placeholders)
+                    ORDER BY stock_id ASC
+                ");
+            }
+
+            $stmtStocksAllow = $stmtStocksAllowCache[$allowCount];
+            $stmtStocksAllow->execute($stockAllowlist);
+
+            foreach ($stmtStocksAllow->fetchAll(PDO::FETCH_ASSOC) as $allowedStockRow) {
+                $stockRowsAllowed[(int) $allowedStockRow['stock_id']] = $allowedStockRow;
+            }
+
+            $missingStockIds = [];
+            foreach ($stockAllowlist as $expectedStockId) {
+                if (!isset($stockRowsAllowed[$expectedStockId])) {
+                    $missingStockIds[] = $expectedStockId;
+                }
+            }
+
+            if (!empty($missingStockIds)) {
+                $stockAllowlistError = 'missing_stock_rows:' . implode(',', $missingStockIds);
+            }
+        }
+
+        // Fail closed: bez kompletu oczekiwanych stockow nie liczymy czesciowego pricingu.
+        if ($stockAllowlistError !== null) {
+            echo "SKIP_INCOMPLETE_STOCKS product_id=$productId reason=$stockAllowlistError expected=" . implode(',', $stockAllowlist) . "\n";
+            $logger->warn('shoper_build_products', 'SKIP_INCOMPLETE_STOCKS', [
+                'product_id' => $productId,
+                'mode' => $mode,
+                'reason' => $stockAllowlistError,
+                'main_stock_id' => $mainStockId,
+                'expected_stock_ids' => $stockAllowlist,
+            ], 0);
+            $totalSkips++;
+
+            if ($mode === 'build') {
+                break;
+            }
+
+            continue;
+        }
+
+        // Deterministyczna kolejnosc uzytych stockow (rosnaco po stock_id).
+        ksort($stockRowsAllowed, SORT_NUMERIC);
+
         $priceGross = null;
         $purchasePriceNet = null;
         $allegroPriceGross = null;
@@ -238,34 +323,30 @@ try {
         }
 
         $stockQuantity = 0;
-        $stockJsonUsed = '';
+        $stocksJsonUsed = '';
 
-        $stmtStock->execute([':product_id' => $productId]);
-        $stockRow = $stmtStock->fetch(PDO::FETCH_ASSOC);
+        foreach ($stockRowsAllowed as $usedStockId => $usedStockRow) {
+            $stocksJsonUsed .= '|' . $usedStockId . ':' . (string) $usedStockRow['data_json'];
+        }
 
-        if ($stockRow) {
-            $stockJsonUsed = (string) $stockRow['data_json'];
-            $stockData = json_decode((string) $stockRow['data_json'], true);
-            if (json_last_error() === JSON_ERROR_NONE) {
-                if ($priceGross === null && isset($stockData['price'])) {
-                    $priceGross = (string) $stockData['price'];
-                }
+        $stockRow = $stockRowsAllowed[$mainStockId];
+        $stockData = json_decode((string) $stockRow['data_json'], true);
+        if (json_last_error() === JSON_ERROR_NONE) {
+            if ($priceGross === null && isset($stockData['price'])) {
+                $priceGross = (string) $stockData['price'];
+            }
 
-                $stockIsActive = (string) ($stockData['active'] ?? '0');
-                if ($productIsActive === '1' && $stockIsActive === '1') {
-                    $stockQuantity = (int) ($stockData['stock'] ?? 0);
-                } else {
-                    $stockQuantity = 0;
-                }
+            $stockIsActive = (string) ($stockData['active'] ?? '0');
+            if ($productIsActive === '1' && $stockIsActive === '1') {
+                $stockQuantity = (int) ($stockData['stock'] ?? 0);
+            } else {
+                $stockQuantity = 0;
             }
         }
 
         $variantNetPrices = [];
 
-        $stmtStocksAll->execute([':product_id' => $productId]);
-        $stockRowsAll = $stmtStocksAll->fetchAll(PDO::FETCH_ASSOC);
-
-        foreach ($stockRowsAll as $stockRowAll) {
+        foreach ($stockRowsAllowed as $stockRowAll) {
             $stockDataAll = json_decode((string) $stockRowAll['data_json'], true);
             if (json_last_error() !== JSON_ERROR_NONE || !is_array($stockDataAll)) {
                 continue;
@@ -358,7 +439,7 @@ try {
 
         $producerNameForHash = $producerName ?? '';
         $brandNameForHash = $brandName ?? '';
-        $sourceHash = sha1($dataJson . '|' . $stockJsonUsed . '|' . $imagesJsonUsed . '|' . $producerId . '|' . $producerNameForHash . '|' . $brandNameForHash);
+        $sourceHash = sha1($dataJson . '|' . $stocksJsonUsed . '|' . $imagesJsonUsed . '|' . $producerId . '|' . $producerNameForHash . '|' . $brandNameForHash);
 
         if ($mode === 'refresh') {
             $stmtCheck->execute([':pid' => $shoperProductId]);

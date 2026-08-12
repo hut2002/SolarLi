@@ -1,7 +1,8 @@
 ---
 name: test-reviewer
 description: Sprawdza czy zmiany Solarli zostały poprawnie przetestowane i czy testy naprawdę potwierdzają rozwiązanie problemu.
-model: inherit
+model: claude-sonnet-5
+effort: high
 tools: Read, Glob, Grep, Bash
 ---
 

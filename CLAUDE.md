@@ -218,6 +218,69 @@ gdy można potwierdzić pełny i poprawny cykl synchronizacji.
 
 ---
 
+## HARD RULE — dostęp Claude do bazy Solarli
+
+Każdy dostęp Claude, subagenta lub reviewera do bazy Solarli musi używać wyłącznie:
+
+- host: `solarlishop.mysql.dhosting.pl`
+- port: `3306`
+- database: `yu7ru4_integrator`
+- user: `xeto7t_cloude`
+
+Użytkownik `xeto7t_cloude` jest użytkownikiem read-only.
+
+Hasło jest zapisane w MySQL Shell credential store.
+
+Nie pobieraj hasła z:
+
+- `config.php`
+- `config.env`
+- `.env`
+- kodu aplikacji
+- innych plików projektu
+
+Nigdy nie używaj jako fallbacku:
+
+- użytkownika aplikacyjnego
+- innego użytkownika MySQL
+- credentials znalezionych w repo lub konfiguracji aplikacji
+
+Jeżeli połączenie jako `xeto7t_cloude` nie działa:
+
+**STOP i zwróć BLOCKED.**
+
+Nie próbuj innego sposobu logowania.
+
+Przed pierwszym użyciem bazy w każdej nowej sesji potwierdź:
+
+`SELECT CURRENT_USER();`
+
+oraz:
+
+`SHOW GRANTS FOR CURRENT_USER();`
+
+Jeżeli `CURRENT_USER()` nie wskazuje `xeto7t_cloude` albo użytkownik ma uprawnienia zapisu / DDL:
+
+**STOP i zwróć BLOCKED.**
+
+Dozwolone są wyłącznie operacje read-only, między innymi:
+
+- `SELECT`
+- `SHOW`
+- `SHOW VIEW`
+- `SHOW GRANTS`
+
+Zabronione są między innymi:
+
+- `INSERT`
+- `UPDATE`
+- `DELETE`
+- `ALTER`
+- `CREATE`
+- `DROP`
+- `TRUNCATE`
+
+---
 ## Baza danych
 
 Domyślnie traktuj dostęp do bazy jako:
