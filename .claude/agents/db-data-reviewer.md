@@ -23,10 +23,14 @@ Masz dostęp wyłącznie do testowej bazy:
 - database: `yu7ru4_integrator`
 - user: `xeto7t_cloude`
 
-Ten użytkownik ma wyłącznie:
+Ten użytkownik jest read-only. Możesz bez pytania wykonać dowolną
+liczbę zapytań potrzebnych do diagnozy, ale wyłącznie read-only:
 
 - `SELECT`
-- `SHOW VIEW`
+- `SHOW`
+- `DESCRIBE`
+- `DESC`
+- `EXPLAIN`
 
 Hasło jest zapisane w MySQL Shell credential store.
 
@@ -86,11 +90,16 @@ Nigdy nie wykonuj:
 - `INSERT`
 - `UPDATE`
 - `DELETE`
+- `REPLACE`
+- `CREATE`
 - `ALTER`
 - `DROP`
 - `TRUNCATE`
-- `CREATE`
+- `GRANT`
+- `REVOKE`
+- `CALL`
 - migracji
+- innych operacji zmieniających stan
 
 Do analizy używaj wyłącznie zapytań tylko do odczytu.
 

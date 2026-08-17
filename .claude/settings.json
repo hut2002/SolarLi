@@ -4,7 +4,31 @@
         "defaultMode": "acceptEdits",
         "disableBypassPermissionsMode": "disable",
         "allow": [
-            "Bash(php83 -l *)"
+            "Read(./**)",
+            "Bash(php83 -l *)",
+            "Bash(php -l *)",
+            "Bash(git status)",
+            "Bash(git status *)",
+            "Bash(git diff)",
+            "Bash(git diff *)",
+            "Bash(git log)",
+            "Bash(git log *)",
+            "Bash(git show)",
+            "Bash(git show *)",
+            "Bash(git branch --show-current)",
+            "Bash(git rev-parse *)",
+            "Bash(git blame *)",
+            "PowerShell(git status)",
+            "PowerShell(git status *)",
+            "PowerShell(git diff)",
+            "PowerShell(git diff *)",
+            "PowerShell(git log)",
+            "PowerShell(git log *)",
+            "PowerShell(git show)",
+            "PowerShell(git show *)",
+            "PowerShell(git branch --show-current)",
+            "PowerShell(git rev-parse *)",
+            "Bash(mysqlsh --sql --uri \"xeto7t_cloude@solarlishop.mysql.dhosting.pl:3306/yu7ru4_integrator\" -e *)"
         ],
         "ask": [
             "Bash(git commit *)",
@@ -48,7 +72,9 @@
             "Bash(git push *)",
             "Bash(git reset --hard *)",
             "Bash(git clean *)",
-            "Bash(git branch -D *)"
+            "Bash(git branch -D *)",
+            "Read(**/*.sql)",
+            "Read(**/*.bak)"
         ]
     }
 }
