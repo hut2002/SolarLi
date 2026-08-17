@@ -729,8 +729,16 @@ Status:
 
 `zweryfikowano: 2026-08-17`
 
-Migracja DDL wykonana przez operatora `2026-08-17`. Pierwszy pełny run
-wykonany tego samego dnia, standalone (bez `--cycle-id`). Wyniki niżej.
+Migracja DDL wykonana przez operatora `2026-08-17`. Dwa pełne runy wykonane
+tego samego dnia, oba standalone (bez `--cycle-id`). Wyniki niżej.
+
+**Warunek wejścia do Etapu B jest spełniony**: istnieją dwa runy `complete`
+tej samej encji i tego samego źródła.
+
+```
+R0 = 7  (2026-08-17 23:05:48)
+R1 = 6  (2026-08-17 22:36:58)
+```
 
 Kod nie jest wdrożony na hosting — zmiany w bazie są jednak realne i trwałe.
 To ta sama para faktów co przy PATCH 2 i nie wolno ich mylić.
@@ -826,6 +834,98 @@ Semantyka pola `count` z API **potwierdzona**: `count_reported = 1267 = distinct
 `count_mismatch = 0`. To odblokowuje decyzję o awansie `count` na twardą bramkę
 wykrywającą usunięcie pozycji w trakcie sweepu — patrz `docs/06_BACKLOG_NOW.md`.
 
+### Wynik runu 7 — drugi kompletny run
+
+`zweryfikowano: 2026-08-17`
+
+```
+id 7   cycle_id NULL   shoper / product_stocks
+started  2026-08-17 23:05:48    finished 23:08:17    (149 s)
+status   complete    pages_total 51
+items_seen 1267   distinct_seen 1267
+
+meta  baseline_source     last_complete_run   <- PIERWSZY RAZ, nie fallback
+      baseline_run_id     6
+      baseline_raw_count  1267                <- distinct_seen runu 6, nie COUNT(*)
+      coverage_ratio      1.0                 (prog 0.9)
+      count_reported      1267   count_mismatch 0
+      skipped_items       0      fail_reason NULL
+      stale_state_file_removed  brak klucza   <- plik usuniety juz w runie 6
+
+sys_logs   dokladnie +1: id 980, info, shoper_fetch_product_stocks, OK
+kod wyjscia 0
+```
+
+Run 7 przetestował **jedyną nieprzetestowaną dotąd ścieżkę baseline**. Mianownik
+bramki pokrycia przestał być `COUNT(*)` z tabeli, a stał się `distinct_seen`
+poprzedniego kompletnego runu. Pokrycie wyszło równo `1.0`.
+
+Grupy stempli po runie 7:
+
+```
+rows_all       1273
+stempel 7      1267
+stempel 6         0     <- nic nie znikneło miedzy runami
+NULL              6
+stempel < 6       0
+stempel > 7       0     <- zero stanow undefined
+source_state   1273 x 'present'   — fetcher nadal nie dotyka
+```
+
+Bez aktualnego stempla — **dokładnie ta sama szóstka co po runie 6**:
+
+```
+5329, 5669, 5721   produkt 5116
+6973               produkt 6544
+7101               produkt 6672
+7104               produkt 6675
+```
+
+Regresja i integralność (`zweryfikowano: 2026-08-17`):
+
+```
+products             853, MAX(updated_at) 2026-08-13 00:09:07   BEZ ZMIAN
+src_shoper_products  852, MAX(updated_at) 2026-08-14 01:32:01   BEZ ZMIAN
+5116                 allowlista 5204, 7423, 7424, 7425 -> stempel 7
+                     martwe 5329, 5669, 5721           -> NULL
+                     purchase_price_net 4.05, stock 0
+                     updated_at 2026-08-13 00:08:57
+```
+
+Run zachował się idempotentnie: `distinct_seen` bez zmian, zero rekordów
+utraconych, zero nowych, zero stanów niezdefiniowanych.
+
+### Klasyfikacja dla Etapu B — symulacja read-only
+
+`zweryfikowano: 2026-08-17`
+
+Wynik zapytania odwzorowującego logikę D7 z PATCH 2, przy `R0 = 7`, `R1 = 6`.
+**To jest symulacja SELECT-em. Żaden `source_state` nie został zmieniony.**
+
+```
+present     1267
+suspect        0
+missing        6   -> 5329, 5669, 5721, 6973, 7101, 7104
+undefined      0
+
+przejsc stanu do wykonania: 6   (limit D5 = 20)
+```
+
+Trzy rzeczy, które ten wynik mówi o Etapie B:
+
+**`suspect = 0` nie jest przypadkiem.** Nic nie zniknęło ze źródła między runem 6
+a 7, więc warstwa pośrednia jest pusta. Pierwszy prawdziwy `suspect` pojawi się
+dopiero, gdy jakiś stock wypadnie z feedu dokładnie między dwoma kolejnymi runami.
+
+**Wszystkie sześć `missing` wynika z `NULL`, nie ze stempla `< R1`** — bo kolumna
+powstała dopiero przy runie 6. To dokładnie przypadek, dla którego decyzja `D6`
+wymagała jawnej obsługi `NULL`. Predykat `last_seen_run_id < R0` złapałby tu
+**zero** rekordów i dał cichy no-op z raportem „wszystko w porządku".
+Ta sama pułapka co przy produktach `6672` / `6675`.
+
+**Sześć przejść mieści się w limicie D5**, więc bramka bezpieczeństwa nie
+zatrzymałaby zapisu.
+
 ### Produkt 6544 — przypadek rezydualny wystąpił naprawdę
 
 `zweryfikowano: 2026-08-17`
@@ -846,10 +946,37 @@ wiersz obecny, ale z danymi nieświeżymi.
 Dziś nieszkodliwe: `cron/shoper_build_products.php` sprawdza **obecność wiersza**,
 nie stempel, więc `SKIP_INCOMPLETE_STOCKS` się nie odpala i build jest bezpieczny.
 
-Znaczenie dla Etapu B: po oznaczeniu `6973` jako nieobecnego builder **nadal użyje
-jego danych z 11.08** do pricingu produktu `6544`. Pomiar tego przypadku miał
-rozstrzygnąć, czy builder w ogóle wymaga zmiany. Wynik: `1`, nie zero — więc
-pytanie pozostaje otwarte i musi paść w planie Etapu B.
+### BLOCKER ARCHITEKTONICZNY PRZED IMPLEMENTACJĄ ETAPU B
+
+Potwierdzony po dwóch kompletnych runach (`zweryfikowano: 2026-08-17`).
+
+**Samo oznaczenie `source_state` NIE WYSTARCZY.**
+
+Stock `6973` jest jednocześnie:
+
+- w allowliście produktu `6544` (jako jedyny — `options` jest puste),
+- obecny w RAW jako wiersz,
+- nieobecny w źródle — nie wrócił ani w runie 6, ani w runie 7,
+- klasyfikowany przez logikę D7 jako `missing`.
+
+`cron/shoper_build_products.php` sprawdza **obecność wiersza**, nie stempel
+i nie stan. Po oznaczeniu `6973` jako `missing` builder **nadal użyje jego danych
+z `2026-08-11`** do policzenia ceny produktu `6544`.
+
+Czyli reconciliation zapisze prawdę o źródle, a pricing i tak policzy się
+ze stanu nieaktualnego. Oznaczenie bez zmiany po stronie odbiorcy tej informacji
+niczego nie chroni.
+
+Pomiar populacji: `1` przypadek po dwóch runach. Nie zero — więc nie jest to
+przypadek teoretyczny.
+
+**Sposobu naprawy nie rozstrzygamy w tym miejscu.** Decyzja należy do planu
+Etapu B i musi zapaść **przed** implementacją, a nie w jej trakcie.
+Do rozważenia są co najmniej: czytanie stanu rekordu przez builder,
+wygaszanie produktu inną drogą, albo uznanie tego przypadku za dopuszczalny
+z jawnie zapisanym uzasadnieniem.
+
+Nie wolno zacząć Etapu B, traktując tę pozycję jako szczegół implementacyjny.
 
 ### Dwie sieroty stocków
 
@@ -1259,19 +1386,28 @@ Jeżeli czegoś nie wiemy, najpierw to sprawdzamy.
 ## Następny krok
 
 Sweep STOCKS Etap A jest zakończony w statusie **RUNTIME TESTED / PASS — NOT DEPLOYED**.
-Migracja DDL wykonana, run `6` zaliczony, kod nie jest na hostingu.
+Migracja DDL wykonana, runy `6` i `7` zaliczone, kod nie jest na hostingu.
+
+Warunek wejścia do Etapu B jest spełniony: `R0 = 7`, `R1 = 6`, oba `complete`.
 
 Następny krok:
 
-**drugi kompletny run stocków**
+**plan Etapu B — reconciliation stocków**
 
-Powód: Etap B klasyfikuje na podstawie DWÓCH ostatnich kompletnych runów (R0 / R1),
-dokładnie jak PATCH 2 dla produktów. Dziś istnieje jeden. Bez drugiego runu
-reconciliation stocków nie ma na czym stanąć i nie wolno go zaczynać.
+Nie implementacja. Najpierw plan, bo przed napisaniem kodu trzeba rozstrzygnąć
+blocker architektoniczny opisany wyżej: samo oznaczenie `source_state` nie
+wystarczy, dopóki builder czyta obecność wiersza, a nie jego stan.
 
-Drugi run będzie też pierwszym sprawdzianem baseline w trybie `last_complete_run`:
-mianownik przestanie być `COUNT(*)` z RAW, a stanie się `distinct_seen = 1267`
-z runu `6`.
+Przewidywany kształt Etapu B: odpowiednik `cron/shoper_reconcile_products.php`
+dla encji `product_stocks`, z klasyfikacją D7 i limitem D5. Symulacja read-only
+przy obecnym stanie daje `present 1267 / suspect 0 / missing 6 / undefined 0`,
+czyli 6 przejść stanu przy limicie 20.
+
+Otwarte przed implementacją:
+
+- blocker `6544` / `6973` — patrz sekcja wyżej
+- bezpieczny mechanizm dry-runu na koncie read-only — nadal nie istnieje
+- próg `min_coverage_ratio` dla stocków
 
 Ostrzeżenie obowiązujące przy sweepie stocków:
 

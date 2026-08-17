@@ -13,21 +13,18 @@ Każdy blok danych ma podaną datę weryfikacji.
 
 Jeden następny krok:
 
-**Sweep STOCKS — drugi kompletny run**
+**Sweep STOCKS — PLAN Etapu B (nie implementacja)**
 
 Etap A jest zakończony w statusie `RUNTIME TESTED / PASS — NOT DEPLOYED`.
-Migracja DDL wykonana `2026-08-17`, run `6` zaliczony.
+Migracja DDL wykonana `2026-08-17`, runy `6` i `7` zaliczone.
 
-Powód, dla którego następny krok to właśnie drugi run: Etap B klasyfikuje
-na podstawie DWÓCH ostatnich kompletnych runów (R0 / R1), dokładnie jak PATCH 2
-dla produktów. Dziś istnieje jeden. Bez drugiego reconciliation stocków nie ma
-na czym stanąć.
+Warunek wejścia do Etapu B **jest spełniony**: `R0 = 7`, `R1 = 6`, oba `complete`,
+ta sama encja i to samo źródło.
 
-Drugi run jest też pierwszym sprawdzianem baseline w trybie `last_complete_run`:
-mianownik bramki pokrycia przestanie być `COUNT(*)` z RAW, a stanie się
-`distinct_seen = 1267` z runu `6`. Oczekiwany `coverage_ratio` blisko `1.0`.
-
-Uruchamiać **bez `--cycle-id`**, tak jak run `6`.
+Dlaczego mimo to najpierw plan, a nie kod: przed implementacją trzeba rozstrzygnąć
+blocker architektoniczny — samo oznaczenie `source_state` nie wystarczy, dopóki
+`cron/shoper_build_products.php` czyta obecność wiersza, a nie jego stan.
+Szczegóły: pozycja `5. Sweep STOCKS`, sekcja o produkcie `6544`.
 
 Szczegóły i kryteria: sekcja `KOLEJKA FUNDAMENTÓW`, pozycja `5. Sweep STOCKS`.
 
@@ -517,9 +514,42 @@ stocks_max_pages_per_run    realnie 1 -> pelny cykl to dzis 51 uruchomien crona
 - [x] kontrola stempli na `5116` — allowlista cała ostemplowana, martwe warianty bez stempla
 - [ ] test regresji pricingu na `5116` **po rebuildzie** — wymaga uruchomienia
       `cron/shoper_build_products.php`, czyli osobnego kroku poza Etapem A
-- [ ] **drugi kompletny run** — warunek wejścia do Etapu B (klasyfikacja R0/R1
-      potrzebuje dwóch runów `complete`; dziś jest jeden)
+- [x] **drugi kompletny run** — wykonany `2026-08-17`, run `7`, PASS.
+      Warunek wejścia do Etapu B spełniony: `R0 = 7`, `R1 = 6`
 - [ ] wdrożenie na hosting — osobna pozycja, obowiązuje `Zasada przy przyszłym deployu`
+
+#### Wynik runu 7 — drugi kompletny run
+
+`zweryfikowano: 2026-08-17`
+
+```
+run_id 7   cycle_id NULL   status complete   pages_total 51
+items_seen 1267   distinct_seen 1267   czas 149 s
+
+baseline_source     last_complete_run   <- PIERWSZY RAZ, nie fallback
+baseline_run_id     6
+baseline_raw_count  1267                <- distinct_seen runu 6, nie COUNT(*)
+coverage_ratio      1.0                 (prog 0.9)
+count_reported      1267   count_mismatch 0
+skipped_items       0      fail_reason NULL
+
+rows_all 1273:  stempel 7 = 1267,  stempel 6 = 0,  NULL = 6,
+                stempel < 6 = 0,   stempel > 7 = 0
+source_state    1273 x 'present'  — fetcher nadal nie dotyka
+sys_logs        dokladnie +1: id 980, info, OK
+kod wyjscia     0
+
+products             853, MAX(updated_at) 2026-08-13 00:09:07  BEZ ZMIAN
+src_shoper_products  852, MAX(updated_at) 2026-08-14 01:32:01  BEZ ZMIAN
+5116                 allowlista ze stemplem 7, martwe warianty NULL, cena 4.05
+```
+
+Run 7 przetestował **jedyną nieprzetestowaną dotąd ścieżkę baseline**
+(`last_complete_run`). Zachował się idempotentnie: `distinct_seen` bez zmian,
+zero rekordów utraconych, zero nowych, zero stanów `undefined`.
+
+Bez aktualnego stempla nadal dokładnie ta sama szóstka:
+`5329, 5669, 5721, 6973, 7101, 7104`.
 
 #### Plan migracji — wymagany przez Zasadę 10 z `docs/02_PROJECT_RULES.md`
 
@@ -673,7 +703,44 @@ dla pierwszego runu, z uzasadnieniem i datą.
 
 Status:
 
-**DO ZROBIENIA** — dopiero po dwóch kompletnych runach encji `product_stocks`.
+**GOTOWY DO ZAPLANOWANIA — warunek wejścia spełniony `2026-08-17`**
+
+```
+R0 = 7  (2026-08-17 23:05:48)   complete   distinct_seen 1267
+R1 = 6  (2026-08-17 22:36:58)   complete   distinct_seen 1267
+```
+
+Predykat wyboru runów z PATCH 2 — `status='complete' AND source='shoper'
+AND entity='product_stocks'`, sortowanie po `id` malejąco — zwróci dokładnie te dwa.
+
+**Nie zaczynać od kodu.** Najpierw plan, bo blocker architektoniczny niżej
+musi być rozstrzygnięty przed implementacją, a nie w jej trakcie.
+
+##### Klasyfikacja przy obecnym stanie — symulacja read-only
+
+`zweryfikowano: 2026-08-17`
+
+Wynik zapytania odwzorowującego logikę D7, przy `R0 = 7`, `R1 = 6`.
+**Symulacja SELECT-em. Żaden `source_state` nie został zmieniony.**
+
+```
+present     1267
+suspect        0
+missing        6   -> 5329, 5669, 5721, 6973, 7101, 7104
+undefined      0
+
+przejsc stanu do wykonania: 6   (limit D5 = 20)
+```
+
+`suspect = 0` nie jest przypadkiem — nic nie zniknęło ze źródła między runem 6
+a 7, więc warstwa pośrednia jest pusta. Pierwszy prawdziwy `suspect` pojawi się
+dopiero, gdy stock wypadnie z feedu dokładnie między dwoma kolejnymi runami.
+
+Wszystkie sześć `missing` wynika z `NULL`, nie ze stempla `< R1` — kolumna
+powstała dopiero przy runie 6. To dokładnie przypadek, dla którego `D6` wymagał
+jawnej obsługi `NULL`: predykat `last_seen_run_id < R0` złapałby tu **zero**
+rekordów i dał cichy no-op z raportem „wszystko w porządku". Ta sama pułapka
+co przy produktach `6672` / `6675`.
 
 - [ ] reconciliation stocków (odpowiednik PATCH 2, klasyfikacja trójstanowa R0/R1)
 - [ ] ustalić bezpieczny mechanizm dry-runu na koncie read-only —
@@ -686,9 +753,40 @@ Status:
 - [ ] rozstrzygnąć `products_min_coverage_ratio` — ta sama fail-open bramka
       z PATCH 1 dla encji `products`
 
-#### Produkt 6544 — przypadek rezydualny WYSTĄPIŁ
+#### BLOCKER ARCHITEKTONICZNY — produkt 6544 / stock 6973
 
-`zweryfikowano: 2026-08-17`, run `6`
+Status: **DO ROZSTRZYGNIĘCIA PRZED IMPLEMENTACJĄ ETAPU B**
+
+`zweryfikowano: 2026-08-17`, potwierdzone po obu runach (`6` i `7`)
+
+**Samo oznaczenie `source_state` NIE WYSTARCZY.**
+
+Stock `6973` jest jednocześnie: w allowliście produktu `6544` (jako jedyny —
+`options` puste), obecny w RAW jako wiersz, nieobecny w źródle (nie wrócił
+ani w runie 6, ani w 7) i klasyfikowany przez D7 jako `missing`.
+
+`cron/shoper_build_products.php` sprawdza **obecność wiersza**, nie stempel
+i nie stan. Po oznaczeniu `6973` jako `missing` builder **nadal użyje jego danych
+z `2026-08-11`** do policzenia ceny produktu `6544`.
+
+Czyli reconciliation zapisze prawdę o źródle, a pricing i tak policzy się
+ze stanu nieaktualnego. Oznaczenie bez zmiany po stronie odbiorcy tej informacji
+niczego nie chroni.
+
+Populacja: `1` przypadek po dwóch runach. Nie zero — nie jest to przypadek teoretyczny.
+
+**Sposobu naprawy nie rozstrzygamy tutaj.** Decyzja należy do planu Etapu B.
+Do rozważenia co najmniej: czytanie stanu rekordu przez builder, wygaszanie
+produktu inną drogą, albo świadome uznanie przypadku za dopuszczalny
+z zapisanym uzasadnieniem.
+
+- [ ] rozstrzygnąć ten blocker PRZED napisaniem kodu Etapu B
+
+Nie wolno potraktować tej pozycji jako szczegółu implementacyjnego.
+
+---
+
+Kontekst pierwotny (`run 6`):
 
 Przed runem był hipotezą do zmierzenia. Run go potwierdził.
 
@@ -704,15 +802,9 @@ Trzeci stan, którego nie obejmuje ani „brak wiersza", ani „wiersz spoza all
 Dziś nieszkodliwe — builder sprawdza obecność wiersza, nie stempel, więc
 `SKIP_INCOMPLETE_STOCKS` się nie odpala.
 
-Po Etapie B: `6973` zostanie oznaczony jako nieobecny, a builder **i tak użyje
-jego danych z 11.08** do pricingu produktu `6544`.
-
-- [ ] rozstrzygnąć w planie Etapu B, co robić z tym stanem: czy builder ma
-      zacząć czytać stan rekordu, czy produkt z wyłącznie nieświeżymi stockami
-      ma być wygaszany inną drogą
-
-Pomiar populacji: dziś `1` przypadek. Powtórzyć po drugim runie — jeżeli rośnie,
-waga pozycji rośnie razem z nim.
+Pomiar populacji powtórzony po runie `7`: nadal `1` przypadek, ten sam rekord.
+Nie rośnie, ale też nie znika — stock pozostaje nieobecny w źródle w obu
+kompletnych runach, więc nie był to jednorazowy błąd pobrania.
 
 #### Dwie sieroty stocków
 
