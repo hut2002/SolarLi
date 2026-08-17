@@ -70,7 +70,14 @@ Branch:
 
 HEAD:
 
-`5f73468` — `fix: harden Shoper products full sweep`
+`7812d55` — `chore: streamline solarli-task workflow` (`zweryfikowano: 2026-08-17`)
+
+Working tree poza jedną zmianą czysty. Niezacommitowana zmiana:
+
+`cron/shoper_fetch_product_stocks.php` — Sweep STOCKS Etap A, patrz sekcja niżej.
+
+Wcześniejszy zapis w tym dokumencie podawał HEAD `5f73468`. Był nieaktualny
+o trzy commity: `f8d0e12`, `39d048e`, `be0ca26`, `7812d55`.
 
 ---
 
@@ -186,6 +193,21 @@ Skrót kompletnej listy:
   więc wcześniejsze stwierdzenie o zablokowaniu użytkownika aplikacyjnego
   nie jest potwierdzonym faktem
 - skan historii Git pod kątem sekretów
+- przenieść do `cron/shoper_fetch_products.php` poprawkę z `2026-08-17`:
+  treść wyjątku nie może iść na stdout (`PDOException` niesie użytkownika
+  i host bazy, stdout crona bywa mailowany). Plik jest wdrożony na hosting
+- opakować awaryjne logowanie w blokach `catch` w `try/catch` — 6 plików
+- redakcja `Bearer \S+` w podglądzie surowej odpowiedzi
+- `mask()` ujawnia prefiks tokenu i jego długość, w 7 plikach
+- katalog `logs/` jako zasób wrażliwy: fetchery zapisują tam pełne komunikaty
+  `PDOException`; w repo nie ma ani jednego `.htaccess`
+- sprawdzić `PHP_SAPI` dokładnie tym wywołaniem, którym pójdzie cron —
+  wrapper CGI zatrzymałby skrypt bez żadnego śladu
+
+Stan bramki CLI (`zweryfikowano: 2026-08-17`): `2` pliki —
+`cron/shoper_reconcile_products.php` i `cron/shoper_fetch_product_stocks.php`.
+Zapis „0 wystąpień" w sekcji o incydencie pochodzi z `2026-08-16` i był wtedy
+prawdziwy; sekcji incydentu celowo nie zmieniamy. Pozycja pozostaje otwarta.
 
 Lista w obu dokumentach ma być identyczna.
 
@@ -440,7 +462,12 @@ Plik:
 
 `cron/shoper_reconcile_products.php`
 
-`389` linii, nowy, nieśledzony przez Git.
+`389` linii. **Zacommitowany** w `39d048e` — `feat: add Shoper product reconciliation (PATCH 2)`
+(`zweryfikowano: 2026-08-17`).
+
+Wcześniejszy zapis „nowy, nieśledzony przez Git" jest nieaktualny.
+Status `NOT DEPLOYED` pozostaje w mocy — plik jest w repo, ale nie na hostingu.
+To dwie różne rzeczy i nie należy ich mylić.
 
 ---
 
@@ -694,16 +721,169 @@ potrzeby powtórzyć pełny fetch przed reconciliation.
 
 ---
 
-## Stocks i images — nieutwardzone
+## Sweep STOCKS — Etap A
 
-Sweep nie został jeszcze wdrożony dla stocków i zdjęć.
+Status:
+
+**RUNTIME TESTED / PASS — NOT DEPLOYED**
+
+`zweryfikowano: 2026-08-17`
+
+Migracja DDL wykonana przez operatora `2026-08-17`. Pierwszy pełny run
+wykonany tego samego dnia, standalone (bez `--cycle-id`). Wyniki niżej.
+
+Kod nie jest wdrożony na hosting — zmiany w bazie są jednak realne i trwałe.
+To ta sama para faktów co przy PATCH 2 i nie wolno ich mylić.
+
+Plik `cron/shoper_fetch_product_stocks.php` został przepisany na model pełnego
+sweepu wzorem PATCH 1 (272 -> ok. 725 linii, niezacommitowany).
+
+Co wprowadza: rejestrację runu w `sys_sync_runs` z `entity = 'product_stocks'`,
+stempel `last_seen_run_id` na każdym rekordzie, komplet bramek walidacyjnych strony,
+kontrole `DUPLICATE_IDS` / `SKIPPED_ITEMS` / `COVERAGE_DROP`, hard cap, watchdog,
+bramkę CLI oraz kody wyjścia fail-closed. Znika resume po stronach i plik
+`logs/.shoper_stocks_page.state`.
+
+Poziom dowodu:
+
+```
+php -l                          PASS
+test jednostkowy walidatora     23/23 PASS — funkcja wycinana z faktycznego pliku
+                                (artefakt roboczy poza repo, nieodtwarzalny)
+review                          5 reviewerow, dwie tury poprawek
+pelny run na realnym zrodle     PASS — run_id 6, patrz nizej
+```
+
+### Wynik runu 6
+
+```
+id 6   cycle_id NULL   shoper / product_stocks
+started  2026-08-17 22:36:58    finished 22:39:33    (155 s)
+status   complete    pages_total 51
+items_seen 1267   distinct_seen 1267
+
+meta  baseline_source     raw_count_fallback
+      baseline_raw_count  1271
+      coverage_ratio      0.9969   (prog 0.9)
+      skipped_items       0
+      fail_reason         NULL
+      count_reported      1267
+      count_mismatch      0
+      stale_state_file_removed  1
+
+src_shoper_product_stocks  1273 rekordy  (bylo 1271)
+  ze stemplem run 6   1267
+  bez stempla            6
+  z innym stemplem       0
+  source_state        1273 x 'present'  — fetcher nie dotyka
+
+sys_logs   dokladnie +1: id 979, info, shoper_fetch_product_stocks, OK
+kod wyjscia 0
+```
+
+Regresja czysta (`zweryfikowano: 2026-08-17`):
+
+```
+5116  allowlista 5204, 7423, 7424, 7425  -> WSZYSTKIE ze stemplem 6
+      martwe 5329, 5669, 5721            -> bez stempla
+      products: purchase_price_net 4.05, stock 0, updated_at 2026-08-13 00:08:57
+
+src_shoper_products  852, MAX(updated_at) 2026-08-14 01:32:01  BEZ ZMIAN
+products             853, MAX(updated_at) 2026-08-13 00:09:07  BEZ ZMIAN
+```
+
+Mechanizm rozdzielił żywe warianty `5116` od martwych dokładnie tak, jak miał.
+
+### Zestaw kontrolny — 6 rekordów, nie 5
+
+Kryterium akceptacji zapisane przed runem brzmiało „dokładnie 5 i dokładnie te".
+Po runie bez stempla jest `6`:
+
+```
+5329, 5669, 5721   trzy martwe warianty produktu 5116
+7101               stock produktu 6672  (source_state = 'missing' po PATCH 2)
+7104               stock produktu 6675  (source_state = 'missing' po PATCH 2)
+6973               stock produktu 6544  <- NOWY, nieprzewidziany
+```
+
+Decyzja operatora z `2026-08-17`: **PASS** — realna zmiana w źródle, nie błąd kodu.
+
+Podstawa decyzji: różnica domyka się co do jednego rekordu i jest wykazana
+z `created_at` oraz `fetched_at`, a nie założona.
+
+```
+feed 11.08        1266
+  + 2 nowe     -> 1268     7503 (produkt 6949), 7504 (produkt 6950)
+                            created_at 2026-08-17 22:39:33
+  - 1 znikniety -> 1267     6973 (produkt 6544), fetched_at 2026-08-11 20:02:27
+                          = items_seen
+
+RAW 1271 + 2 nowe = 1273 = rows_all
+1273 - 1267 = 6 bez stempla = 5 znanych martwych + 6973
+```
+
+Semantyka pola `count` z API **potwierdzona**: `count_reported = 1267 = distinct_seen`,
+`count_mismatch = 0`. To odblokowuje decyzję o awansie `count` na twardą bramkę
+wykrywającą usunięcie pozycji w trakcie sweepu — patrz `docs/06_BACKLOG_NOW.md`.
+
+### Produkt 6544 — przypadek rezydualny wystąpił naprawdę
+
+`zweryfikowano: 2026-08-17`
+
+Ten przypadek był przewidziany jako hipoteza przed runem. Run go potwierdził,
+więc przestaje być hipotezą.
+
+```
+6544  source_state 'present', last_seen_run_id 5   -> produkt ZYJE
+      allowlista = [6973], options = []            -> jeden jedyny stock
+      6973 nie przyszedl w runie 6                 -> bez stempla
+```
+
+Stock jest jednocześnie **w allowliście**, **w RAW** i **nieobecny w źródle**.
+To nie jest ani „brak wiersza", ani „wiersz spoza allowlisty" — to trzeci stan:
+wiersz obecny, ale z danymi nieświeżymi.
+
+Dziś nieszkodliwe: `cron/shoper_build_products.php` sprawdza **obecność wiersza**,
+nie stempel, więc `SKIP_INCOMPLETE_STOCKS` się nie odpala i build jest bezpieczny.
+
+Znaczenie dla Etapu B: po oznaczeniu `6973` jako nieobecnego builder **nadal użyje
+jego danych z 11.08** do pricingu produktu `6544`. Pomiar tego przypadku miał
+rozstrzygnąć, czy builder w ogóle wymaga zmiany. Wynik: `1`, nie zero — więc
+pytanie pozostaje otwarte i musi paść w planie Etapu B.
+
+### Dwie sieroty stocków
+
+`zweryfikowano: 2026-08-17`
+
+```
+7503 -> produkt 6949     7504 -> produkt 6950
+```
+
+Stocki produktów, których `src_shoper_products` jeszcze nie zna — ostatni sweep
+produktów pochodzi z `2026-08-14`, a stocki są z dzisiaj. Przed runem orphanów
+było `0`.
+
+To naturalna konsekwencja rozjechanych dat obu warstw, nie błąd. Rozwiąże się
+przy najbliższym pełnym fetchu produktów. Odwrotność sieroty `6321`, która jest
+wierszem w `products` bez odpowiednika w RAW.
+
+Reguła nazewnicza encji, ustalona przy tym etapie:
+
+`entity` = sufiks nazwy tabeli RAW po `src_shoper_`.
+
+Daje `products`, `product_stocks`, `product_images`, `option_values`, `shippings`,
+`shipping_ranges`, `shipping_gauges` — bez decyzji ad hoc przy każdej encji.
+
+---
+
+## Images — nieutwardzone
 
 Potwierdzone (`zweryfikowano: 2026-08-16`):
 
-- `sys_sync_runs` i `last_seen_run_id` występują w `0` miejscach w `cron/shoper_fetch_product_stocks.php`
 - `sys_sync_runs` i `last_seen_run_id` występują w `0` miejscach w `cron/shoper_fetch_product_images.php`
 
-Czyli utwardzona jest `1` z `3` tabel RAW objętych potwierdzonym problemem P1.
+Po Etapie A stocków utwardzone są `2` z `3` tabel RAW objętych problemem P1
+— przy czym stocki mają kod, ale jeszcze nie mają wykonanego runu.
 
 Stan danych (`zweryfikowano: 2026-08-16`):
 
@@ -712,7 +892,14 @@ src_shoper_product_stocks   1271 rekordow, ostatni fetch 2026-08-11 20:12:14
 src_shoper_product_images   1436 rekordow, ostatni fetch 2026-08-11 21:43:47
 ```
 
-Sweep stocków i zdjęć ma używać tego samego `sys_sync_runs` i tego samego kontraktu `(cycle_id, source, entity)` co produkty — bez nowego mechanizmu.
+Sweep zdjęć ma używać tego samego `sys_sync_runs` i tego samego kontraktu `(cycle_id, source, entity)` co produkty — bez nowego mechanizmu.
+
+Ostrzeżenie przed sweepem IMAGES: bramka pokrycia przy pierwszym runie liczy
+baseline z `COUNT(*)` tabeli RAW, w której siedzą także rekordy martwe. Przy stockach
+zapas do progu wyniósł `123` rekordy. Przy zdjęciach liczba żywych **nie jest znana**,
+a `1436` wierszy zawiera stare zdjęcia po zmianie zdjęć oraz zdjęcia po usuniętych
+produktach. Zmierzyć PRZED pierwszym runem, nie po — nieudany run nie tworzy
+punktu odniesienia, więc blokada byłaby trwała.
 
 Odwrotny profil ryzyka dla stocków: false positive przy reconciliation stocków nie psuje ceny, tylko przez fail-closed `SKIP_INCOMPLETE_STOCKS` wyłącza CAŁY produkt z buildu. To inny profil ryzyka niż przy produktach.
 
@@ -1071,11 +1258,20 @@ Jeżeli czegoś nie wiemy, najpierw to sprawdzamy.
 
 ## Następny krok
 
-PATCH 2 jest zakończony w statusie **LOCAL TESTED / PASS — NOT DEPLOYED**.
+Sweep STOCKS Etap A jest zakończony w statusie **RUNTIME TESTED / PASS — NOT DEPLOYED**.
+Migracja DDL wykonana, run `6` zaliczony, kod nie jest na hostingu.
 
 Następny krok:
 
-**sweep stocków**
+**drugi kompletny run stocków**
+
+Powód: Etap B klasyfikuje na podstawie DWÓCH ostatnich kompletnych runów (R0 / R1),
+dokładnie jak PATCH 2 dla produktów. Dziś istnieje jeden. Bez drugiego runu
+reconciliation stocków nie ma na czym stanąć i nie wolno go zaczynać.
+
+Drugi run będzie też pierwszym sprawdzianem baseline w trybie `last_complete_run`:
+mianownik przestanie być `COUNT(*)` z RAW, a stanie się `distinct_seen = 1267`
+z runu `6`.
 
 Ostrzeżenie obowiązujące przy sweepie stocków:
 
@@ -1083,7 +1279,7 @@ NIE WOLNO usunąć allowlisty `$.stock.stock_id` + `$.options[]`
 w `cron/shoper_build_products.php`, uznając, że sweep ją zastępuje.
 Inaczej błąd ceny wróci. Test regresji: `5116`.
 
-Pozycja otwarta przed sweepem stocków:
+Pozycja otwarta, przeniesiona do Etapu B:
 
 - bezpieczny mechanizm dry-runu na koncie read-only — dziś nie istnieje
 
@@ -1092,6 +1288,8 @@ kolejki (`4b` w `docs/06_BACKLOG_NOW.md`), a nie częścią zakresu sweepu stock
 
 Dalsza kolejność:
 
+- Etap B stocków — reconciliation; dopiero po DWÓCH kompletnych runach
+- ekstrakcja wspólnej warstwy sync-run do `lib/` — PRZED sweepem zdjęć
 - sweep zdjęć
 - PATCH 3 (`products.availability_status`, `6672` / `6675`, sierota `6321`, zerowanie stocku jako reguła buildera)
 - pełny fetch stocków i zdjęć przed rebuildem `products`
