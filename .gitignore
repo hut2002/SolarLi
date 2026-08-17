@@ -16,3 +16,4 @@ vendor/
 *.sql
 *.bak
 .claude/council-cache/
+.claude/reports/
