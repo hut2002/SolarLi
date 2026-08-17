@@ -35,7 +35,11 @@ Shoper -> RAW -> `products` -> `product_attributes` -> Allegro
 
 Pierwsza z trzech tabel RAW objętych potwierdzonym problemem P1 ma już utwardzony pełny sweep.
 
-Następny krok to **PATCH 2 — reconciliation `src_shoper_products`**.
+PATCH 2 — reconciliation `src_shoper_products` — jest zakończony w statusie
+**LOCAL TESTED / PASS — NOT DEPLOYED**. Kod nie jest na hostingu, ale zmiany
+w bazie są realne i trwałe. Szczegóły w sekcji PATCH 2 niżej.
+
+Następny krok to **sweep stocków**.
 
 ---
 
@@ -176,7 +180,11 @@ Skrót kompletnej listy:
 - ocena zakresu danych osobowych w `alg_orders`
 - decyzja o zgłoszeniu naruszenia — z wyznaczoną datą rozstrzygnięcia i osobą odpowiedzialną
 - rotacja pozostałych poświadczeń: konto bazodanowe Claude Code, `client_secret` Allegro, ewentualne klucze API hostingu
-- rotacja hasła aplikacyjnego użytkownika bazy, nie tylko blokada
+- zidentyfikować write-capable konto bazy i je zrotować lub zablokować —
+  `2026-08-17` lokalny PATCH 2 skutecznie wykonał WRITE do realnej zdalnej bazy
+  konfiguracją z `config.php`, a tożsamości tego konta NIE zweryfikowano,
+  więc wcześniejsze stwierdzenie o zablokowaniu użytkownika aplikacyjnego
+  nie jest potwierdzonym faktem
 - skan historii Git pod kątem sekretów
 
 Lista w obu dokumentach ma być identyczna.
@@ -413,18 +421,65 @@ Przyczyna runu `1` opisywana jako „przerwane połączenie sieciowe": przeniesi
 
 Status:
 
-**ZAPLANOWANY, NIEZAIMPLEMENTOWANY**
+**LOCAL TESTED / PASS — NOT DEPLOYED**
 
-Potwierdzone (`zweryfikowano: 2026-08-16`):
+### Dwie rzeczy, których nie wolno pomylić
 
-- brak pliku `cron/shoper_reconcile_products.php`
-- `source_state = 'present'` dla wszystkich `852` rekordów, czyli reconciliation nie została jeszcze wykonana
+Potwierdzenie operatora (hostingu nie sprawdzano technicznie w tym checkpoincie):
 
-Status PATCH 1 nie przenosi się na PATCH 2.
+- kod PATCH 2 **nie został wdrożony na hosting**
+- testy były wykonywane **lokalnie**
+- połączenie szło do **realnej zdalnej bazy**
+- dlatego zmiany `source_state` w bazie są **realne i trwałe**
 
-PATCH 1 zapewnia tylko wiarygodne rozpoznanie pełnego cyklu i stempel runu.
+Czyli jednocześnie prawdziwe są dwa zdania: kod nie działa na hostingu,
+a produkty `6672` i `6675` mają dziś `source_state = 'missing'` naprawdę,
+nie w symulacji.
 
-Sama klasyfikacja rekordów zniknięcia ze źródła jest dopiero przed nami.
+Plik:
+
+`cron/shoper_reconcile_products.php`
+
+`389` linii, nowy, nieśledzony przez Git.
+
+---
+
+### Wyniki
+
+`zweryfikowano: 2026-08-17`
+
+```
+R0 = 5 (2026-08-14 01:31)   R1 = 4 (2026-08-13 21:56)
+
+present    850
+suspect      0
+missing      2   -> dokladnie 6672 i 6675
+undefined    0
+
+dry-run    PASS, zero zapisu do bazy
+           dowod: sys_logs nie uroslo ani o wiersz
+apply #1   zmieniono dokladnie 2 rekordy
+apply #2   0 zmian, "brak zmian do zapisania" — idempotencja PASS
+           dowod: sys_logs nadal jeden wpis, id 978
+
+products   853, MAX(updated_at) 2026-08-13 00:09:07 — nietkniete (D2)
+sys_logs   jeden wpis audytowy: id 978, RECONCILE_OK,
+           meta zawiera oba product_id, zero pol wrazliwych
+```
+
+Stan `src_shoper_products` po PATCH 2 (`zweryfikowano: 2026-08-17`):
+
+```
+852 rekordy
+  present  850
+  missing    2   -> 6672 (fetched_at 2026-04-13 18:26:20)
+                    6675 (fetched_at 2026-06-03 22:05:35)
+```
+
+`fetched_at`, `updated_at` i `last_seen_run_id` tych dwóch rekordów **nie zostały zmienione**.
+
+Skrypt celowo nie rusza `updated_at`, żeby kolumna zachowała znaczenie
+„ostatnia zmiana danych ze źródła".
 
 ---
 
@@ -436,7 +491,25 @@ Klasyfikacja w wariancie A — na podstawie dwóch ostatnich kompletnych runów 
 
 „Dwa ostatnie kompletne runy" wymagają predykatu, bo `sys_sync_runs` obsługuje wiele encji, a docelowo także wielu dostawców.
 
-Predykat dosłownie:
+Klasyfikacja trójstanowa, wdrożona i przetestowana:
+
+```
+last_seen_run_id = R0                -> present
+last_seen_run_id = R1                -> suspect
+last_seen_run_id IS NULL lub < R1    -> missing
+cokolwiek innego                     -> undefined -> STOP
+```
+
+Obsługa NULL jest obowiązkowa. Predykat `last_seen_run_id < R0` sam w sobie
+NIE łapie NULL-i, bo `NULL < liczba` daje w SQL `NULL`, nie `TRUE`.
+Oba realne przypadki (`6672`, `6675`) mają stempel `NULL`, więc implementacja
+wg starego zapisu byłaby cichym no-opem: zero rekordów, zero błędów,
+raport „wszystko w porządku".
+
+Zapis `last_seen_run_id < R0` jako obowiązujący predykat jest **błędem historycznym**
+tego dokumentu i został zastąpiony powyższą klasyfikacją.
+
+Predykat wyboru runów bez zmian:
 
 ```
 status = 'complete' AND source = 'shoper' AND entity = 'products'
@@ -444,11 +517,10 @@ status = 'complete' AND source = 'shoper' AND entity = 'products'
 
 sortowane po `id` malejąco.
 
-Predykat po stronie rekordu: `last_seen_run_id < R0`, NIE `NOT IN (R0, R1)`.
-
-Powód: runy zakończone `failed` również stemplują wiersze
-(`cron/shoper_fetch_products.php:479-485`, komentarz w linii `319`).
-Predykat `NOT IN` dałby false positive na rekordach dotkniętych nieudanym runem.
+Nadal obowiązuje powód odrzucenia `NOT IN (R0, R1)`: runy zakończone `failed`
+również stemplują wiersze (`cron/shoper_fetch_products.php:479-485`,
+komentarz w linii `319`), więc `NOT IN` dałby false positive na rekordach
+dotkniętych nieudanym runem.
 
 `zweryfikowano: 2026-08-17`
 
@@ -474,9 +546,24 @@ Zaakceptowana semantyka historii.
 
 **D5**
 
-Bezwzględny safety limit:
+Bezwzględny safety limit: `20` FAKTYCZNYCH PRZEJŚĆ STANU
+w jednym uruchomieniu, we wszystkich kierunkach — także przy powrocie
+`missing`/`suspect` -> `present`.
 
-`20`
+Dokładnie 20 jest dozwolone. STOP dopiero przy `> 20`.
+
+Limit NIE dotyczy populacji rekordów `missing`. Stan `missing` jest lepki:
+raz wycofany produkt ma zamrożony stempel, a każdy kolejny kompletny run
+oddala go od R1, więc populacja rośnie monotonicznie. Limit na populacji
+wyłączyłby ten mechanizm na stałe po około 21 wycofanych produktach.
+
+**D6**
+
+Predykat MUSI obsłużyć `NULL`.
+
+**D7**
+
+Klasyfikacja trójstanowa — patrz `D1`.
 
 ---
 
@@ -486,15 +573,124 @@ Kryterium akceptacji dry-run: lista zakwalifikowanych rekordów musi zawierać
 dokładnie `6672` i `6675` i nic poza nimi. Każdy dodatkowy rekord = STOP i analiza,
 zanim cokolwiek zostanie zapisane.
 
+Kryterium **zostało spełnione** — lista zawierała dokładnie `6672` i `6675`
+(`zweryfikowano: 2026-08-17`).
+
 ---
 
-### Warunek do ustalenia przed implementacją i testem PATCH 2
+### Warunek do ustalenia przed implementacją i testem PATCH 2 — rozstrzygnięty
 
-To nie jest blokada, tylko warunek do ustalenia:
+Rozstrzygnięcie (`2026-08-17`):
 
-- diagnoza i dry-run read-only mogą potencjalnie korzystać z konta read-only Claude Code, o ile projekt testu zostanie tak bezpiecznie przygotowany
-- test rzeczywistego zapisu będzie wymagał osobnego HUMAN_GATE i kontrolowanego dostępu do zapisu
-- sposób realizacji obu ścieżek trzeba ustalić przed rozpoczęciem implementacji PATCH 2
+Skrypt ładuje `config.php` i łączy się poświadczeniem stamtąd.
+**Nie zweryfikowano, jakie to konto** — `config.php` jest objęty zakazem odczytu.
+Zakładamy, że jest to konto aplikacyjne, bo taki jest wzorzec wszystkich cronów.
+
+Nie ma mechanizmu nadpisania na konto read-only. Dlatego Claude Code nie uruchamiał
+skryptu ani razu, także w dry-run: samo połączenie tym poświadczeniem łamałoby
+HARD RULE, niezależnie od tego, czy cokolwiek zostanie zapisane.
+
+Wszystkie trzy uruchomienia (dry-run, apply #1, apply #2) wykonał operator
+ręcznie, lokalnie. Claude Code weryfikował wynik wyłącznie zapytaniami
+read-only na koncie `xeto7t_cloude`.
+
+Bezpieczny mechanizm dry-runu na koncie read-only nadal NIE ISTNIEJE.
+To pozostaje otwarte przed sweepem stocków, jeżeli ma być uruchamiany
+przez Claude Code.
+
+Wynika stąd sprzeczność do rozstrzygnięcia: sekcja o etapie zabezpieczenia
+niesie oświadczenie operatora „aplikacyjny użytkownik bazy zablokowany",
+a PATCH 2 wykonał 2026-08-17 realny zapis do bazy poświadczeniem z `config.php`.
+Obie tezy nie mogą być prawdziwe jednocześnie. Możliwe wyjaśnienia:
+konto nigdy nie było zablokowane, zostało odblokowane, albo `config.php`
+zawiera dziś inne poświadczenie zapisujące.
+
+Rozstrzygnięcie tej sprzeczności jest częścią istniejącej pozycji
+„zidentyfikować write-capable konto bazy i je zrotować lub zablokować"
+na liście otwartych pozycji bezpieczeństwa — patrz sekcja „Co pozostaje otwarte"
+wyżej oraz lista źródłowa w `docs/06_BACKLOG_NOW.md`, sekcja
+`BEZPIECZEŃSTWO — POZOSTAJE OTWARTE`.
+
+Nie jest to nowa pozycja — stan potwierdzony `2026-08-17` został dopisany
+do treści pozycji już istniejącej. Liczba pozycji bezpieczeństwa
+pozostaje bez zmian.
+
+Sekcja „Etap bezpieczeństwa" wyżej pozostaje niezmieniona — to zastrzeżenie
+jest zapisane tutaj celowo, żeby nie modyfikować zamrożonego zapisu incydentu.
+
+---
+
+#### Konsekwencja dla dowodu z sekcji o incydencie
+
+Sekcja o etapie zabezpieczenia używa argumentu „brak zapisu w sprawdzonych
+tabelach od `2026-08-14 01:32`" jako pośredniego potwierdzenia.
+
+PATCH 2 pokazał, że ta metoda **nie wykrywa zapisów tego typu**: `UPDATE`
+zmienia wyłącznie `source_state` i celowo nie rusza `updated_at`, więc
+realny zapis z `2026-08-17` nie przesunął żadnego znacznika czasu.
+Jedynym śladem jest wpis w `sys_logs` (id 978).
+
+Heurystyka czasowa nadaje się do wykrywania zapisów zmieniających dane,
+nie zmieniających metadane klasyfikacji.
+
+`zweryfikowano: 2026-08-17`
+
+---
+
+#### Schemat kolumny `source_state`
+
+Schemat kolumny (`zweryfikowano: 2026-08-17`):
+
+```
+source_state  varchar(16)  NOT NULL  DEFAULT 'present'
+CHECK constraints: BRAK
+```
+
+Schema nie wymusza słownika wartości. `present`, `suspect` i `missing`
+mieszczą się w 16 znakach. Literówka w wartości stanu przeszłaby
+niezauważona aż do PATCH 3.
+
+---
+
+#### Świadomie przyjęte ryzyko operatora
+
+Data decyzji: `2026-08-17`
+
+Zapis PATCH 2 wykonano poświadczeniem, którego rotacja pozostaje otwartą
+pozycją bezpieczeństwa. Operator został o tym uprzedzony przed bramką
+i świadomie zdecydował o wykonaniu zapisu.
+
+Uzasadnienie: dwa wiersze w kolumnie, której dziś nie czyta żaden kod
+(`source_state` — 0 wystąpień poza `cron/shoper_reconcile_products.php`).
+Promień rażenia do czasu PATCH 3 jest praktycznie zerowy.
+
+To jest świadomie przyjęte ryzyko operatora, a nie potwierdzenie,
+że sprawa poświadczeń jest zamknięta.
+
+---
+
+### Dwa tryby zatrzymania, których należy się spodziewać
+
+**Run `failed` po ostatnim `complete` wywoła `undefined` i STOP.**
+`cron/shoper_fetch_products.php` stempluje wiersze na każdej stronie, zanim
+wiadomo, czy run się powiedzie. Nieudany przebieg zostawia więc stemple
+z numerem wyższym niż R0. Takie rekordy trafiają do stanu `undefined`
+i skrypt zatrzymuje się z kodem `4`. To zachowanie zamierzone, fail-closed.
+Reconciliation odblokuje się po następnym kompletnym runie.
+Scenariusz jest codzienny, nie egzotyczny.
+
+**Coverage ratio `0.9` może wygenerować ponad 20 przejść.**
+`products_min_coverage_ratio` domyślnie wynosi `0.9`, więc run może dostać
+status `complete`, widząc `765` z `850` produktów. Wtedy około `85` wierszy
+legalnie zostaje bez stempla R0, co daje około `85` przejść stanu i STOP
+na bramce D5 z kodem `5`.
+
+**Limitu D5 NIE WOLNO wtedy podnosić.** To sygnał problemu z pokryciem
+sweepu, a nie za ciasny próg. Podniesienie limitu zamieni bezpieczne
+zatrzymanie w masową, błędną dezaktywację produktów.
+
+Zamiast podnosić limit należy zbadać pokrycie ostatniego runu i w razie
+potrzeby powtórzyć pełny fetch przed reconciliation.
 
 ---
 
@@ -531,11 +727,16 @@ Fetchery potrafią:
 - dodać nowy rekord
 - zaktualizować istniejący rekord
 
-Nadal nie obsługują bezpiecznie sytuacji, gdy rekord znika ze Shopera.
+Same fetchery nadal nie rozpoznają sytuacji, gdy rekord znika ze Shopera.
 
 PATCH 1 dał wiarygodne rozpoznanie pełnego cyklu dla produktów.
 
-Nie dał jeszcze samej reconciliation ani niczego dla stocków i zdjęć.
+PATCH 2 dał reconciliation produktów — osobnym skryptem, poza fetcherem.
+Status: **LOCAL TESTED / PASS — NOT DEPLOYED**. Kod istnieje wyłącznie lokalnie,
+ale klasyfikacja została wykonana na realnej bazie i jej wynik jest trwały.
+Dopóki kod nie jest na hostingu, reconciliation nie wykonuje się cyklicznie sama.
+
+Otwarte pozostają stocki i zdjęcia — nie mają ani sweepu, ani reconciliation.
 
 ---
 
@@ -552,7 +753,7 @@ Nie dał jeszcze samej reconciliation ani niczego dla stocków i zdjęć.
 
 Oba produkty nie zostały objęte stemplem runu `5`, czyli Shoper przestał je zwracać.
 
-Nadal mają `source_state = 'present'`, bo reconciliation nie została wykonana.
+Po PATCH 2 mają `source_state = 'missing'` (`zweryfikowano: 2026-08-17`).
 
 ---
 
@@ -718,6 +919,24 @@ Pytanie otwarte do PATCH 3:
 
 co dzieje się z `product_attributes` produktu, który zniknął ze źródła — czy rekordy zostają aktywne. Nie rozstrzygnięte.
 
+#### Otwarta decyzja: czy `suspect` też zeruje stock
+
+Reguła `stock = 0, gdy source_state <> 'present'` powstała, gdy stany były dwa.
+Po PATCH 2 stany są trzy, a `suspect` jest realnie zapisywany do bazy.
+
+`suspect` oznacza „produkt nie był widziany w OSTATNIM kompletnym runie,
+ale był w poprzednim". Przy `products_min_coverage_ratio = 0.9` run może
+dostać status `complete`, nie widząc części produktów — więc `suspect`
+nie jest równoznaczny ze zniknięciem ze źródła.
+
+Propozycja domyślna, do rozstrzygnięcia przed implementacją PATCH 3:
+zerować stock wyłącznie dla `missing`, NIE dla `suspect`.
+
+Bez tej decyzji implementer PATCH 3 zaimplementuje regułę dosłownie
+i wygasi produkty po jednym pominięciu w runie.
+
+`zweryfikowano: 2026-08-17`
+
 ### Warstwa kanału
 
 Decyzja o publikacji oraz lifecycle oferty (pause / end / resume) **nie należą** do warstwy `products`.
@@ -740,7 +959,7 @@ Status:
 
 Powód:
 
-warstwa RAW nie jest jeszcze spójna — reconciliation produktów nie została wykonana, a stocki i zdjęcia nie mają sweepu.
+warstwa RAW nie jest jeszcze spójna — reconciliation produktów jest wykonana w bazie, ale kod nie jest wdrożony, a stocki i zdjęcia nie mają sweepu.
 
 Smoke test wznawiamy **po PATCH 3**, gdy RAW i `products` są spójne.
 
@@ -852,21 +1071,27 @@ Jeżeli czegoś nie wiemy, najpierw to sprawdzamy.
 
 ## Następny krok
 
-**PATCH 2 — reconciliation `src_shoper_products`**
+PATCH 2 jest zakończony w statusie **LOCAL TESTED / PASS — NOT DEPLOYED**.
 
-Kolejność:
+Następny krok:
 
-1. ustalić sposób realizacji dry-run read-only i testu WRITE za HUMAN_GATE
-2. implementacja zgodna z decyzjami `D1`–`D5`
-3. dry-run w trybie ZERO WRITE
-4. review
-5. HUMAN_GATE przed testem zapisu
-6. test zapisu na kontrolowanym dostępie
-7. sprawdzenie przypadków `6672` i `6675`
+**sweep stocków**
 
-Po PATCH 2:
+Ostrzeżenie obowiązujące przy sweepie stocków:
 
-- sweep stocków (test regresji na `5116`, bez usuwania allowlisty)
+NIE WOLNO usunąć allowlisty `$.stock.stock_id` + `$.options[]`
+w `cron/shoper_build_products.php`, uznając, że sweep ją zastępuje.
+Inaczej błąd ceny wróci. Test regresji: `5116`.
+
+Pozycja otwarta przed sweepem stocków:
+
+- bezpieczny mechanizm dry-runu na koncie read-only — dziś nie istnieje
+
+Wdrożenie `cron/shoper_reconcile_products.php` na hosting jest osobną pozycją
+kolejki (`4b` w `docs/06_BACKLOG_NOW.md`), a nie częścią zakresu sweepu stocków.
+
+Dalsza kolejność:
+
 - sweep zdjęć
 - PATCH 3 (`products.availability_status`, `6672` / `6675`, sierota `6321`, zerowanie stocku jako reguła buildera)
 - pełny fetch stocków i zdjęć przed rebuildem `products`
