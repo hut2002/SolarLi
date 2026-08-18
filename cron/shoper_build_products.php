@@ -258,6 +258,16 @@ try {
         }
 
         $stockRowsAllowed = [];
+        // Wiersze obecne w RAW, ale oznaczone przez reconciliation jako nieobecne
+        // w źródle. Celowo NIE trafiają do $stockRowsAllowed — dla buildera mają
+        // znaczyć to samo co brak wiersza.
+        $staleStockIds = [];
+        // Nowy powód skipu NIE MOŻE przerywać trybu 'build'. Powód: stan 'missing'
+        // jest lepki i cofa go wyłącznie osobny skrypt reconciliation, więc `break`
+        // zatrzymałby postęp trybu 'build' na tym produkcie NA STAŁE — a tryb 'build'
+        // nigdy nie doszedłby do NO_WORK_BUILD, czyli nigdy nie przełączyłby się
+        // na 'refresh'. Istniejące powody skipu zachowują dotychczasowe zachowanie.
+        $skipMoznaKontynuowac = false;
 
         if ($stockAllowlistError === null) {
             $stockAllowlist = array_values(array_unique($stockAllowlist));
@@ -267,7 +277,7 @@ try {
             if (!isset($stmtStocksAllowCache[$allowCount])) {
                 $placeholders = implode(',', array_fill(0, $allowCount, '?'));
                 $stmtStocksAllowCache[$allowCount] = $pdo->prepare("
-                    SELECT stock_id, data_json
+                    SELECT stock_id, data_json, source_state
                     FROM src_shoper_product_stocks
                     WHERE stock_id IN ($placeholders)
                     ORDER BY stock_id ASC
@@ -278,18 +288,40 @@ try {
             $stmtStocksAllow->execute($stockAllowlist);
 
             foreach ($stmtStocksAllow->fetchAll(PDO::FETCH_ASSOC) as $allowedStockRow) {
-                $stockRowsAllowed[(int) $allowedStockRow['stock_id']] = $allowedStockRow;
+                $allowedStockId = (int) $allowedStockRow['stock_id'];
+
+                // Reagujemy WYŁĄCZNIE na 'missing'. 'suspect' oznacza "nie widziany
+                // w ostatnim kompletnym runie, ale widziany w poprzednim" — przy progu
+                // pokrycia 0.9 run może dostać status 'complete', gubiąc do 127 stocków,
+                // więc reakcja na 'suspect' wyłączyłaby z buildu produkty, które żyją.
+                // Wartość nieznana (schemat nie ma CHECK) traktujemy jak 'present',
+                // czyli zachowawczo: nieznany stan nie może cicho wygasić produktu.
+                if ((string) $allowedStockRow['source_state'] === 'missing') {
+                    $staleStockIds[] = $allowedStockId;
+                    continue;
+                }
+
+                $stockRowsAllowed[$allowedStockId] = $allowedStockRow;
             }
 
             $missingStockIds = [];
             foreach ($stockAllowlist as $expectedStockId) {
-                if (!isset($stockRowsAllowed[$expectedStockId])) {
-                    $missingStockIds[] = $expectedStockId;
+                if (isset($stockRowsAllowed[$expectedStockId])) {
+                    continue;
                 }
+                if (in_array($expectedStockId, $staleStockIds, true)) {
+                    continue; // brak wiersza to co innego niz wiersz oznaczony
+                }
+                $missingStockIds[] = $expectedStockId;
             }
 
+            // Kolejnosc ma znaczenie: faktyczny brak wiersza jest powazniejszy
+            // i zachowuje dotychczasowa semantyke (z `break` w trybie 'build').
             if (!empty($missingStockIds)) {
                 $stockAllowlistError = 'missing_stock_rows:' . implode(',', $missingStockIds);
+            } elseif (!empty($staleStockIds)) {
+                $stockAllowlistError = 'stale_stock_rows:' . implode(',', $staleStockIds);
+                $skipMoznaKontynuowac = true;
             }
         }
 
@@ -302,10 +334,11 @@ try {
                 'reason' => $stockAllowlistError,
                 'main_stock_id' => $mainStockId,
                 'expected_stock_ids' => $stockAllowlist,
+                'stale_stock_ids' => $staleStockIds,
             ], 0);
             $totalSkips++;
 
-            if ($mode === 'build') {
+            if ($mode === 'build' && !$skipMoznaKontynuowac) {
                 break;
             }
 
