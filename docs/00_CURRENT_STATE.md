@@ -48,8 +48,10 @@ to dwie różne rzeczy i nie wolno ich mylić.
 Cały ten kod jest od `2026-08-18` scalony na jednej gałęzi roboczej
 `feat/shoper-foundation` — patrz sekcja „Stan repo".
 
-Następny krok to **filtr martwych zdjęć w builderze**, przed końcowym rebuildem
-i przed Allegro. Szczegóły w sekcji „Następny krok".
+Filtr martwych zdjęć w builderze jest **wykonany** (`2026-08-19`, branch
+`feat/shoper-images-filter`, LOCAL TESTED / PASS — NOT DEPLOYED, NOT MERGED).
+Następny krok to **rebuild `products`** — czyli pierwsze uruchomienie tego filtra
+na danych. Szczegóły w sekcji „Następny krok".
 
 ---
 
@@ -1369,21 +1371,40 @@ i oznaczone**: `10` rekordów `source_state = 'missing'`, lista w sekcji
 Produkty z podmienionym zdjęciem: `5141`, `5326`, `6837`, `6844`, `6845`.
 Zdjęcia po produktach nieobecnych w źródle: `6321`, `6544`, `6672`, `6675`.
 
-**BLOCKER — builder nie filtruje zdjęć po `source_state`.**
+**BLOCKER ROZWIĄZANY — builder filtruje zdjęcia po `source_state`.**
 
-`cron/shoper_build_products.php:159` czyta zdjęcia tak:
+Status: **LOCAL TESTED / PASS — NOT DEPLOYED**, branch `feat/shoper-images-filter`
+z `f042eaa` (`zweryfikowano: 2026-08-19`).
+
+`cron/shoper_build_products.php:158` czyta zdjęcia teraz tak:
 
 ```
-SELECT gfx_id, sort_order, is_main, is_hidden, extension, name, data_json
+SELECT gfx_id, sort_order, is_main, is_hidden, extension, name, data_json, source_state
 FROM src_shoper_product_images
 WHERE product_id = :product_id
 ORDER BY sort_order ASC, gfx_id ASC
 ```
 
-Brak filtra stanu. Kolumna `is_hidden` jest pobierana i **nigdy nieużywana**.
+`WHERE` i `ORDER BY` **bez zmian**. Filtr działa w pętli, a nie w zapytaniu —
+dzięki temu da się policzyć i zalogować, co odpadło. Kolumna `is_hidden` nadal jest
+pobierana i **nigdy nieużywana** — świadoma decyzja, patrz niżej.
 
-Skutek zmierzony w danych (`zweryfikowano: 2026-08-18`): wszystkie `10` martwych
-`gfx_id` jest osadzonych dziś w `products.raw_json`, a dla pięciu produktów martwe
+Zakres naprawy, zweryfikowany osobnym zapytaniem (suma kontrolna `10`):
+
+```
+zasieg                                       martwych_gfx  produktow
+OSIAGALNY: filtr zdjec go obejmie                       6          5
+POZA: brak wiersza w src_shoper_products                1          1
+POZA: produkt skipowany na stale_stock_rows             3          3
+```
+
+Czyli filtr czyści **`6` z `10`** martwych `gfx_id`, w `5` z `9` dotkniętych
+produktów. Poza zasięgiem zostają `4`: `7751` (sierota `6321`) oraz `8202` / `8416`
+/ `8419` (produkty `6544` / `6672` / `6675`, odcięte wcześniej na `stale_stock_rows`).
+Te cztery naprawi dopiero PATCH 3 wraz z rozstrzygnięciem sieroty.
+
+Stan przed zmianą (`zweryfikowano: 2026-08-18`): wszystkie `10` martwych
+`gfx_id` jest osadzonych w `products.raw_json`, a dla pięciu produktów martwe
 zdjęcie jest **pierwsze na liście**, bo przy równym `sort_order` wygrywa niższy
 `gfx_id`, a martwe są zawsze starsze:
 
@@ -1397,34 +1418,148 @@ produkt  martwe (pierwsze)  zywe
 ```
 
 Dla `5141`, `5326`, `6837`, `6844`, `6845` **oba** wiersze mają `is_main = 1`.
-Produktów z więcej niż jednym `is_main = 1` jest `5`. Sam filtr `source_state`
-rozwiązuje te przypadki, ale nie rozwiązuje ogólnego przypadku dwóch żywych
-`is_main` — wybór zdjęcia głównego musi być deterministyczny, a nie oparty
-na założeniu, że `is_main` jest dokładnie jeden.
 
-Trzy rzeczy do rozstrzygnięcia w planie tamtego taska, nie tutaj:
+### Cztery rozstrzygnięcia taska filtra (`2026-08-19`)
 
-1. **`source_hash` nie widzi `source_state`.** Hash liczy się z `data_json`
-   (`cron/shoper_build_products.php:452`, `:475`), więc oznaczenie zdjęcia jako
-   `missing` nie unieważnia cache'u i w trybie `refresh` produkt wpada w
-   `SKIP (unchanged)`. Reconciliation zdjęć nie ma dziś **żadnej** drogi wpływu
-   na `products`. Dobra wiadomość: dodanie filtra samo zmieni hash i wymusi rebuild.
-2. **Trzy produkty nigdy nie dojdą do filtra.** Skip stocków kończy iterację
-   (`continue`, `:345`) **zanim** builder czyta zdjęcia (`:445`). Produkty `6544`,
-   `6672`, `6675` są dziś skipowane z powodu `stale_stock_rows`, więc filtr zdjęć
-   ich nie obejmie i ich `raw_json` zachowa martwy URL. Filtr naprawi katalog
-   wszędzie poza produktami, które mają jednocześnie martwy stock.
-3. **Cztery produkty zostaną z zerem zdjęć**: `6321`, `6544`, `6672`, `6675` —
-   każdy ma dokładnie jeden wiersz zdjęcia i jest on `missing`. Builder **nie jest**
-   fail-closed na braku zdjęć (pusty `$images` nie generuje skipu ani błędu),
-   więc nie grozi to masowym wypadnięciem z buildu. Wg
-   `docs/08_PRODUCT_REQUIREMENTS.md` §12 brak zdjęcia blokuje publikację —
-   to warstwa kanału, nie builder.
+**1. Wpływ na `source_hash` — POTWIERDZONY, nie założony.**
+
+`$imagesJsonUsed` akumuluje `data_json` **każdego** pobranego wiersza, a wynik
+wchodzi do `$sourceHash`. Filtr musi więc stać **przed** akumulacją — i tak stoi.
+Gdyby martwy wiersz nadal do niej wchodził, hash zostałby identyczny, tryb `refresh`
+dałby `SKIP (unchanged)` i naprawa nigdy nie dotarłaby do `products`.
+
+Prognoza churnu (`zweryfikowano: 2026-08-19`):
+
+```
+produktow w src_shoper_products      852
+z martwym zdjeciem, osiagalnych        5   -> hash sie zmieni, rebuild
+z martwym zdjeciem, skipowanych        3   -> nie dojda do zdjec
+bez martwych zdjec                   844   -> hash bez zmian, ZERO churnu
+```
+
+Dowód nie jest wyłącznie logiczny: harness liczy `sha1()` wzorem z pliku, raz ze
+starym `imagesJsonUsed`, raz z nowym, i sprawdza, że dla `5141` / `5326` / `6837` /
+`6844` / `6845` hash **się zmienia**, a dla `5116` **jest identyczny**.
+
+**2. Deterministyczny wybór `main` — BEZ KODU, problem znikł sam.**
+
+```
+liczba is_main=1 per produkt   PRZED filtrem      PO filtrze
+   1                                     817             818
+   2                                       5               0
+```
+
+Sam filtr likwiduje cały przypadek podwójnego `is_main`. Determinizm kolejności był
+zapewniony już wcześniej: `ORDER BY sort_order ASC, gfx_id ASC`, a `gfx_id` jest
+`PRIMARY KEY`, więc para jest porządkiem liniowym. Reguły wyboru głównego zdjęcia
+**nie dodano** — ogólny przypadek dwóch żywych `is_main` ma dziś populację `0`,
+a wymyślanie tie-breaka byłoby zgadywaniem reguły biznesowej.
+
+Pozycja monitorowana: zmiana wprowadza nowy mechanizm mogący dać produkt ze
+zdjęciami i **zerem** `is_main`. Degradacja jest łagodna (v2 sortuje `is_main DESC,
+sort_order ASC` i przy samych zerach bierze najniższy `sort_order`), ale nic tego
+nie pilnuje.
+
+**3. `is_hidden` — BEZ ZMIANY, świadomie.**
+
+`is_hidden = 1` występuje w **`0` z `1438`** wierszy (`zweryfikowano: 2026-08-19`).
+Nie filtrujemy i nie usuwamy kolumny z `SELECT`. Powód: `missing` to **higiena RAW**
+(zdjęcie nie istnieje u dostawcy), a `is_hidden` to **polityka kanału** (istnieje,
+ale dostawca go nie pokazuje). Usunięcie kolumny skasowałoby jedyny haczyk pod
+przyszłą decyzję i nic nie zyskuje.
+
+**4. `6544` / `6672` / `6675` — POZA ZASIĘGIEM, potwierdzone.**
+
+```
+stock_id  product_id  source_state  fetched_at
+    6973        6544  missing       2026-08-11 20:02:27
+    7101        6672  missing       2026-04-13 18:16:51
+    7104        6675  missing       2026-04-13 18:16:51
+```
+
+Każdy ma dokładnie jeden stock i jest on `missing`, więc builder kończy iterację
+na `SKIP_INCOMPLETE_STOCKS reason=stale_stock_rows` **zanim** czyta zdjęcia.
+Ich `raw_json` zachowa martwy URL. To stan zastany, nie regresja tego taska.
+
+### Czego ten filtr NIE załatwia
+
+**Zakres filtra to wyłącznie `$.integrator.images`.** Klucz `$.main_image` pochodzi
+z `src_shoper_products.data_json` i przechodzi do `products.raw_json`
+**nieprzefiltrowany** (`zweryfikowano: 2026-08-19`):
+
+```
+produkt  main_image.gfx_id  stan
+  5141   8591               present
+  5326   8594               present
+  6837   8657               present
+  6844   8665               present
+  6845   8664               present
+  6544   8202               MISSING
+  6672   8416               MISSING
+  6675   8419               MISSING
+```
+
+Dziś nieszkodliwe z dwóch niezależnych powodów: `main_image` ma **`0` czytelników
+w całym repo**, a wszystkie produkty osiągalne przez filtr mają tam `gfx_id` żywy.
+Ale **nie wolno zakładać, że cały `raw_json` jest wolny od martwych zdjęć** — wolna
+jest jedna ścieżka.
+
+**Sygnał logowy nie obejmuje najgorszych przypadków.** `STALE_IMAGES_FILTERED`
+i `NO_IMAGES_AFTER_FILTER` powstają dopiero w bloku zdjęć, więc produkty odcięte
+wcześniej (`stale_stock_rows`, brak wiersza w RAW) nie generują **żadnego** wpisu.
+Brak wpisów NIE oznacza „katalog czysty".
+
+**Gałąź `NO_IMAGES_AFTER_FILTER` jest dziś strukturalnie nieosiągalna.** Cztery
+produkty tracące wszystkie zdjęcia to dokładnie te odcięte wcześniej, więc realna
+populacja tej ścieżki wynosi `0`. Należy do listy „ścieżki nigdy niewykonane
+na żywych danych", nie do listy przetestowanych.
+
+Pusta lista zdjęć nie jest zresztą stanem nowym: **`33` produkty mają
+`integrator.images = []` już dziś** (`zweryfikowano: 2026-08-19`).
+
+Ekspozycja na Allegro: **żaden** z produktów `5141` / `5326` / `6837` / `6844` /
+`6845` / `6544` / `6672` / `6675` / `6321` / `5116` nie ma wiersza w `alg_offers`
+(13 ofert w tabeli, przecięcie `0`).
 
 Dodatkowo, poza zakresem buildera: `cron/allegro_generate_offer_v2.php:855`
 broni się przed martwymi URL-ami sondą sieciową `filterReachableImageUrls()`.
 To kompensata w warstwie kanału zamiast w warstwie danych i **v3 nie powinien
 jej dziedziczyć** — argument za tym, żeby filtr stanu wylądował w builderze.
+Sonda i filtr **nie są** dwoma źródłami prawdy: sonda pyta „czy URL odpowiada
+teraz", filtr pyta „czy wiersz istnieje u dostawcy". Builder składa URL syntetycznie
+z `gfx_id` i `name`, więc wiersz `present` nadal może dać `404` po czyszczeniu
+cache Shopera. Filtr **nie może** zastąpić sondy.
+
+Twarda bramka publikacji siedzi w `count($filteredImageUrls) === 0`
+(`NO_VALID_IMAGES`); `NO_IMAGES` przy `images_count === 0` to jedynie **warning**.
+Kto usunie sondę, musi zachować sprawdzenie licznika albo awansować `NO_IMAGES`
+do błędu.
+
+### Baseline przed rebuildem
+
+Punkt odniesienia „przed" dla weryfikacji po rebuildzie (`zweryfikowano: 2026-08-19`):
+
+```
+produkt  zdjec  source_hash
+  5116       3  f78fe57c02163e7a1dfa90f7fb62ba25aac85970   <- kontrola NEGATYWNA, ma sie NIE zmienic
+  5141       4  e2280ee999934cdf62d514c0705101709a733ef2
+  5326       2  10a9c24f7a9fe27dcf4c0fb9eaabcf7f570bc3a2
+  6837       2  b32176cc3769a4e52330251316599f57e45d0b0e
+  6844       3  36d191a046704c5068de9fe381c85cf38ab1cd92
+  6845       3  6f32769e3b3001f3261e6aa606408adfdc648c6f
+```
+
+Rozróżnienie nazewnicze, żeby przyszły audyt nie pomylił dwóch różnych testów:
+
+- **kontrola negatywna** = `5116` (brak collateral damage; ten produkt nie ma czego filtrować)
+- **ścieżka pozytywna** = `5141`, `5326`, `6837`, `6844`, `6845`
+
+Oczekiwane „po": `5141` → 2, `5326` → 1, `6837` → 1, `6844` → 2, `6845` → 2 zdjęcia;
+`5116` bez zmiany `updated_at`, hashu i ceny; `6321` / `6544` / `6672` / `6675`
+**bez zmiany `updated_at`** (dowód, że są odcięte upstream, a nie że filtr je „naprawił").
+
+Stan „po" **nie istnieje empirycznie** — rebuild wykonuje operator jako osobną
+decyzję, bo skrypt ładuje `config.php` i wykonuje realny zapis do `products`.
 
 ---
 
@@ -1556,18 +1691,21 @@ Status:
 Powód (`zweryfikowano: 2026-08-18`):
 
 trzy przyczyny z poprzedniego zapisu zostały zdjęte — wszystkie trzy tabele RAW
-mają sweep i reconciliation. Zostaje jednak przyczyna nowa i konkretna:
-`products.raw_json` niesie dziś `10` martwych `gfx_id`, bo rebuild wykonał się
-przed reconciliation zdjęć, a builder i tak zdjęć nie filtruje.
+mają sweep i reconciliation. Czwarta przyczyna — brak filtra zdjęć w builderze —
+została zdjęta `2026-08-19` (branch `feat/shoper-images-filter`, NOT DEPLOYED).
 
-Smoke test wznawiamy **po filtrze zdjęć i po PATCH 3**, gdy RAW i `products`
+`products.raw_json` **nadal** niesie dziś `10` martwych `gfx_id`, bo rebuild
+jeszcze się nie wykonał. Filtr istnieje w kodzie, ale nie został uruchomiony.
+
+Smoke test wznawiamy **po rebuildzie z filtrem i po PATCH 3**, gdy RAW i `products`
 są spójne w obu warstwach.
 
 ### Warunek wejścia do smoke testu
 
 Kolejność jest teraz odwrotna niż w poprzednim zapisie i to jest istotne:
 
-1. filtr martwych zdjęć w builderze,
+1. ~~filtr martwych zdjęć w builderze~~ — **wykonane `2026-08-19`**, niezacommitowane
+   na `feat/shoper-foundation`, niewdrożone,
 2. pełny fetch produktów — domknie sieroty `6949` / `6950` i odświeży allowlisty,
 3. dopiero potem rebuild `products`.
 
@@ -1575,7 +1713,16 @@ Powód zmiany: rozjazd dat warstw został już usunięty (stocki i zdjęcia są
 z `2026-08-18`, produkty z `2026-08-14`), więc dawny warunek „najpierw fetch
 stocków i zdjęć" jest spełniony. Rebuild wykonany bez filtra zdjęć utrwaliłby
 natomiast martwe URL-e w `raw_json` — a przez `source_hash` niewrażliwy na
-`source_state` kolejny `refresh` uzna te produkty za niezmienione i ich nie poprawi.
+`source_state` kolejny `refresh` uznałby te produkty za niezmienione i ich nie poprawił.
+Filtr usuwa dokładnie ten mechanizm: wyrzucenie martwego wiersza z `$imagesJsonUsed`
+zmienia hash i wymusza rebuild.
+
+**Kolejność deployu — rozszerzona i nieprzekraczalna.** Builder czyta `source_state`
+z **DWÓCH** tabel RAW: `src_shoper_product_stocks` (od `fab89db`) oraz
+`src_shoper_product_images` (od tej zmiany). Upload buildera przed migracją DDL
+**którejkolwiek** z nich wywraca **cały** build na `Unknown column`, nie pojedynczy
+produkt. Kolejność: DDL obu tabel → weryfikacja schematu → dopiero upload buildera.
+Wcześniejszy zapis tego ostrzeżenia wymieniał tylko tabelę stocków i jest niepełny.
 
 ---
 
@@ -1675,14 +1822,69 @@ Jeżeli czegoś nie wiemy, najpierw to sprawdzamy.
 Fundament RAW jest domknięty dla trzech tabel objętych P1 i scalony na jednej
 gałęzi `feat/shoper-foundation` (`zweryfikowano: 2026-08-18`).
 
+Filtr martwych zdjęć w `cron/shoper_build_products.php` jest **wykonany**
+(`2026-08-19`, branch `feat/shoper-images-filter` z `f042eaa`,
+**LOCAL TESTED / PASS — NOT DEPLOYED, NOT MERGED**). Szczegóły, pomiary i cztery
+rozstrzygnięcia: sekcja „Zdjęcia" wyżej.
+
 Następny krok:
 
-**filtr martwych zdjęć w `cron/shoper_build_products.php`**
+**rebuild `products`** — pierwsze uruchomienie filtra na danych.
 
-Powód kolejności: to jedyna pozycja, która blokuje **końcowy rebuild** i **Allegro**.
-Dopóki jej nie ma, `products.raw_json` niesie 10 martwych `gfx_id`, a dla pięciu
-produktów martwe zdjęcie jest pierwsze na liście. Szczegóły, pomiary i trzy pytania
-do rozstrzygnięcia w planie: sekcja „Zdjęcia" wyżej.
+Wykonuje go **operator**, nie Claude Code: `cron/shoper_build_products.php` ładuje
+`config.php` i łączy się poświadczeniem spoza konta read-only, a dodatkowo wykonuje
+realny zapis do `products`.
+
+#### Warunek numer 1 przed integracją gałęzi
+
+**Nagłówek `cron/shoper_reconcile_product_images.php`, sekcja „Czego ten skrypt
+świadomie NIE robi", po tej zmianie twierdzi NIEPRAWDĘ.** Mówi, że builder
+„nadal czyta WSZYSTKIE wiersze zdjęć produktu bez filtra stanu" i że oznaczenie
+`source_state` „nie jest bramką dla buildera". Od `2026-08-19` jest odwrotnie.
+
+Plik był **zamrożony kontraktem** tego taska (operator jawnie wyłączył zmiany
+w reconcilerach), więc korekta **nie została wykonana** i należy do operatora.
+Rozjazd jest odnotowany także w komentarzu w samym builderze, żeby przeżył merge
+nawet gdyby zginął plik koordynacyjny.
+
+Proponowana treść zastępcza tamtej sekcji:
+
+```
+ * Czego ten skrypt swiadomie NIE robi:
+ *   - nie dotyka tabeli products. Oznaczenie source_state jest tu zapisem prawdy
+ *     o zrodle. Konsumentem tego zapisu jest od 2026-08-19
+ *     cron/shoper_build_products.php, ktory pomija wiersze 'missing' przy budowie
+ *     $.integrator.images (patrz: STALE_IMAGES_FILTERED).
+```
+
+**Nie scalać gałęzi bez rozstrzygnięcia tej pozycji** — nagłówek reconcilera jest
+wzorcem dla kolejnych encji i uczy dziś zasady odwrotnej do obowiązującej.
+
+#### Weryfikacja po rebuildzie
+
+Protokół dla operatora, do wykonania po uruchomieniu buildera w trybie `refresh`:
+
+1. `5141` → 2, `5326` → 1, `6837` → 1, `6844` → 2, `6845` → 2 zdjęcia
+   w `$.integrator.images`; żaden z `gfx_id` `8573, 8574, 6895, 8645, 8659, 8661`
+   nie może tam zostać
+2. `5116` — `updated_at`, `source_hash` i `purchase_price_net` **bez zmian**
+   (kontrola negatywna; jakakolwiek zmiana = STOP)
+3. `6321`, `6544`, `6672`, `6675` — `updated_at` **bez zmian**; potwierdza,
+   że są odcięte upstream, a nie że filtr je „naprawił"
+4. liczba wierszy `products` ze zmienionym `updated_at` = dokładnie `5`
+5. `sys_logs`: dokładnie `5` wpisów `STALE_IMAGES_FILTERED`, **zero**
+   `NO_IMAGES_AFTER_FILTER`. Pojawienie się tego drugiego = dane rozeszły się
+   z pomiarem, zatrzymać i przeanalizować
+6. `SELECT product_id, SUM(is_main) FROM src_shoper_product_images
+   WHERE source_state='present' GROUP BY product_id HAVING SUM(is_main) <> 1`
+   → zero wierszy
+7. **drugi przebieg `refresh`** — te pięć produktów ma dać `SKIP (unchanged)`
+   i zero nowych wpisów w `sys_logs`; dowód idempotencji i dowód, że log stoi
+   po bramce
+
+Uwaga o czasie: stan buildera to `{"mode":"refresh","last_id":0}`, a `build_products_limit`
+w szablonie wynosi `50` przy `852` produktach — pełny obieg to około `18` uruchomień,
+więc naprawa nie domknie się w jednym runie.
 
 ### Pozycje otwarte, wyniesione z review integracji `2026-08-18`
 
@@ -1748,7 +1950,9 @@ Inaczej błąd ceny wróci. Test regresji: `5116`.
 
 Dalsza kolejność:
 
-- filtr martwych zdjęć w builderze (blocker przed rebuildem i Allegro)
+- ~~filtr martwych zdjęć w builderze~~ — **wykonane `2026-08-19`**, NOT MERGED,
+  NOT DEPLOYED; przed scaleniem obowiązuje „Warunek numer 1 przed integracją"
+- rebuild `products` — pierwsze uruchomienie filtra na danych, wykonuje operator
 - ekstrakcja wspólnej warstwy sync-run do `lib/` — pozycja 2 wyżej
 - wyrównanie trzech kopii reconcilera — pozycja 1 wyżej
 - PATCH 3 (`products.availability_status`, `6672` / `6675`, sierota `6321`, zerowanie stocku jako reguła buildera)

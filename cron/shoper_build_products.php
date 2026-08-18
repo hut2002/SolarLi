@@ -155,7 +155,7 @@ try {
     ");
 
     $stmtImages = $pdo->prepare("
-        SELECT gfx_id, sort_order, is_main, is_hidden, extension, name, data_json
+        SELECT gfx_id, sort_order, is_main, is_hidden, extension, name, data_json, source_state
         FROM src_shoper_product_images
         WHERE product_id = :product_id
         ORDER BY sort_order ASC, gfx_id ASC
@@ -447,8 +447,50 @@ try {
 
         $images = [];
         $imagesJsonUsed = '';
+        // Zdjecia obecne w RAW, ale oznaczone przez reconciliation jako nieobecne
+        // w zrodle. Celowo NIE trafiaja ani do $images, ani do $imagesJsonUsed —
+        // dla buildera maja znaczyc to samo co brak wiersza.
+        //
+        // ZAKRES FILTRA: obejmuje WYLACZNIE $.integrator.images. Klucz $.main_image
+        // pochodzi z src_shoper_products.data_json i przechodzi do products.raw_json
+        // nieprzefiltrowany — moze wiec wskazywac martwy gfx_id. Nie zakladaj,
+        // ze caly raw_json jest wolny od martwych zdjec — wolna jest jedna sciezka.
+        // Stan na zweryfikowano 2026-08-19 (twierdzenie o DANYCH, nie o kodzie,
+        // wiec moze sie zdezaktualizowac): main_image ma 0 czytelnikow w repo,
+        // a produkty osiagalne przez ten filtr maja tam gfx_id zywy; martwy
+        // main_image wystepuje wylacznie u 6544/6672/6675, czyli u produktow
+        // odcietych wczesniej przez SKIP_INCOMPLETE_STOCKS.
+        //
+        // ROZJAZD DO DOMKNIECIA PRZEZ OPERATORA: naglowek pliku
+        // cron/shoper_reconcile_product_images.php, sekcja "Czego ten skrypt
+        // swiadomie NIE robi", twierdzi ze builder czyta wszystkie wiersze zdjec
+        // BEZ FILTRA STANU. Po tej zmianie to juz NIEPRAWDA. Tamten plik jest
+        // zamrozony kontraktem tego taska, wiec korekta nalezy do operatora.
+        $staleImageGfxIds = [];
 
         foreach ($imageRows as $imgRow) {
+            // Predykat identyczny jak w filtrze stockow wyzej (szukaj: SKIP_INCOMPLETE_STOCKS).
+            // REAKCJA JEST ODWROTNA i to jest zamierzone. Kryterium rozstrzygajace,
+            // przenosne na kolejne encje: fail-closed tam, gdzie niekompletne wejscie
+            // psuje wartosc WYSTAWIANA NA ZEWNATRZ (cena), fail-open tam, gdzie psuje
+            // wylacznie CACHE DETEKCJI ZMIAN (source_hash). Drugie naprawia kolejny run,
+            // pierwszego nie naprawia nic. Uwaga na skrot mysli: zdjecia tez wchodza do
+            // wartosci liczonej — do $sourceHash, patrz komentarz przy $imagesJsonUsed
+            // nizej — ale nie do zadnej wartosci wystawianej na zewnatrz.
+            // Nie kopiuj stad zalozenia o fail-closed i nie kopiuj tam zalozenia o fail-open.
+            // 'suspect' oznacza "nie widziany w ostatnim kompletnym runie, ale widziany
+            // w poprzednim" i nie jest rownoznaczny ze znikniecem ze zrodla. Wartosc
+            // nieznana (schemat nie ma CHECK) traktujemy zachowawczo jak 'present':
+            // nieznany stan nie moze cicho usunac zdjecia z katalogu.
+            if ((string) $imgRow['source_state'] === 'missing') {
+                $staleImageGfxIds[] = (int) $imgRow['gfx_id'];
+                continue;
+            }
+
+            // KOLEJNOSC MA ZNACZENIE: wiersz odfiltrowany nie moze trafic do
+            // $imagesJsonUsed. To ta akumulacja wchodzi do $sourceHash, wiec gdyby
+            // martwy wiersz nadal do niej wchodzil, hash zostalby identyczny, tryb
+            // 'refresh' dalby SKIP (unchanged) i naprawa nigdy nie dotarlaby do products.
             $imagesJsonUsed .= '|' . (string) $imgRow['data_json'];
 
             $gfxId = (int) $imgRow['gfx_id'];
@@ -488,6 +530,51 @@ try {
                         continue;
                     }
                 }
+            }
+        }
+
+        // Log celowo stoi PO bramce SKIP (unchanged), a nie zaraz po petli: opisuje
+        // ZDARZENIE BUDOWY produktu, nie stan trwaly. Stan trwaly jest w kazdej chwili
+        // do odczytania z src_shoper_product_images.source_state. Gdyby log stal przed
+        // bramka, te same wiersze wracalyby do sys_logs przy KAZDYM przebiegu 'refresh'
+        // w nieskonczonosc, mimo ze nic sie nie zmienia.
+        //
+        // CZEGO TEN SYGNAL NIE OBEJMUJE: produktow odcietych WCZESNIEJ. Produkt
+        // skipowany na stale_stock_rows (blok SKIP_INCOMPLETE_STOCKS, :329-346)
+        // i produkt bez wiersza w src_shoper_products nigdy tu nie dochodza,
+        // wiec ich martwe zdjecia zostaja
+        // w products.raw_json BEZ ZADNEGO wpisu w logu. Brak wpisow NIE oznacza
+        // wiec "katalog czysty" — najgorsze przypadki sa z definicji ciche
+        // i naprawia je dopiero PATCH 3.
+        if (!empty($staleImageGfxIds)) {
+            echo "STALE_IMAGES_FILTERED product_id=$productId gfx_ids=" . implode(',', $staleImageGfxIds) . " kept=" . count($images) . "\n";
+            $logger->info('shoper_build_products', 'STALE_IMAGES_FILTERED', [
+                'product_id' => $productId,
+                'mode' => $mode,
+                'stale_gfx_ids' => $staleImageGfxIds,
+                'kept_images' => count($images),
+            ], 0);
+
+            // Produkt stracil WSZYSTKIE zdjecia. Swiadomie NIE jest to skip ani blad —
+            // builder nie jest fail-closed na braku zdjec, a brak zdjecia blokuje
+            // publikacje w warstwie kanalu (docs/08_PRODUCT_REQUIREMENTS.md par. 12),
+            // nie w builderze. Konkretna twarda bramka w kodzie to dzis
+            // cron/allegro_generate_offer_v2.php, kod bledu NO_VALID_IMAGES — blokada
+            // wysylki przy count($filteredImageUrls) === 0 po sondzie sieciowej
+            // filterReachableImageUrls(). Kod NO_IMAGES w tym samym pliku daje JEDYNIE
+            // warning, wiec sam nie blokuje. Kto usunie stamtad sonde, musi zachowac
+            // sprawdzenie licznika albo awansowac NO_IMAGES do bledu.
+            // Kotwice celowo symboliczne, nie liniowe — numery linii w cudzym pliku
+            // gnija po cichu przy pierwszej jego edycji.
+            // Pusta lista zdjec nie jest zreszta stanem nowym: 33 produkty maja
+            // integrator.images = [] juz dzis (zweryfikowano 2026-08-19).
+            // Sam sygnal ma jednak nie byc cichy.
+            if (empty($images)) {
+                $logger->warn('shoper_build_products', 'NO_IMAGES_AFTER_FILTER', [
+                    'product_id' => $productId,
+                    'mode' => $mode,
+                    'stale_gfx_ids' => $staleImageGfxIds,
+                ], 0);
             }
         }
 

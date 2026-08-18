@@ -13,26 +13,38 @@ Każdy blok danych ma podaną datę weryfikacji.
 
 Jeden następny krok:
 
-**Filtr martwych zdjęć w `cron/shoper_build_products.php` — najpierw PLAN**
+**Rebuild `products` — pierwsze uruchomienie filtra zdjęć na danych**
 
-Fundament RAW jest domknięty dla trzech tabel objętych P1: produkty (PATCH 1 + 2),
-stocki (Etap A + B), zdjęcia (sweep + reconciliation). Wszystko scalone
-`2026-08-18` na gałęzi `feat/shoper-foundation`, nic nie wypchnięte, nic nie wdrożone.
+Filtr martwych zdjęć w `cron/shoper_build_products.php` jest **wykonany**
+(`2026-08-19`, branch `feat/shoper-images-filter` z `f042eaa`,
+**LOCAL TESTED / PASS — NOT DEPLOYED, NOT MERGED**).
 
-Dlaczego akurat ta pozycja jest pierwsza: to jedyna, która blokuje **końcowy rebuild**
-i **Allegro**. Zmierzone `2026-08-18`: `10` martwych `gfx_id` siedzi dziś w
-`products.raw_json`, a dla pięciu produktów martwe zdjęcie jest **pierwsze na liście**
-i ma `is_main = 1`.
+Wszystkie trzy pytania, dla których ten task miał najpierw plan, są rozstrzygnięte:
 
-Dlaczego najpierw plan, a nie kod — trzy rzeczy do rozstrzygnięcia przed implementacją:
+1. **`source_hash`** — filtr stoi PRZED akumulacją `$imagesJsonUsed`, więc hash
+   zmienia się dokładnie tym produktom, które mają martwe zdjęcie. Potwierdzone,
+   nie założone: harness liczy `sha1()` wzorem z pliku dla obu wariantów.
+2. **`6544` / `6672` / `6675`** — potwierdzone, że filtr ich nie obejmie
+   (jedyny stock każdego z nich jest `missing` → `SKIP_INCOMPLETE_STOCKS`
+   przed blokiem zdjęć). Poza zakresem, PATCH 3.
+3. **`is_hidden`** — bez zmiany (`0` z `1438` wierszy; polityka kanału, nie higiena RAW).
+   **Wybór `main`** — bez kodu: sam filtr redukuje populację podwójnego `is_main`
+   z `5` do `0`, a determinizm zapewnia `ORDER BY sort_order, gfx_id` przy `gfx_id`
+   będącym kluczem głównym.
 
-1. `source_hash` nie widzi `source_state`, więc tryb `refresh` uzna produkty
-   za niezmienione; dodanie filtra zmieni hash i wymusi rebuild, ale to trzeba
-   potwierdzić, a nie założyć,
-2. produkty `6544`, `6672`, `6675` są skipowane z powodu `stale_stock_rows`
-   **zanim** builder dojdzie do zdjęć — filtr ich nie obejmie,
-3. co zrobić z `is_hidden` (kolumna pobierana i nieużywana) oraz jak deterministycznie
-   wybrać zdjęcie główne, gdy po odfiltrowaniu zostaje więcej niż jeden `is_main = 1`.
+Zakres naprawy (suma kontrolna `10`): filtr czyści **`6` z `10`** martwych `gfx_id`
+w `5` z `9` dotkniętych produktów. Poza zasięgiem `4`: `7751`/`6321` (sierota),
+`8202`/`6544`, `8416`/`6672`, `8419`/`6675` (odcięte na `stale_stock_rows`).
+
+Następny krok wykonuje **operator**, nie Claude Code — skrypt ładuje `config.php`
+i zapisuje do `products`. Protokół weryfikacji po rebuildzie: `docs/00_CURRENT_STATE.md`,
+sekcja „Następny krok".
+
+**WARUNEK NUMER 1 PRZED SCALENIEM GAŁĘZI:** nagłówek
+`cron/shoper_reconcile_product_images.php` (sekcja „Czego ten skrypt świadomie NIE robi")
+twierdzi po tej zmianie NIEPRAWDĘ — mówi, że builder czyta wszystkie wiersze zdjęć
+bez filtra stanu. Plik był zamrożony kontraktem, więc korekta należy do operatora.
+Gotowa treść zastępcza: `docs/00_CURRENT_STATE.md`, sekcja „Następny krok".
 
 Szczegóły i pomiary: `docs/00_CURRENT_STATE.md`, sekcja „Zdjęcia".
 
@@ -1442,6 +1454,115 @@ Nie robimy teraz dużego refactoru v3.
 
 ## BŁĘDY / DO SPRAWDZENIA
 
+### Znaleziska review filtra zdjęć
+
+`zweryfikowano: 2026-08-19`
+
+Pięciu reviewerów (code, test, db-data, architecture, security), dwie rundy,
+branch `feat/shoper-images-filter`. Poniższe **nie zostały naprawione** — każda
+pozycja jest osobną decyzją, a kontrakt taska obejmował wyłącznie
+`cron/shoper_build_products.php` i dwa pliki docs.
+
+#### 1. Nagłówek reconcilera zdjęć twierdzi nieprawdę — WARUNEK PRZED SCALENIEM
+
+`cron/shoper_reconcile_product_images.php`, sekcja „Czego ten skrypt świadomie
+NIE robi", mówi że builder „nadal czyta WSZYSTKIE wiersze zdjęć produktu bez filtra
+stanu" i że `source_state` „nie jest bramką dla buildera". Od `2026-08-19` odwrotnie.
+
+Plik zamrożony kontraktem (operator jawnie wyłączył zmiany w reconcilerach), więc
+korekta należy do operatora. Rozjazd odnotowany dodatkowo w komentarzu w builderze,
+żeby przeżył merge. Gotowa treść zastępcza: `docs/00_CURRENT_STATE.md`, „Następny krok".
+
+- [ ] poprawić nagłówek reconcilera zdjęć PRZED scaleniem gałęzi
+
+#### 2. `$.main_image` to druga, niefiltrowana ścieżka zdjęcia
+
+`src_shoper_products.data_json` niesie `$.main_image.gfx_id`, który przechodzi do
+`products.raw_json` **bez filtra**. Zmierzone `2026-08-19`: `main_image` ma `0`
+czytelników w całym repo, a martwy wskazuje wyłącznie u `6544` / `6672` / `6675`,
+czyli u produktów i tak odciętych. Drugi klucz z `gfx_id` (`$.stock.gfx_id`) jest
+`NULL` we wszystkich `852` wierszach.
+
+Cel „`raw_json` bez martwych zdjęć" jest więc spełniony **tylko dla `$.integrator.images`**.
+
+- [ ] rozstrzygnąć przy PATCH 3, czy `main_image` ma podlegać filtrowi
+
+#### 3. Sygnał logowy nie obejmuje najgorszych przypadków
+
+`STALE_IMAGES_FILTERED` i `NO_IMAGES_AFTER_FILTER` powstają w bloku zdjęć, więc
+produkty odcięte wcześniej (`stale_stock_rows`, brak wiersza w RAW) nie generują
+żadnego wpisu. Brak wpisów NIE oznacza „katalog czysty". Udokumentowane w kodzie.
+
+#### 4. `NO_IMAGES_AFTER_FILTER` — ścieżka strukturalnie nieosiągalna
+
+Realna populacja `0`: jedyne produkty tracące wszystkie zdjęcia to ta sama czwórka
+odcięta wcześniej. Gałąź wykona się po raz pierwszy dopiero na produkcji. Należy
+do listy „ścieżki nigdy niewykonane na żywych danych".
+
+#### 5. Niezmiennik „jeden `is_main`" jest obserwowany, nie egzekwowany
+
+Po filtrze `818` produktów ma dokładnie jeden `is_main`, zero ma dwa. Ale filtr
+wprowadza **nowy** mechanizm mogący dać produkt ze zdjęciami i **zerem** `is_main`.
+Degradacja łagodna (v2 sortuje `is_main DESC, sort_order ASC`), ale nic tego nie pilnuje.
+
+- [ ] zdecydować, czy monitorować `SUM(is_main) <> 1` po stronie `present`
+
+#### 6. Test filtra żyje poza repo — TRZECIE odnotowanie tego samego problemu
+
+Harness (`85/85 PASS`, w tym test mutacyjny i krzyżowa kontrola ekstrakcji
+tokenizerem PHP) istnieje wyłącznie w scratchpadzie i zniknie z sesją. Dodanie
+pliku do `tests/` było poza kontraktem tego taska.
+
+To trzecie odnotowanie: wcześniej walidator strony sweepu stocków i funkcje czyste
+sweepu zdjęć. Dopóki tego nie ma, każda przyszła zmiana pętli zdjęć jest niechroniona.
+
+- [ ] rozstrzygnąć wreszcie, czy testy funkcji czystych wolno wersjonować w `tests/`
+
+#### 7. Kolejność deployu — builder czyta `source_state` z DWÓCH tabel RAW
+
+Ostrzeżenie z review integracji wymieniało tylko `src_shoper_product_stocks`.
+Po tej zmianie dotyczy także `src_shoper_product_images`. Upload buildera przed
+migracją DDL **którejkolwiek** wywraca **cały** build na `Unknown column`.
+
+- [ ] przy deployu: DDL obu tabel RAW → weryfikacja schematu → dopiero builder
+
+#### 8. Filtr zdjęć jest podporządkowany bramce stocków
+
+Produkt odcięty na `SKIP_INCOMPLETE_STOCKS` ma zamrożone **wszystkie** pozostałe
+wymiary, łącznie z martwym URL zdjęcia — czyli produkty w najgorszym stanie
+źródłowym są jedynymi, których `raw_json` nie zostanie posprzątany.
+
+**Nie wolno utrwalić skipu jako kontraktu.** Docelowym kształtem jest reguła
+derywacji z PATCH 3 (`stock = 0` + `availability_status`), nie skip całego produktu.
+Gdy to nastąpi, zależność znika sama.
+
+#### 9. Propozycje do plików spoza kontraktu — decyzja operatora
+
+- `docs/01_ARCHITECTURE.md` — nie wspomina `source_state` ani razu, a to pierwszy
+  kontrakt danych przecinający dwie warstwy. Wystarczy jeden akapit z regułą:
+  fail-closed tam, gdzie niekompletne wejście psuje wartość wystawianą na zewnątrz;
+  fail-open tam, gdzie psuje wyłącznie cache detekcji zmian.
+- `docs/07_OPERATOR_MANUAL.md` — kolejność `fetch → reconcile → build` nie jest
+  nigdzie zadeklarowana. Builder przed reconcilerem przepuszcza martwe zdjęcia;
+  reconciler przestający chodzić zamraża `source_state` na optymistycznym `present`.
+- `HANDOFF_SHOPER_FOUNDATION.md` — zapis o kolejności DDL wymienia tylko tabelę
+  stocków, po tej zmianie jest niepełny.
+
+- [ ] zdecydować o tych trzech wpisach
+
+#### 10. Drobne, odrzucone świadomie
+
+- duplikacja licznika: `kept=N` w `STALE_IMAGES_FILTERED` powiela `IMAGES=N`
+  z istniejącego `echo` — kosmetyka
+- brak spójnego snapshotu między builderem a reconcilerem (osobne nazwy blokad,
+  równoległy `--apply` może przestawić stan w trakcie przebiegu) — wzorzec
+  identyczny jak przy stockach, nieutworzony przez tę zmianę
+- `main_image`, `NO_VALID_IMAGES` i inne kotwice w komentarzach: przy tej zmianie
+  celowo przestawione z numerów linii na identyfikatory symboliczne, bo numery
+  w cudzym pliku gniją po cichu. Pozostałe komentarze w repo tego nie robią.
+
+---
+
 ### Znaleziska review integracji STOCKS + IMAGES
 
 `zweryfikowano: 2026-08-18`
@@ -1917,9 +2038,11 @@ Uwaga: `alg_orders` zawiera dane osobowe — patrz sekcja `BEZPIECZEŃSTWO`.
   i `cron/shoper_reconcile_product_images.php` — także w trybie dry-run.
   Połączenie poświadczeniem z `config.php` łamie HARD RULE niezależnie od tego,
   czy cokolwiek zostanie zapisane
-- rebuildu `products` przed filtrem martwych zdjęć — utrwaliłby martwe URL-e
-  w `raw_json`, a `source_hash` niewrażliwy na `source_state` sprawi,
-  że kolejny `refresh` uzna te produkty za niezmienione
+- rebuildu `products` **kodem bez filtra martwych zdjęć** — utrwaliłby martwe URL-e
+  w `raw_json`, a `source_hash` niewrażliwy na `source_state` sprawiłby,
+  że kolejny `refresh` uzna te produkty za niezmienione.
+  Od `2026-08-19` filtr istnieje na `feat/shoper-images-filter`, ale **nie jest
+  scalony ani wdrożony** — rebuild wolno robić wyłącznie kodem z tą gałęzią
 - podnoszenia limitu D5 w reakcji na STOP — to sygnał problemu z pokryciem sweepu,
   nie za ciasny próg
 - wgrywania rekurencyjnie katalogu projektu na hosting bez sprawdzenia, co faktycznie zawiera
