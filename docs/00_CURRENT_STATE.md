@@ -1689,15 +1689,31 @@ do rozstrzygnięcia w planie: sekcja „Zdjęcia" wyżej.
 Znaleziska pięciu reviewerów, których **nie wolno** naprawiać przy okazji —
 każda jest osobną decyzją:
 
-1. **Rozjazd trzech kopii reconcilera — NIEROZWIĄZANY.**
-   `cron/shoper_reconcile_product_images.php:453` woła `$pdo->rollBack()` bez
-   sprawdzenia `inTransaction()`, a `:499-503` woła `$lock->release()` bez `try`.
-   `cron/shoper_reconcile_product_stocks.php:411` i `:485-518` mają obie osłony
-   wraz z uzasadnieniem i zapisanym wymogiem, żeby przenieść je do wersji wspólnej.
-   Skutek przy awarii: pierwotny błąd zastąpiony komunikatem „no active transaction",
-   oraz uncaught fatal z kodem `255` zamiast `1` i stack trace na stderr.
-   Dane pozostają bezpieczne (InnoDB), traci diagnostyka.
-   `zweryfikowano: 2026-08-18` — potwierdzone odczytem obu plików.
+1. **Rozjazd trzech kopii reconcilera — ROZWIĄZANY W DWÓCH TRZECICH `2026-08-19`.**
+   `cron/shoper_reconcile_product_images.php` ma dziś obie osłony: `rollBack()`
+   strzeżony przez `inTransaction()` oraz trzyczęściowy hardening `CronLock`
+   (`try/catch` wokół `release()`, `unset($e)`, jawne `$lock = null`).
+   Gałąź `feat/images-reconciler-hardening`, odbita z `f042eaa`.
+   Poziom dowodu: `php -l` PASS oraz runtime PASS **na harnessie** odtwarzającym
+   strukturę ramek — nie na samym pliku, który ładuje `config.php`, więc uruchamia
+   go wyłącznie operator. Pięciu reviewerów, zero blockerów.
+
+   Skutek defektu przed poprawką: pierwotny błąd zastąpiony komunikatem
+   „no active transaction", oraz uncaught fatal z kodem `255` zamiast `1`
+   i stack trace na stderr. Dane pozostawały bezpieczne (InnoDB), traciła diagnostyka.
+
+   **Pozostaje otwarte:** `cron/shoper_reconcile_products.php` nadal nie ma żadnej
+   z tych dwóch osłon — status `LOCAL TESTED / PASS`, stoi w kolejce deployu,
+   więc jego zmiana jest osobną decyzją. Ekstrakcja wspólnej warstwy również
+   pozostaje otwarta; punktowe wyrównanie dwóch kopii jej nie zastępuje.
+
+   Poprzedni zapis cytował `images:453` i `:499-503`. Kotwice były nieaktualne już
+   w chwili zapisu — commit `f042eaa` rozszerzył nagłówek pliku o 22 linie, przez
+   co faktyczne miejsca to były `:475` i `:523`. Poprawione `2026-08-19`.
+
+   Findingi reviewerów wykraczające poza ten defekt są w
+   `TO_COORDINATOR_IMAGES_HARDENING.md` i **nie** zostały wpisane do backlogu —
+   to propozycje do rozstrzygnięcia, nie zatwierdzone taski.
 
 2. **Wyzwalacz ekstrakcji został przekroczony.**
    Backlog wymagał ekstrakcji wspólnej warstwy sync-run **przed** sweepem zdjęć.
@@ -1706,6 +1722,8 @@ każda jest osobną decyzją:
    Zmierzone wymiary rozjazdu: strzeżony `rollBack`, hardening `CronLock`,
    `mkdir(logs)`, nazwa bazy na stdout, ucinanie długich list w raporcie,
    sprawdzanie wyniku zapisu w `finalize_sync_run`.
+   Od `2026-08-19` dwa pierwsze wymiary zgadzają się między stockami a zdjęciami,
+   ale nadal nie z `cron/shoper_reconcile_products.php`.
    Argument, który się zmienił: wybór wersji docelowej jest teraz **łatwiejszy**,
    bo trzy z pięciu spornych delt mają większość 2:1 na rzecz wariantu utwardzonego,
    a jedynym plikiem wdrożonym na hosting jest `cron/shoper_fetch_products.php`.
