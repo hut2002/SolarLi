@@ -53,12 +53,13 @@ declare(strict_types=1);
  *
  * ZESTAW KONTROLNY PIERWSZEGO RECONCILIATION — kryterium TOŻSAMOŚCI, nie liczby.
  *
- * Po dwóch kompletnych runach sweepu (stan źródła z 2026-08-11, zmierzony 2026-08-17)
- * do stanu 'missing' ma trafić DOKŁADNIE 9 rekordów i DOKŁADNIE te:
+ * WYNIK FAKTYCZNY (apply 2026-08-18 02:40:43, sys_logs id 1040): 10 rekordów, nie 9.
+ * Poniższa lista jest listą PO rozliczeniu nadwyżki i zastępuje prognozę sprzed runu.
  *
  *     gfx_id  product_id  powod
  *       6895        5326  stare zdjecie po podmianie
  *       7751        6321  SIEROTA — produktu nie ma w src_shoper_products
+ *       8202        6544  jedyne zdjecie produktu, ktory zniknal ze zrodla
  *       8416        6672  produkt source_state = 'missing' (PATCH 2)
  *       8419        6675  produkt source_state = 'missing' (PATCH 2)
  *       8573        5141  stare zdjecie po podmianie
@@ -67,11 +68,32 @@ declare(strict_types=1);
  *       8659        6844  stare zdjecie po podmianie
  *       8661        6845  stare zdjecie po podmianie
  *
- * Oczekiwana klasyfikacja: present ok. 1427 / suspect 0 / missing 9 / undefined 0.
- * Wszystkie 9 wynika ze stempla NULL, nie z 'last_seen_run_id < R1' — kolumna powstaje
+ * Klasyfikacja faktyczna: present 1428 / suspect 0 / missing 10 / undefined 0.
+ * Wszystkie 10 wynika ze stempla NULL, nie z 'last_seen_run_id < R1' — kolumna powstaje
  * dopiero przy migracji DDL. To dokładnie przypadek, dla którego D6 wymagał jawnej
  * obsługi NULL: predykat 'last_seen_run_id < R0' złapałby tu ZERO rekordów i dał cichy
  * no-op z raportem "wszystko w porządku".
+ *
+ * ROZLICZENIE NADWYŻKI — gfx 8202 / produkt 6544 (wykonane 2026-08-18, read-only):
+ *
+ *     RAW przed sweepem        1436   (= baseline_raw_count runu 8)
+ *       + 2 nowe            -> 1438   8797 (produkt 6949), 8798 (produkt 6950),
+ *                                     created_at 2026-08-18 02:29:22
+ *       rows_all               1438
+ *       - distinct_seen        1428   (runy 8 i 9, oba complete)
+ *       = bez stempla            10   = 9 z prognozy + 8202
+ *
+ * Roznica domyka sie co do jednego rekordu. Nadwyzka 8202 to jedyne zdjecie produktu
+ * 6544, ktorego jedyny stock 6973 rowniez przestal byc zwracany; fetched_at obu
+ * rekordow to 2026-08-11 (20:02:27 stock, 20:09:36 zdjecie), wiec produkt zniknal
+ * ze zrodla w OBU warstwach spojnie. Prognoza nie mogla go objac, bo w snapshocie
+ * z 2026-08-11 nic nie odrozniało go od zywych — wykrywalny stal sie dopiero wtedy,
+ * gdy pelny sweep go nie zobaczyl. Ten sam mechanizm co "przewidziano 5, wyszlo 6"
+ * przy stockach. Decyzja operatora: PASS, realna zmiana w zrodle, nie blad kodu.
+ *
+ * UWAGA PROCEDURALNA: rozliczenie powyzsze zostalo zapisane PO wykonaniu --apply,
+ * a wlasna regula tego pliku wymaga go PRZED. Przy nastepnym --apply obowiazuje
+ * kolejnosc pierwotna: dry-run -> rozliczenie roznicy wobec powyzszej listy -> apply.
  *
  * INNA LISTA = realna zmiana w źródle, nie błąd skryptu. Wymaga rozliczenia arytmetyką
  * z created_at / fetched_at PRZED --apply — nie wolno ani automatycznie zaakceptować,

@@ -6,7 +6,7 @@ Solarli
 
 ## Ostatnia aktualizacja
 
-2026-08-17
+2026-08-18
 
 ---
 
@@ -25,7 +25,7 @@ Danych z drugiej grupy nie traktujemy jak faktu bieżącego.
 
 ## Aktualny etap
 
-Fundament danych po PATCH 1.
+Fundament Shoper RAW **domknięty dla wszystkich trzech tabel objętych problemem P1**.
 
 Etap zabezpieczenia hostingu jest **częściowo wykonany** — pozycje otwarte niżej.
 
@@ -33,13 +33,23 @@ Główny przepływ danych pozostaje ten sam:
 
 Shoper -> RAW -> `products` -> `product_attributes` -> Allegro
 
-Pierwsza z trzech tabel RAW objętych potwierdzonym problemem P1 ma już utwardzony pełny sweep.
+Stan trzech tabel RAW objętych P1 (`zweryfikowano: 2026-08-18`):
 
-PATCH 2 — reconciliation `src_shoper_products` — jest zakończony w statusie
-**LOCAL TESTED / PASS — NOT DEPLOYED**. Kod nie jest na hostingu, ale zmiany
-w bazie są realne i trwałe. Szczegóły w sekcji PATCH 2 niżej.
+```
+src_shoper_products         sweep PATCH 1   reconciliation PATCH 2      wykonane
+src_shoper_product_stocks   sweep Etap A    reconciliation Etap B       wykonane
+src_shoper_product_images   sweep           reconciliation              wykonane
+```
 
-Następny krok to **sweep stocków**.
+Wszystkie sześć pozycji ma status **LOCAL / RUNTIME TESTED — NOT DEPLOYED**.
+Kod nie jest na hostingu. Zmiany w bazie są natomiast realne i trwałe —
+to dwie różne rzeczy i nie wolno ich mylić.
+
+Cały ten kod jest od `2026-08-18` scalony na jednej gałęzi roboczej
+`feat/shoper-foundation` — patrz sekcja „Stan repo".
+
+Następny krok to **filtr martwych zdjęć w builderze**, przed końcowym rebuildem
+i przed Allegro. Szczegóły w sekcji „Następny krok".
 
 ---
 
@@ -64,20 +74,47 @@ Warstwa danych v3 (`product_attributes`) jest częściowo wykonana — szczegó�
 
 ## Stan repo
 
-Branch:
+`zweryfikowano: 2026-08-18`
 
-`feat/v3-product-attributes-1b2`
+Branch roboczy:
 
-HEAD:
+`feat/shoper-foundation`
 
-`7812d55` — `chore: streamline solarli-task workflow` (`zweryfikowano: 2026-08-17`)
+Powstał `2026-08-18` z `10c814a` jako gałąź integracyjna dwóch zakończonych tasków.
+Integracja wykonana dwoma merge `--no-ff`, bez konfliktu — listy plików obu gałęzi
+były rozłączne.
 
-Working tree poza jedną zmianą czysty. Niezacommitowana zmiana:
+```
+978ce5e  merge: Shoper images full sweep + reconciliation
+b7b86e4  merge: Shoper stocks Etap B (reconciliation + builder guard)
+76876d2  feat: add Shoper product images full sweep and reconciliation
+fab89db  feat: skip stale stock rows in product builder
+62fbaca  feat: add Shoper product stocks reconciliation (Etap B)
+10c814a  docs: record second stocks sweep and Etap B readiness   <- baza
+```
 
-`cron/shoper_fetch_product_stocks.php` — Sweep STOCKS Etap A, patrz sekcja niżej.
+Gałęzie źródłowe `feat/stocks-etap-b` i `feat/images-sweep` **zostają nietknięte**
+jako punkt odniesienia, każda we własnym worktree.
 
-Wcześniejszy zapis w tym dokumencie podawał HEAD `5f73468`. Był nieaktualny
-o trzy commity: `f8d0e12`, `39d048e`, `be0ca26`, `7812d55`.
+Pliki różniące się od `10c814a` — dokładnie pięć:
+
+```
+config.example.php
+cron/shoper_build_products.php
+cron/shoper_fetch_product_images.php
+cron/shoper_reconcile_product_images.php
+cron/shoper_reconcile_product_stocks.php
+```
+
+Dowód identyczności scalonego kodu z gałęziami źródłowymi: `git diff` obu gałęzi
+wobec gałęzi zintegrowanej dla ich plików jest pusty.
+
+`php -l` na wszystkich pięciu plikach: PASS (PHP 8.2.12, wykonane lokalnie
+`2026-08-18`). PHP nie jest w `PATH` stacji, binarka leży w instalacji XAMPP —
+wcześniejszy zapis „lint niewykonalny lokalnie" był błędem.
+
+Nic z tej gałęzi **nie jest wypchnięte** i **nie jest wdrożone**.
+`origin/feat/v3-product-attributes-1b2` nadal wskazuje `10c814a`.
 
 ---
 
@@ -204,10 +241,21 @@ Skrót kompletnej listy:
 - sprawdzić `PHP_SAPI` dokładnie tym wywołaniem, którym pójdzie cron —
   wrapper CGI zatrzymałby skrypt bez żadnego śladu
 
-Stan bramki CLI (`zweryfikowano: 2026-08-17`): `2` pliki —
-`cron/shoper_reconcile_products.php` i `cron/shoper_fetch_product_stocks.php`.
+Stan bramki CLI (`zweryfikowano: 2026-08-18`): `5` plików —
+`cron/shoper_reconcile_products.php`, `cron/shoper_fetch_product_stocks.php`,
+`cron/shoper_reconcile_product_stocks.php`, `cron/shoper_fetch_product_images.php`,
+`cron/shoper_reconcile_product_images.php`.
 Zapis „0 wystąpień" w sekcji o incydencie pochodzi z `2026-08-16` i był wtedy
 prawdziwy; sekcji incydentu celowo nie zmieniamy. Pozycja pozostaje otwarta.
+
+**Bramki nadal NIE MA `cron/shoper_build_products.php`**, który zapisuje do `products`.
+Ten sam plik w końcowym `catch` (`:608-609`) wypisuje na stdout `getMessage()`
+**oraz** `getTraceAsString()`. Przy awarii połączenia ramka `#0` trace'u to
+`PDO->__construct(...)`, więc na stdout crona może trafić użytkownik bazy
+i prefiks hasła — zależnie od `zend.exception_ignore_args`, którego wartości
+na hostingu nikt nie zmierzył. To pozycja mocniejsza niż opisana dotąd dla
+`cron/shoper_fetch_products.php`, bo tam chodzi o samą treść wyjątku, a nie o trace.
+`zweryfikowano: 2026-08-18`
 
 Lista w obu dokumentach ma być identyczna.
 
@@ -1003,32 +1051,197 @@ Daje `products`, `product_stocks`, `product_images`, `option_values`, `shippings
 
 ---
 
-## Images — nieutwardzone
+## Sweep STOCKS — Etap B (reconciliation)
 
-Potwierdzone (`zweryfikowano: 2026-08-16`):
+Status:
 
-- `sys_sync_runs` i `last_seen_run_id` występują w `0` miejscach w `cron/shoper_fetch_product_images.php`
+**RUNTIME TESTED / PASS — NOT DEPLOYED**
 
-Po Etapie A stocków utwardzone są `2` z `3` tabel RAW objętych problemem P1
-— przy czym stocki mają kod, ale jeszcze nie mają wykonanego runu.
+`zweryfikowano: 2026-08-18`
 
-Stan danych (`zweryfikowano: 2026-08-16`):
+Plik: `cron/shoper_reconcile_product_stocks.php` (`521` linii, commit `62fbaca`).
+Odpowiednik PATCH 2 dla encji `product_stocks`, z decyzjami `D1`–`D7` przeniesionymi
+bez zmian.
+
+Wynik apply (`sys_logs` id `981`, `2026-08-18 01:35:42`):
 
 ```
-src_shoper_product_stocks   1271 rekordow, ostatni fetch 2026-08-11 20:12:14
-src_shoper_product_images   1436 rekordow, ostatni fetch 2026-08-11 21:43:47
+R0 = 7   R1 = 6
+
+present   1267
+suspect      0
+missing      6   -> 5329, 5669, 5721, 6973, 7101, 7104
+undefined    0
+
+przejsc stanu: 6   (limit D5 = 20)
 ```
 
-Sweep zdjęć ma używać tego samego `sys_sync_runs` i tego samego kontraktu `(cycle_id, source, entity)` co produkty — bez nowego mechanizmu.
+Wynik pokrywa się co do rekordu z symulacją read-only wykonaną przed implementacją.
+Wszystkie sześć `missing` wynika ze stempla `NULL`, nie ze stempla `< R1` — kolumna
+powstała dopiero przy runie 6. To dokładnie przypadek, dla którego `D6` wymagał
+jawnej obsługi `NULL`.
 
-Ostrzeżenie przed sweepem IMAGES: bramka pokrycia przy pierwszym runie liczy
-baseline z `COUNT(*)` tabeli RAW, w której siedzą także rekordy martwe. Przy stockach
-zapas do progu wyniósł `123` rekordy. Przy zdjęciach liczba żywych **nie jest znana**,
-a `1436` wierszy zawiera stare zdjęcia po zmianie zdjęć oraz zdjęcia po usuniętych
-produktach. Zmierzyć PRZED pierwszym runem, nie po — nieudany run nie tworzy
-punktu odniesienia, więc blokada byłaby trwała.
+### Blocker `6544` / `6973` — rozstrzygnięty w builderze
 
-Odwrotny profil ryzyka dla stocków: false positive przy reconciliation stocków nie psuje ceny, tylko przez fail-closed `SKIP_INCOMPLETE_STOCKS` wyłącza CAŁY produkt z buildu. To inny profil ryzyka niż przy produktach.
+Blocker zapisany przed Etapem B brzmiał: samo oznaczenie `source_state` nie wystarczy,
+dopóki builder czyta obecność wiersza, a nie jego stan.
+
+Rozstrzygnięcie (commit `fab89db`, `cron/shoper_build_products.php`):
+
+builder czyta `source_state` stocków z allowlisty i traktuje `missing` jak brak wiersza,
+z jedną różnicą — nowy powód skipu **nie przerywa** trybu `build`. Powód jest zapisany
+w kodzie: stan `missing` jest lepki i cofa go wyłącznie reconciliation, więc `break`
+zatrzymałby postęp trybu `build` na tym produkcie na stałe.
+
+Reakcja jest wyłącznie na `missing`. `suspect` oraz wartość nieznana są traktowane
+zachowawczo jak `present` — przy progu pokrycia `0.9` run może dostać `complete`,
+gubiąc część stocków, więc reakcja na `suspect` wyłączyłaby z buildu produkty, które żyją.
+
+Dowód runtime (`sys_logs`, rebuild `2026-08-18 02:07`–`02:12`):
+
+```
+id 1025  produkt 6544  reason=stale_stock_rows:6973  stale_stock_ids=[6973]
+id 1028  produkt 6672  reason=stale_stock_rows:7101  stale_stock_ids=[7101]
+id 1029  produkt 6675  reason=stale_stock_rows:7104  stale_stock_ids=[7104]
+```
+
+Rebuild po tych skipach **nie przerwał się** i doszedł do `NO_WORK` (id `1037`),
+czyli mechanizm zadziałał zgodnie z projektem.
+
+Regresja pricingu `5116`: `purchase_price_net = 4.05`, `stock = 0` — bez zmian,
+allowlista nietknięta (`zweryfikowano: 2026-08-18`).
+
+---
+
+## Sweep IMAGES — wykonany
+
+Status:
+
+**RUNTIME TESTED / PASS — NOT DEPLOYED**
+
+`zweryfikowano: 2026-08-18`
+
+Wcześniejszy zapis „Images — nieutwardzone", w tym stwierdzenie o `0` wystąpieniach
+`sys_sync_runs` w fetcherze zdjęć, pochodzi z `2026-08-16` i jest **nieaktualny**.
+
+Pliki (commit `76876d2`):
+
+```
+cron/shoper_fetch_product_images.php       przepisany na model pelnego sweepu (+869/-112)
+cron/shoper_reconcile_product_images.php   nowy, 505 linii
+config.example.php                         klucze images_* + komentarze
+```
+
+Migracja DDL `src_shoper_product_images` wykonana przez operatora — obie kolumny
+obecne i zweryfikowane read-only: `last_seen_run_id bigint(20) unsigned NULL`,
+`source_state varchar(16) NOT NULL DEFAULT 'present'`.
+
+### Runy 8 i 9
+
+```
+id 8   shoper/product_images   complete   2026-08-18 02:23:55 -> 02:29:22   (327 s)
+       143 strony   items_seen 1428   distinct_seen 1428
+       baseline_source raw_count_fallback   baseline_raw_count 1436
+       coverage_ratio 0.9944   (prog 0.9)   skipped_items 0
+       count_reported 1428   count_mismatch false
+
+id 9   shoper/product_images   complete   2026-08-18 02:30:38 -> 02:36:01   (323 s)
+       143 strony   items_seen 1428   distinct_seen 1428
+       baseline_source last_complete_run   baseline_run_id 8
+       baseline_raw_count 1428   coverage_ratio 1.0
+       count_reported 1428   count_mismatch false
+```
+
+`sys_logs`: dokładnie `+2` wpisy — id `1038` i `1039`, oba `info` / `OK`.
+
+Obie ścieżki baseline zostały przetestowane, tak samo jak przy stockach: run 8 poszedł
+fallbackiem z `COUNT(*)`, run 9 mianownikiem z `distinct_seen` poprzedniego runu.
+
+Ostrzeżenie zapisane przed sweepem — bramka pokrycia liczona z `COUNT(*)` zawierającego
+rekordy martwe — **nie zmaterializowało się**: zapas do progu wyniósł `1428` wobec
+progu `1292`, czyli `136` rekordów.
+
+### Reconciliation zdjęć
+
+Wynik apply (`sys_logs` id `1040`, `2026-08-18 02:40:43`):
+
+```
+present   1428
+suspect      0
+missing     10
+undefined    0
+```
+
+Dziesięć rekordów `missing`:
+
+```
+gfx_id  product_id  powod
+  6895        5326  stare zdjecie po podmianie
+  7751        6321  SIEROTA — produktu nie ma w src_shoper_products
+  8202        6544  jedyne zdjecie produktu, ktory zniknal ze zrodla
+  8416        6672  produkt source_state = 'missing' (PATCH 2)
+  8419        6675  produkt source_state = 'missing' (PATCH 2)
+  8573        5141  stare zdjecie po podmianie
+  8574        5141  stare zdjecie po podmianie
+  8645        6837  stare zdjecie po podmianie
+  8659        6844  stare zdjecie po podmianie
+  8661        6845  stare zdjecie po podmianie
+```
+
+### Zestaw kontrolny — 10 rekordów, nie 9
+
+Kryterium zapisane w nagłówku skryptu przed runem brzmiało „DOKŁADNIE 9 i dokładnie te".
+Faktyczny wynik to `10`. Nadwyżką jest `gfx 8202` produktu `6544`.
+
+Rozliczenie arytmetyczne (`zweryfikowano: 2026-08-18`, read-only):
+
+```
+RAW przed sweepem        1436   (= baseline_raw_count runu 8)
+  + 2 nowe            -> 1438   8797 (produkt 6949), 8798 (produkt 6950)
+                                created_at 2026-08-18 02:29:22
+  rows_all               1438
+  - distinct_seen        1428
+  = bez stempla            10   = 9 z prognozy + 8202
+```
+
+Różnica domyka się co do jednego rekordu. Nadwyżka `8202` to jedyne zdjęcie produktu
+`6544`, którego jedyny stock `6973` również przestał być zwracany; `fetched_at` obu
+rekordów to `2026-08-11` (`20:02:27` stock, `20:09:36` zdjęcie). Produkt zniknął
+ze źródła w **obu warstwach spójnie**.
+
+Prognoza nie mogła go objąć, bo w snapshocie z `2026-08-11` nic nie odróżniało go
+od żywych — wykrywalny stał się dopiero wtedy, gdy pełny sweep go nie zobaczył.
+To ten sam mechanizm co „przewidziano 5, wyszło 6" przy stockach.
+
+Decyzja: **PASS — realna zmiana w źródle, nie błąd kodu.**
+
+Zastrzeżenie proceduralne, zapisane świadomie: własna reguła skryptu wymaga rozliczenia
+**przed** `--apply`, a to rozliczenie powstało **po**. Przy następnym `--apply` obowiązuje
+kolejność pierwotna: dry-run -> rozliczenie różnicy wobec powyższej listy -> apply.
+
+### Semantyka `count` potwierdzona dla drugiej encji
+
+```
+run 8   count_reported 1428 = distinct_seen 1428   count_mismatch false
+run 9   count_reported 1428 = distinct_seen 1428   count_mismatch false
+```
+
+Pole `count` z API liczy ten sam zbiór co sweep — potwierdzone teraz dla
+`product-stocks` **oraz** `product-images`. Dla `products` semantyki nadal
+NIE zweryfikowano i nie wolno jej zakładać przez analogię.
+
+### Dwie sieroty zdjęć — te same produkty co przy stockach
+
+```
+8797 -> produkt 6949     8798 -> produkt 6950
+```
+
+Plus sierota `7751` -> produkt `6321`, czyli wiersz w `products` bez odpowiednika
+w RAW. Razem `3` sieroty w zdjęciach.
+
+`6949` i `6950` mają teraz wiersze w stockach **i** w zdjęciach, a nie mają
+w `src_shoper_products` — ostatni sweep produktów pochodzi z `2026-08-14`.
+Powinno zniknąć przy najbliższym pełnym fetchu produktów.
 
 ---
 
@@ -1041,16 +1254,27 @@ Fetchery potrafią:
 - dodać nowy rekord
 - zaktualizować istniejący rekord
 
-Same fetchery nadal nie rozpoznają sytuacji, gdy rekord znika ze Shopera.
+Same fetchery nadal nie rozpoznają sytuacji, gdy rekord znika ze Shopera — i nie
+mają jej rozpoznawać. Podział jest celowy: **fetcher stempluje, osobny skrypt
+reconciliation klasyfikuje**. Utrzymany konsekwentnie dla trzech encji
+(`zweryfikowano: 2026-08-18`).
 
-PATCH 1 dał wiarygodne rozpoznanie pełnego cyklu dla produktów.
+Stan na `2026-08-18`:
 
-PATCH 2 dał reconciliation produktów — osobnym skryptem, poza fetcherem.
-Status: **LOCAL TESTED / PASS — NOT DEPLOYED**. Kod istnieje wyłącznie lokalnie,
-ale klasyfikacja została wykonana na realnej bazie i jej wynik jest trwały.
-Dopóki kod nie jest na hostingu, reconciliation nie wykonuje się cyklicznie sama.
+```
+products         PATCH 1 sweep + PATCH 2 reconciliation      wykonane
+product_stocks   Etap A sweep + Etap B reconciliation        wykonane
+product_images   sweep + reconciliation                      wykonane
+```
 
-Otwarte pozostają stocki i zdjęcia — nie mają ani sweepu, ani reconciliation.
+Wszystkie sześć w statusie **NOT DEPLOYED**. Kod istnieje wyłącznie lokalnie,
+na gałęzi `feat/shoper-foundation`; klasyfikacje zostały wykonane na realnej
+bazie i ich wyniki są trwałe. Dopóki kod nie jest na hostingu, żadna z tych
+operacji nie wykonuje się cyklicznie sama.
+
+Otwarte pozostają trzy tabele wysyłkowe (`src_shoper_shippings`,
+`src_shoper_shipping_ranges`, `src_shoper_shipping_gauges`) — nie mają ani sweepu,
+ani oceny, czy dotyczy ich ten sam problem.
 
 ---
 
@@ -1136,21 +1360,71 @@ NIE WOLNO usunąć allowlisty, uznając, że sweep ją zastępuje. Inaczej błą
 
 ### Zdjęcia
 
-Stare zdjęcia pozostające w RAW po zmianie zdjęć w Shoperze.
+`zweryfikowano: 2026-08-18` — pozycja przestała być „nie re-weryfikowana".
 
-Dotyczy to między innymi produktów:
+Stare zdjęcia pozostające w RAW po zmianie zdjęć w Shoperze są **zmierzone
+i oznaczone**: `10` rekordów `source_state = 'missing'`, lista w sekcji
+„Sweep IMAGES" wyżej.
 
-- `5141`
-- `5326`
-- `6837`
-- `6844`
-- `6845`
+Produkty z podmienionym zdjęciem: `5141`, `5326`, `6837`, `6844`, `6845`.
+Zdjęcia po produktach nieobecnych w źródle: `6321`, `6544`, `6672`, `6675`.
 
-Są też zdjęcia pozostałe po usuniętych produktach.
+**BLOCKER — builder nie filtruje zdjęć po `source_state`.**
 
-`przeniesione z wcześniejszego checkpointu, nie re-weryfikowane`
+`cron/shoper_build_products.php:159` czyta zdjęcia tak:
 
-Warstwa zdjęć nie jest objęta PATCH 1.
+```
+SELECT gfx_id, sort_order, is_main, is_hidden, extension, name, data_json
+FROM src_shoper_product_images
+WHERE product_id = :product_id
+ORDER BY sort_order ASC, gfx_id ASC
+```
+
+Brak filtra stanu. Kolumna `is_hidden` jest pobierana i **nigdy nieużywana**.
+
+Skutek zmierzony w danych (`zweryfikowano: 2026-08-18`): wszystkie `10` martwych
+`gfx_id` jest osadzonych dziś w `products.raw_json`, a dla pięciu produktów martwe
+zdjęcie jest **pierwsze na liście**, bo przy równym `sort_order` wygrywa niższy
+`gfx_id`, a martwe są zawsze starsze:
+
+```
+produkt  martwe (pierwsze)  zywe
+  5141   8574  sort 1       8591  sort 1
+  5326   6895  sort 1       8594  sort 2
+  6837   8645  sort 1       8657  sort 1
+  6844   8659  sort 1       8665  sort 2
+  6845   8661  sort 1       8664  sort 2
+```
+
+Dla `5141`, `5326`, `6837`, `6844`, `6845` **oba** wiersze mają `is_main = 1`.
+Produktów z więcej niż jednym `is_main = 1` jest `5`. Sam filtr `source_state`
+rozwiązuje te przypadki, ale nie rozwiązuje ogólnego przypadku dwóch żywych
+`is_main` — wybór zdjęcia głównego musi być deterministyczny, a nie oparty
+na założeniu, że `is_main` jest dokładnie jeden.
+
+Trzy rzeczy do rozstrzygnięcia w planie tamtego taska, nie tutaj:
+
+1. **`source_hash` nie widzi `source_state`.** Hash liczy się z `data_json`
+   (`cron/shoper_build_products.php:452`, `:475`), więc oznaczenie zdjęcia jako
+   `missing` nie unieważnia cache'u i w trybie `refresh` produkt wpada w
+   `SKIP (unchanged)`. Reconciliation zdjęć nie ma dziś **żadnej** drogi wpływu
+   na `products`. Dobra wiadomość: dodanie filtra samo zmieni hash i wymusi rebuild.
+2. **Trzy produkty nigdy nie dojdą do filtra.** Skip stocków kończy iterację
+   (`continue`, `:345`) **zanim** builder czyta zdjęcia (`:445`). Produkty `6544`,
+   `6672`, `6675` są dziś skipowane z powodu `stale_stock_rows`, więc filtr zdjęć
+   ich nie obejmie i ich `raw_json` zachowa martwy URL. Filtr naprawi katalog
+   wszędzie poza produktami, które mają jednocześnie martwy stock.
+3. **Cztery produkty zostaną z zerem zdjęć**: `6321`, `6544`, `6672`, `6675` —
+   każdy ma dokładnie jeden wiersz zdjęcia i jest on `missing`. Builder **nie jest**
+   fail-closed na braku zdjęć (pusty `$images` nie generuje skipu ani błędu),
+   więc nie grozi to masowym wypadnięciem z buildu. Wg
+   `docs/08_PRODUCT_REQUIREMENTS.md` §12 brak zdjęcia blokuje publikację —
+   to warstwa kanału, nie builder.
+
+Dodatkowo, poza zakresem buildera: `cron/allegro_generate_offer_v2.php:855`
+broni się przed martwymi URL-ami sondą sieciową `filterReachableImageUrls()`.
+To kompensata w warstwie kanału zamiast w warstwie danych i **v3 nie powinien
+jej dziedziczyć** — argument za tym, żeby filtr stanu wylądował w builderze.
 
 ---
 
@@ -1168,15 +1442,23 @@ Na ten moment nie potwierdzono problemu dla `src_shoper_option_values`.
 
 ## Stan danych
 
-`zweryfikowano: 2026-08-16`
+`zweryfikowano: 2026-08-18`
 
 ```
-src_shoper_products    852
-products               853   (availability_status: 853 x 'present')
-                             ostatnia zmiana 2026-08-13 00:09:07
-alg_offers              13
-alg_orders               1
+src_shoper_products          852    present 850 / missing 2
+                                    MAX(updated_at) 2026-08-14 01:32:01
+src_shoper_product_stocks   1273    present 1267 / missing 6
+src_shoper_product_images   1438    present 1428 / missing 10
+products                     853    (availability_status: 853 x 'present')
+                                    MAX(updated_at) 2026-08-18 02:12:55
+alg_offers                    13
+alg_orders                     1
 ```
+
+`products` zostało w pełni przebudowane `2026-08-18 02:07`–`02:12` (`sys_logs`
+id `1016`–`1037`, kończy się `NO_WORK`). Rebuild wykonał się **przed**
+reconciliation zdjęć (`02:40`), więc obecna zawartość `products.raw_json`
+powstała, zanim jakiekolwiek zdjęcie zostało oznaczone jako `missing`.
 
 Kategorie Allegro w `products` (`zweryfikowano: 2026-08-16`):
 
@@ -1271,24 +1553,29 @@ Status:
 
 **WSTRZYMANY**
 
-Powód:
+Powód (`zweryfikowano: 2026-08-18`):
 
-warstwa RAW nie jest jeszcze spójna — reconciliation produktów jest wykonana w bazie, ale kod nie jest wdrożony, a stocki i zdjęcia nie mają sweepu.
+trzy przyczyny z poprzedniego zapisu zostały zdjęte — wszystkie trzy tabele RAW
+mają sweep i reconciliation. Zostaje jednak przyczyna nowa i konkretna:
+`products.raw_json` niesie dziś `10` martwych `gfx_id`, bo rebuild wykonał się
+przed reconciliation zdjęć, a builder i tak zdjęć nie filtruje.
 
-Smoke test wznawiamy **po PATCH 3**, gdy RAW i `products` są spójne.
-
-PATCH 2 usuwa jedną z trzech przyczyn i tylko na poziomie RAW, nie na poziomie `products`.
-Pozostałe dwie zostają, dlatego smoke test wznawiamy po PATCH 3.
+Smoke test wznawiamy **po filtrze zdjęć i po PATCH 3**, gdy RAW i `products`
+są spójne w obu warstwach.
 
 ### Warunek wejścia do smoke testu
 
-Pełny fetch stocków i zdjęć **przed** rebuildem `products`.
+Kolejność jest teraz odwrotna niż w poprzednim zapisie i to jest istotne:
 
-Powód:
+1. filtr martwych zdjęć w builderze,
+2. pełny fetch produktów — domknie sieroty `6949` / `6950` i odświeży allowlisty,
+3. dopiero potem rebuild `products`.
 
-RAW produktów pochodzi z `2026-08-14 01:31`, a stocki i zdjęcia z `2026-08-11` (`zweryfikowano: 2026-08-16`).
-
-Builder jest fail-closed, więc rebuild na rozjechanym RAW może dać masowe `SKIP_INCOMPLETE_STOCKS`, co zostanie błędnie odczytane jako nowa regresja.
+Powód zmiany: rozjazd dat warstw został już usunięty (stocki i zdjęcia są
+z `2026-08-18`, produkty z `2026-08-14`), więc dawny warunek „najpierw fetch
+stocków i zdjęć" jest spełniony. Rebuild wykonany bez filtra zdjęć utrwaliłby
+natomiast martwe URL-e w `raw_json` — a przez `source_hash` niewrażliwy na
+`source_state` kolejny `refresh` uzna te produkty za niezmienione i ich nie poprawi.
 
 ---
 
@@ -1385,51 +1672,90 @@ Jeżeli czegoś nie wiemy, najpierw to sprawdzamy.
 
 ## Następny krok
 
-Sweep STOCKS Etap A jest zakończony w statusie **RUNTIME TESTED / PASS — NOT DEPLOYED**.
-Migracja DDL wykonana, runy `6` i `7` zaliczone, kod nie jest na hostingu.
-
-Warunek wejścia do Etapu B jest spełniony: `R0 = 7`, `R1 = 6`, oba `complete`.
+Fundament RAW jest domknięty dla trzech tabel objętych P1 i scalony na jednej
+gałęzi `feat/shoper-foundation` (`zweryfikowano: 2026-08-18`).
 
 Następny krok:
 
-**plan Etapu B — reconciliation stocków**
+**filtr martwych zdjęć w `cron/shoper_build_products.php`**
 
-Nie implementacja. Najpierw plan, bo przed napisaniem kodu trzeba rozstrzygnąć
-blocker architektoniczny opisany wyżej: samo oznaczenie `source_state` nie
-wystarczy, dopóki builder czyta obecność wiersza, a nie jego stan.
+Powód kolejności: to jedyna pozycja, która blokuje **końcowy rebuild** i **Allegro**.
+Dopóki jej nie ma, `products.raw_json` niesie 10 martwych `gfx_id`, a dla pięciu
+produktów martwe zdjęcie jest pierwsze na liście. Szczegóły, pomiary i trzy pytania
+do rozstrzygnięcia w planie: sekcja „Zdjęcia" wyżej.
 
-Przewidywany kształt Etapu B: odpowiednik `cron/shoper_reconcile_products.php`
-dla encji `product_stocks`, z klasyfikacją D7 i limitem D5. Symulacja read-only
-przy obecnym stanie daje `present 1267 / suspect 0 / missing 6 / undefined 0`,
-czyli 6 przejść stanu przy limicie 20.
+### Pozycje otwarte, wyniesione z review integracji `2026-08-18`
 
-Otwarte przed implementacją:
+Znaleziska pięciu reviewerów, których **nie wolno** naprawiać przy okazji —
+każda jest osobną decyzją:
 
-- blocker `6544` / `6973` — patrz sekcja wyżej
-- bezpieczny mechanizm dry-runu na koncie read-only — nadal nie istnieje
-- próg `min_coverage_ratio` dla stocków
+1. **Rozjazd trzech kopii reconcilera — NIEROZWIĄZANY.**
+   `cron/shoper_reconcile_product_images.php:453` woła `$pdo->rollBack()` bez
+   sprawdzenia `inTransaction()`, a `:499-503` woła `$lock->release()` bez `try`.
+   `cron/shoper_reconcile_product_stocks.php:411` i `:485-518` mają obie osłony
+   wraz z uzasadnieniem i zapisanym wymogiem, żeby przenieść je do wersji wspólnej.
+   Skutek przy awarii: pierwotny błąd zastąpiony komunikatem „no active transaction",
+   oraz uncaught fatal z kodem `255` zamiast `1` i stack trace na stderr.
+   Dane pozostają bezpieczne (InnoDB), traci diagnostyka.
+   `zweryfikowano: 2026-08-18` — potwierdzone odczytem obu plików.
 
-Ostrzeżenie obowiązujące przy sweepie stocków:
+2. **Wyzwalacz ekstrakcji został przekroczony.**
+   Backlog wymagał ekstrakcji wspólnej warstwy sync-run **przed** sweepem zdjęć.
+   Nie wykonano. Dziś są `3` kopie `finalize_sync_run` (products, stocks, images)
+   oraz `3` kopie reconcilera realizujące te same decyzje `D1`–`D7`.
+   Zmierzone wymiary rozjazdu: strzeżony `rollBack`, hardening `CronLock`,
+   `mkdir(logs)`, nazwa bazy na stdout, ucinanie długich list w raporcie,
+   sprawdzanie wyniku zapisu w `finalize_sync_run`.
+   Argument, który się zmienił: wybór wersji docelowej jest teraz **łatwiejszy**,
+   bo trzy z pięciu spornych delt mają większość 2:1 na rzecz wariantu utwardzonego,
+   a jedynym plikiem wdrożonym na hosting jest `cron/shoper_fetch_products.php`.
+
+3. **`SAFETY_LIMIT = 20` przeniesiony do zdjęć bez ponownego wyprowadzenia.**
+   Podmiana zdjęć to rutynowa operacja handlowa, nie anomalia. Podmiana w ≥21
+   produktach między dwoma reconciliation da STOP kodem `5`, a plik jednocześnie
+   zakazuje podnoszenia limitu i nie definiuje innej ścieżki wyjścia.
+
+4. **Produkt `6544` jest zamrożony bezterminowo.** Żyje w `src_shoper_products`
+   (`source_state = 'present'`), ale jego jedyny stock `6973` jest `missing`,
+   więc builder pomija go w każdym przebiegu. Allowlista pochodzi z
+   `src_shoper_products.data_json`, więc dla wycofanego **wariantu** zamrożenie
+   rozwiąże się po następnym sweepie produktów — dla wycofanego **stocku głównego**
+   takiej ścieżki nie ma. Jedynym sygnałem jest jeden `warn` na przebieg;
+   nic nie liczy, ile przebiegów produkt jest zamrożony.
+   Dziś promień rażenia zerowy: `products.stock = 0`, brak wpisu w `alg_offers`.
+
+5. **Pułapka kolejności deployu.** `cron/shoper_build_products.php:280` czyta teraz
+   `source_state` ze `src_shoper_product_stocks`. Wdrożenie tego pliku na hosting
+   **przed** migracją DDL tej tabeli wywróci **cały** build (`Unknown column`),
+   a nie pojedynczy produkt. Repo nie ma wersjonowania schematu, a deploy jest
+   ręcznym uploadem.
+
+6. **Zero testów wersjonowanych w gałęzi.** Doszły trzy funkcje czyste
+   (`shoper_images_validate_page`, `shoper_images_redact_preview`,
+   `shoper_images_redact_url`), dwie z nich bezpieczeństwa, plus nowa gałąź
+   decyzyjna w builderze. W `tests/` nie ma ani jednego pliku ich dotyczącego.
+
+7. **Ścieżki nigdy niewykonane na żywych danych.** `suspect` ma populację `0`
+   w obu encjach, więc branch `suspect`, `undefined`, przekroczenie `D5`,
+   `COVERAGE_DROP`, `HARD_CAP`, `WATCHDOG`, `DUPLICATE_IDS`, `SKIPPED_ITEMS`
+   i `BLOCKED_HTML` są dziś zweryfikowane wyłącznie przez review i lint.
+
+Ostrzeżenie nadal obowiązujące:
 
 NIE WOLNO usunąć allowlisty `$.stock.stock_id` + `$.options[]`
 w `cron/shoper_build_products.php`, uznając, że sweep ją zastępuje.
 Inaczej błąd ceny wróci. Test regresji: `5116`.
 
-Pozycja otwarta, przeniesiona do Etapu B:
-
-- bezpieczny mechanizm dry-runu na koncie read-only — dziś nie istnieje
-
-Wdrożenie `cron/shoper_reconcile_products.php` na hosting jest osobną pozycją
-kolejki (`4b` w `docs/06_BACKLOG_NOW.md`), a nie częścią zakresu sweepu stocków.
-
 Dalsza kolejność:
 
-- Etap B stocków — reconciliation; dopiero po DWÓCH kompletnych runach
-- ekstrakcja wspólnej warstwy sync-run do `lib/` — PRZED sweepem zdjęć
-- sweep zdjęć
+- filtr martwych zdjęć w builderze (blocker przed rebuildem i Allegro)
+- ekstrakcja wspólnej warstwy sync-run do `lib/` — pozycja 2 wyżej
+- wyrównanie trzech kopii reconcilera — pozycja 1 wyżej
 - PATCH 3 (`products.availability_status`, `6672` / `6675`, sierota `6321`, zerowanie stocku jako reguła buildera)
-- pełny fetch stocków i zdjęć przed rebuildem `products`
+- pełny fetch produktów (domknie sieroty `6949` / `6950`), potem rebuild `products`
 - wznowienie manualnego smoke testu (po PATCH 3)
+- wdrożenie na hosting — osobna decyzja, obowiązuje `Zasada przy przyszłym deployu`
+  oraz pozycja 5 wyżej
 
 Poza tą ścieżką, jako osobna warstwa:
 

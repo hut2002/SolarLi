@@ -13,26 +13,36 @@ Każdy blok danych ma podaną datę weryfikacji.
 
 Jeden następny krok:
 
-**Sweep STOCKS — PLAN Etapu B (nie implementacja)**
+**Filtr martwych zdjęć w `cron/shoper_build_products.php` — najpierw PLAN**
 
-Etap A jest zakończony w statusie `RUNTIME TESTED / PASS — NOT DEPLOYED`.
-Migracja DDL wykonana `2026-08-17`, runy `6` i `7` zaliczone.
+Fundament RAW jest domknięty dla trzech tabel objętych P1: produkty (PATCH 1 + 2),
+stocki (Etap A + B), zdjęcia (sweep + reconciliation). Wszystko scalone
+`2026-08-18` na gałęzi `feat/shoper-foundation`, nic nie wypchnięte, nic nie wdrożone.
 
-Warunek wejścia do Etapu B **jest spełniony**: `R0 = 7`, `R1 = 6`, oba `complete`,
-ta sama encja i to samo źródło.
+Dlaczego akurat ta pozycja jest pierwsza: to jedyna, która blokuje **końcowy rebuild**
+i **Allegro**. Zmierzone `2026-08-18`: `10` martwych `gfx_id` siedzi dziś w
+`products.raw_json`, a dla pięciu produktów martwe zdjęcie jest **pierwsze na liście**
+i ma `is_main = 1`.
 
-Dlaczego mimo to najpierw plan, a nie kod: przed implementacją trzeba rozstrzygnąć
-blocker architektoniczny — samo oznaczenie `source_state` nie wystarczy, dopóki
-`cron/shoper_build_products.php` czyta obecność wiersza, a nie jego stan.
-Szczegóły: pozycja `5. Sweep STOCKS`, sekcja o produkcie `6544`.
+Dlaczego najpierw plan, a nie kod — trzy rzeczy do rozstrzygnięcia przed implementacją:
 
-Szczegóły i kryteria: sekcja `KOLEJKA FUNDAMENTÓW`, pozycja `5. Sweep STOCKS`.
+1. `source_hash` nie widzi `source_state`, więc tryb `refresh` uzna produkty
+   za niezmienione; dodanie filtra zmieni hash i wymusi rebuild, ale to trzeba
+   potwierdzić, a nie założyć,
+2. produkty `6544`, `6672`, `6675` są skipowane z powodu `stale_stock_rows`
+   **zanim** builder dojdzie do zdjęć — filtr ich nie obejmie,
+3. co zrobić z `is_hidden` (kolumna pobierana i nieużywana) oraz jak deterministycznie
+   wybrać zdjęcie główne, gdy po odfiltrowaniu zostaje więcej niż jeden `is_main = 1`.
 
-PATCH 2 jest zakończony w statusie `LOCAL TESTED / PASS — NOT DEPLOYED` —
-patrz sekcja `ZROBIONE`, pozycja `4`.
+Szczegóły i pomiary: `docs/00_CURRENT_STATE.md`, sekcja „Zdjęcia".
 
-Wdrożenie PATCH 2 na hosting jest osobną pozycją kolejki
-(`KOLEJKA FUNDAMENTÓW`, pozycja `4b`), a nie częścią zakresu sweepu stocków.
+Pozycje otwarte wyniesione z review integracji `2026-08-18` — sekcja
+`BŁĘDY / DO SPRAWDZENIA`, pozycje o rozjeździe trzech kopii reconcilera,
+wyzwalaczu ekstrakcji, `SAFETY_LIMIT` dla zdjęć, zamrożonym produkcie `6544`
+i kolejności deployu wobec migracji DDL.
+
+Wdrożenie czegokolwiek na hosting jest osobną decyzją i osobną bramką —
+patrz `4b` oraz `Zasada przy przyszłym deployu`.
 
 ---
 
@@ -703,18 +713,58 @@ dla pierwszego runu, z uzasadnieniem i datą.
 
 Status:
 
-**GOTOWY DO ZAPLANOWANIA — warunek wejścia spełniony `2026-08-17`**
+**RUNTIME TESTED / PASS — NOT DEPLOYED** (`zweryfikowano: 2026-08-18`)
+
+Plik: `cron/shoper_reconcile_product_stocks.php`, `521` linii, commit `62fbaca`.
+Łatka buildera: commit `fab89db`.
+
+Wynik apply (`sys_logs` id `981`, `2026-08-18 01:35:42`):
 
 ```
-R0 = 7  (2026-08-17 23:05:48)   complete   distinct_seen 1267
-R1 = 6  (2026-08-17 22:36:58)   complete   distinct_seen 1267
+R0 = 7   R1 = 6
+
+present   1267
+suspect      0
+missing      6   -> 5329, 5669, 5721, 6973, 7101, 7104
+undefined    0
+
+przejsc stanu: 6   (limit D5 = 20)
 ```
 
-Predykat wyboru runów z PATCH 2 — `status='complete' AND source='shoper'
-AND entity='product_stocks'`, sortowanie po `id` malejąco — zwróci dokładnie te dwa.
+Wynik pokrył się co do rekordu z symulacją read-only wykonaną przed implementacją
+(zapisaną niżej — zostawiona świadomie, bo pokazuje, że prognoza była trafna).
 
-**Nie zaczynać od kodu.** Najpierw plan, bo blocker architektoniczny niżej
-musi być rozstrzygnięty przed implementacją, a nie w jej trakcie.
+- [x] reconciliation stocków (odpowiednik PATCH 2, klasyfikacja trójstanowa R0/R1)
+- [x] rozstrzygnąć blocker `6544` / `6973` — rozstrzygnięty w builderze, patrz niżej
+- [ ] ustalić bezpieczny mechanizm dry-runu na koncie read-only — **nadal otwarte**;
+      skrypt ładuje `config.php`, więc Claude Code nie może go uruchomić.
+      Wszystkie uruchomienia wykonał operator
+- [ ] rozstrzygnąć próg `min_coverage_ratio` dla stocków — **nadal otwarte**
+- [ ] rozstrzygnąć `products_min_coverage_ratio` — **nadal otwarte**
+
+##### Rozstrzygnięcie blockera `6544` / `6973`
+
+Builder czyta `source_state` stocków z allowlisty i traktuje `missing` jak brak
+wiersza, z jedną różnicą: nowy powód skipu (`stale_stock_rows`) **nie przerywa**
+trybu `build`. Powód zapisany w kodzie — stan `missing` jest lepki, więc `break`
+zatrzymałby postęp trybu `build` na tym produkcie na stałe.
+
+Reakcja wyłącznie na `missing`. `suspect` i wartość nieznana traktowane
+zachowawczo jak `present`.
+
+Dowód runtime (`sys_logs`, rebuild `2026-08-18 02:07`–`02:12`):
+
+```
+id 1025  produkt 6544  reason=stale_stock_rows:6973
+id 1028  produkt 6672  reason=stale_stock_rows:7101
+id 1029  produkt 6675  reason=stale_stock_rows:7104
+```
+
+Rebuild nie przerwał się i doszedł do `NO_WORK` (id `1037`).
+Regresja `5116`: `purchase_price_net = 4.05`, `stock = 0` — bez zmian.
+
+Zapis poniżej pochodzi sprzed implementacji i jest zachowany jako kontekst
+historyczny.
 
 ##### Klasyfikacja przy obecnym stanie — symulacja read-only
 
@@ -878,32 +928,71 @@ Odwrotny profil ryzyka: false positive przy reconciliation stocków nie psuje ce
 
 Status:
 
-**DO ZROBIENIA**
+**RUNTIME TESTED / PASS — NOT DEPLOYED** (`zweryfikowano: 2026-08-18`)
 
-Potwierdzone (`zweryfikowano: 2026-08-16`):
+Zapis z `2026-08-16` o `0` wystąpieniach `sys_sync_runs` w fetcherze zdjęć
+jest **nieaktualny**.
 
-`sys_sync_runs` i `last_seen_run_id` występują w `0` miejscach w
-`cron/shoper_fetch_product_images.php`.
-
-Stan danych (`zweryfikowano: 2026-08-16`):
+Pliki (commit `76876d2`):
 
 ```
-src_shoper_product_images   1436 rekordow, ostatni fetch 2026-08-11 21:43:47
+cron/shoper_fetch_product_images.php       przepisany (+869/-112)
+cron/shoper_reconcile_product_images.php   nowy, 505 linii
+config.example.php                         klucze images_*
 ```
 
-- [ ] utwardzić pełny cykl fetchu zdjęć
-- [ ] stempel runu na rekordach
-- [ ] reconciliation zdjęć
+- [x] migracja DDL `src_shoper_product_images` — wykonana przez operatora,
+      obie kolumny zweryfikowane read-only
+- [x] utwardzić pełny cykl fetchu zdjęć
+- [x] stempel runu na rekordach
+- [x] dwa kompletne runy — `8` i `9`, oba `complete`
+- [x] reconciliation zdjęć — apply `2026-08-18 02:40:43`, `sys_logs` id `1040`
+- [ ] wdrożenie na hosting — osobna pozycja, obowiązuje `Zasada przy przyszłym deployu`
 
-Sweep ma używać tego samego `sys_sync_runs` i tego samego kontraktu `(cycle_id, source, entity)` co dla produktów — bez nowego mechanizmu.
+Runy:
 
-Znane stare zdjęcia w RAW dotyczą między innymi produktów:
+```
+id 8   143 strony   1428/1428   327 s   baseline raw_count_fallback 1436
+                                        coverage 0.9944   count_mismatch false
+id 9   143 strony   1428/1428   323 s   baseline last_complete_run (run 8) 1428
+                                        coverage 1.0      count_mismatch false
+```
 
-`5141`, `5326`, `6837`, `6844`, `6845`.
+Obie ścieżki baseline przetestowane. `sys_logs`: dokładnie `+2` wpisy (`1038`, `1039`).
 
-Są też zdjęcia pozostałe po usuniętych produktach.
+Ostrzeżenie zapisane przed sweepem — bramka pokrycia liczona z `COUNT(*)`
+zawierającego rekordy martwe — **nie zmaterializowało się**: `1428` wobec progu
+`1292`, zapas `136` rekordów.
 
-`przeniesione z wcześniejszego checkpointu, nie re-weryfikowane`
+Reconciliation:
+
+```
+present 1428   suspect 0   missing 10   undefined 0
+```
+
+Zestaw kontrolny wyszedł na `10`, a nagłówek skryptu zapowiadał `9`. Nadwyżka to
+`gfx 8202` produktu `6544`. Rozliczenie arytmetyczne (`2026-08-18`, read-only):
+
+```
+RAW przed sweepem  1436  + 2 nowe (8797->6949, 8798->6950)  = 1438 = rows_all
+1438 - 1428 distinct_seen = 10 bez stempla = 9 z prognozy + 8202
+```
+
+Różnica domyka się co do jednego rekordu. `8202` to jedyne zdjęcie produktu `6544`,
+którego jedyny stock `6973` również przestał być zwracany — `fetched_at` obu
+z `2026-08-11`. Produkt zniknął ze źródła w obu warstwach spójnie.
+Decyzja: **PASS, realna zmiana w źródle.** Nagłówek skryptu poprawiony
+`2026-08-18` (`9` -> `10`, z rozliczeniem i zastrzeżeniem proceduralnym).
+
+- [ ] przy następnym `--apply` przywrócić kolejność pierwotną:
+      dry-run -> rozliczenie różnicy wobec listy w nagłówku -> apply.
+      Tym razem rozliczenie powstało PO apply, wbrew własnej regule skryptu
+
+Stare zdjęcia po podmianie dotyczą produktów `5141`, `5326`, `6837`, `6844`, `6845` —
+**zmierzone, nie przeniesione z checkpointu**. Zdjęcia po produktach nieobecnych
+w źródle: `6321`, `6544`, `6672`, `6675`.
+
+Konsument tej informacji nie istnieje — patrz `TERAZ`, filtr zdjęć w builderze.
 
 ---
 
@@ -1034,7 +1123,21 @@ Ta lista jest listą źródłową. `docs/00_CURRENT_STATE.md` ma zawierać jej s
 - [ ] decyzja o koncie Allegro — obecnie świadomie odłożona
 - [ ] naprawa sinków sekretów w kodzie przy odbudowie
 - [ ] wyniesienie katalogu aplikacji poza docroot
-- [ ] bramka CLI (`php_sapi_name`) we wszystkich skryptach `cron` / `scripts` / `tests`
+- [ ] bramka CLI (`php_sapi_name`) we wszystkich skryptach `cron` / `scripts` / `tests`.
+      Stan `2026-08-18`: `5` plików ma bramkę. **Nie ma jej
+      `cron/shoper_build_products.php`**, który zapisuje do `products`
+- [ ] `cron/shoper_build_products.php:608-609` wypisuje na stdout `getMessage()`
+      **oraz `getTraceAsString()`**. Przy awarii połączenia ramka `#0` trace'u to
+      `PDO->__construct(...)`, a PHP wypisuje argumenty skalarne ucięte do 15 znaków —
+      czyli użytkownika bazy i **prefiks hasła**. Zależy od `zend.exception_ignore_args`,
+      którego wartości na hostingu **nikt nie zmierzył** (lokalnie `Off`, czyli
+      argumenty SĄ wypisywane). To pozycja mocniejsza niż analogiczna dla
+      `cron/shoper_fetch_products.php`, gdzie chodzi o samą treść wyjątku.
+      Wzorzec poprawki gotowy w `cron/shoper_fetch_product_images.php:878-888`.
+      `zweryfikowano: 2026-08-18`
+- [ ] zmierzyć `zend.exception_ignore_args` na hostingu — tym samym wywołaniem,
+      którym pójdzie cron. Bez tego waga pozycji wyżej pozostaje **nieznana**,
+      a nie niska. Łączy się z pozycją o `PHP_SAPI` niżej
 - [ ] znaleźć i usunąć istniejące artefakty zawierające tokeny — lokalnie i na hostingu.
       Potwierdzony lokalnie: `logs/allegro_auth.log` (istnieje, zweryfikowano 2026-08-17).
       Sinki zapisu: `lib/allegro_auth_finish.php`, `scripts/auth/allegro_auth_finish.php`,
@@ -1091,6 +1194,11 @@ Ta lista jest listą źródłową. `docs/00_CURRENT_STATE.md` ma zawierać jej s
       `scripts/healthcheck/shoper_ping.php`.
       Poprawka w jednym pliku nie zamyka wycieku i tworzy dwie konwencje maskowania
       tego samego tokenu — dlatego świadomie NIE wykonano jej przy sweepie stocków.
+      Stan `2026-08-18`: deklaracja nadal w `7` plikach, ale
+      `cron/shoper_fetch_product_images.php` **przestał ją wywoływać** — do `sys_logs`
+      idą boole `token_set` / `client_id_set` zamiast prefiksu i długości.
+      To ściśle lepsze i nie rozbija jednorazowej poprawki w pozostałych `6` miejscach.
+      Pozycja pozostaje otwarta; przy jej domykaniu użyć wariantu z fetchera zdjęć.
 - [ ] katalog `logs/` jest zasobem wrażliwym, nie tylko nieuporządkowanym:
       fetchery zapisują tam pełne komunikaty `PDOException`, w tym
       `Access denied for user '...'@'...'`. Dopóki katalog może być osiągalny
@@ -1103,10 +1211,14 @@ Ta lista jest listą źródłową. `docs/00_CURRENT_STATE.md` ma zawierać jej s
       bramka stoi przed plikiem logu i przed Loggerem. Warunek przed deployem.
 
 Stan bramki CLI (`zweryfikowano: 2026-08-17`): występuje w `2` plikach —
-`cron/shoper_reconcile_products.php` i `cron/shoper_fetch_product_stocks.php`.
+`cron/shoper_reconcile_products.php`, `cron/shoper_fetch_product_stocks.php`,
+`cron/shoper_reconcile_product_stocks.php`, `cron/shoper_fetch_product_images.php`,
+`cron/shoper_reconcile_product_images.php` (`zweryfikowano: 2026-08-18` — było `2`,
+jest `5`).
 Zapis „0 wystąpień w kodzie projektu" w sekcji `ETAP ZABEZPIECZENIA HOSTINGU`
 pochodzi z `2026-08-16` i był wtedy prawdziwy; sekcji incydentu celowo nie zmieniamy.
-Pozycja pozostaje otwarta — dwa pliki jej nie zamykają.
+Pozycja pozostaje otwarta — pięć plików jej nie zamyka, a najważniejszego
+(`cron/shoper_build_products.php`, pisarz do `products`) wśród nich nie ma.
 
 ### Zasada przy przyszłym deployu
 
@@ -1330,6 +1442,115 @@ Nie robimy teraz dużego refactoru v3.
 
 ## BŁĘDY / DO SPRAWDZENIA
 
+### Znaleziska review integracji STOCKS + IMAGES
+
+`zweryfikowano: 2026-08-18`
+
+Pięciu reviewerów (code, test, db-data, architecture, security) na gałęzi
+`feat/shoper-foundation`. Żadne z poniższych nie zostało naprawione przy okazji —
+kontrakt integracji zabraniał zmian kodu wykonywalnego poza merge.
+
+#### 1. Rozjazd zabezpieczeń w `shoper_reconcile_product_images.php` — NIEROZWIĄZANE
+
+Zgłoszone niezależnie przez trzech reviewerów. Potwierdzone odczytem obu plików.
+
+```
+cron/shoper_reconcile_product_images.php:453    $pdo->rollBack()   bez inTransaction()
+cron/shoper_reconcile_product_images.php:499    $lock->release()   bez try/catch
+cron/shoper_reconcile_product_stocks.php:411    ma oslone inTransaction()
+cron/shoper_reconcile_product_stocks.php:485    ma pelny hardening CronLock (3 czesci)
+```
+
+Plik stocków zapisał wprost, że obie poprawki mają trafić do wersji wspólnej,
+i ostrzegał, że przeniesienie części przywraca defekt. Plik images powstał później
+i nie ma ani jednej z nich.
+
+Skutek przy awarii: pierwotna przyczyna zastąpiona komunikatem „no active transaction",
+oraz uncaught fatal z kodem `255` zamiast `1` i stack trace na stderr
+(mechanizm: `lib/CronLock.php:32-44` — `$locked = false` dopiero po udanym
+`execute()`, więc `__destruct()` woła `release()` ponownie).
+
+Dane pozostają bezpieczne (InnoDB, rollback po stronie serwera). Traci diagnostyka.
+
+- [ ] wyrównać trzy kopie reconcilera albo wykonać ekstrakcję —
+      patrz pozycja `Ekstrakcja wspólnej warstwy sync-run`
+
+#### 2. `SAFETY_LIMIT = 20` dla zdjęć bez ponownego wyprowadzenia
+
+Limit `D5` przeniesiono z produktów i stocków wprost do zdjęć. Tam chronił przed
+ubogim sweepem. Przy zdjęciach podmiana zdjęcia to **rutynowa operacja handlowa**,
+nie anomalia: podmiana w ≥21 produktach między dwoma reconciliation da STOP kodem `5`,
+a plik jednocześnie zakazuje podnoszenia limitu i nie definiuje innej ścieżki wyjścia.
+
+- [ ] wyprowadzić próg `D5` osobno dla encji `product_images` albo zdefiniować
+      procedurę odblokowania
+
+#### 3. Produkt `6544` zamrożony bezterminowo, bez alarmu i bez samo-naprawy
+
+Żyje w `src_shoper_products` (`source_state = 'present'`, `last_seen_run_id = 5`),
+ale jego jedyny stock `6973` jest `missing`, więc builder pomija go w każdym przebiegu.
+
+Allowlista pochodzi z `src_shoper_products.data_json`, więc dla wycofanego **wariantu**
+zamrożenie rozwiąże się po następnym sweepie produktów. Dla wycofanego **stocku
+głównego** takiej ścieżki nie ma. Jedynym sygnałem jest jeden `warn` na przebieg;
+nic nie liczy, ile przebiegów produkt jest zamrożony.
+
+Dziś promień rażenia zerowy: `products.stock = 0`, brak wpisu w `alg_offers`.
+
+- [ ] ustalić, czy potrzebna jest eskalacja po N przebiegach skipu
+
+#### 4. Pułapka kolejności deployu — builder przed migracją DDL
+
+`cron/shoper_build_products.php:280` czyta `source_state` ze `src_shoper_product_stocks`.
+Wdrożenie tego pliku na hosting **przed** migracją DDL tej tabeli wywróci **cały**
+build (`Unknown column`), a nie pojedynczy produkt. Plik nie ma o tym ani słowa,
+w odróżnieniu od fetchera zdjęć, który wymagane DDL opisuje w nagłówku.
+
+Repo nie ma wersjonowania schematu, a deploy jest ręcznym uploadem.
+
+- [ ] przy deployu potwierdzić kolejność: DDL na hostingu -> weryfikacja schematu
+      -> dopiero potem `shoper_build_products.php`
+
+#### 5. Zero testów wersjonowanych w gałęzi
+
+Doszły trzy funkcje czyste — `shoper_images_validate_page`,
+`shoper_images_redact_preview`, `shoper_images_redact_url` — dwie z nich
+bezpieczeństwa, plus nowa gałąź decyzyjna w builderze, której cały sens
+to bezpieczeństwo. W `tests/` nie ma ani jednego pliku ich dotyczącego.
+
+Regresja w funkcjach redakcji będzie **cicha**. Znane ograniczenia, udokumentowane:
+redakcja literalna działa dla wartości `>= 8` znaków i jest case-sensitive.
+
+- [ ] rozstrzygnąć, czy utrwalić testy funkcji czystych w `tests/` jako pliki
+      wersjonowane (ta sama pozycja co przy walidatorze stocków)
+
+#### 6. Ścieżki nigdy niewykonane na żywych danych
+
+`suspect` ma populację `0` w obu encjach, bo między `R1` a `R0` nic nie wypadło
+z feedu. Nietknięte pozostają: branch `suspect`, `undefined`, przekroczenie `D5`,
+`COVERAGE_DROP`, `HARD_CAP`, `WATCHDOG`, `DUPLICATE_IDS`, `SKIPPED_ITEMS`,
+`BLOCKED_HTML` w nowym fetcherze zdjęć.
+
+Dziś zweryfikowane wyłącznie przez review i `php -l`. Błąd w tych gałęziach ujawni się
+przy pierwszym realnym incydencie źródła, czyli w najgorszym możliwym momencie.
+
+#### 7. Drobne, jednolinijkowe
+
+- `cron/shoper_reconcile_product_stocks.php:165` wypisuje nazwę bazy na stdout
+  **zawsze**, także w dry-run. Bliźniaczy plik zdjęć robi to poprawnie
+  (`:193-197`: na stdout tylko przy `--apply`, do pliku zawsze). Nazwa bazy
+  to nie sekret, ale jest metadaną infrastruktury, a dry-run bywa wołany z crona.
+- `cron/shoper_fetch_product_images.php:654` — `fail_curl_error` nie przechodzi
+  przez `shoper_images_redact_url()`. Sink wyłącznie do bazy.
+
+#### 8. Zagłodzenie trybu `build` odsunięte, nie usunięte
+
+`$totalUpserts > 0` pozostaje jedynym warunkiem zapisu postępu. Gdyby cała partia
+(`build_products_limit`, w szablonie `50`) składała się z samych skipów, `last_id`
+nie ruszy i następny przebieg zobaczy to samo okno. Runtime `2026-08-18` tego nie
+pokazał — build doszedł od `last_id = 0` do `NO_WORK`, trzy skipy nie zatrzymały
+postępu. Gwarancją jest jednak „co najmniej jeden upsert na partię", a nie „postęp".
+
 ### Sierota `6321`
 
 `product_id 6321` istnieje w `products`, ale nie ma wiersza w `src_shoper_products` (`zweryfikowano: 2026-08-16`).
@@ -1435,22 +1656,75 @@ czyli klucz, który stocki ignorują, a option_values na nim stoją.
 Operator, który zobaczy `FAIL reason=COVERAGE_DROP`, nie ma dziś jak odkryć,
 gdzie ten próg mieszka.
 
-- [ ] uzupełnić `config.example.php` o klucze obu sweepów, z komentarzem
-      o wartościach domyślnych
+Stan `2026-08-18`: sweep zdjęć **dołożył swoje trzy klucze**
+(`images_max_pages_hard_cap`, `images_sweep_budget_sec`, `images_min_coverage_ratio`)
+wraz z komentarzem o wartościach domyślnych oraz jawnym ostrzeżeniem, że klucze
+`products_*` i `stocks_*` w szablonie nadal **nie występują**. Szablon opisuje też,
+że `images_max_pages_per_run` jest ignorowany i trafia do `meta` jako
+`images_max_pages_per_run_ignored`.
 
-### Ekstrakcja wspólnej warstwy sync-run — PRZED sweepem IMAGES
+Pozycja pozostaje otwarta dla dwóch pozostałych encji.
 
-`zweryfikowano: 2026-08-17`
+- [ ] uzupełnić `config.example.php` o klucze sweepów `products_*` i `stocks_*`,
+      z komentarzem o wartościach domyślnych
 
-Po sweepie stocków istnieją dwie kopie tego samego kontraktu (~190 linii):
-`finalize_sync_run()`, parsowanie `--cycle-id`, rejestracja runu z prechekiem,
-wyliczenie baseline, bramka wolumenowa. IMAGES byłyby trzecią kopią.
+### Ekstrakcja wspólnej warstwy sync-run — WYZWALACZ PRZEKROCZONY
 
-Kolejność jest istotna i **nie wolno jej odwracać**: domknąć Etap A stocków ->
-przetestować runtime -> dopiero wtedy wydzielić z dwóch działających plików ->
-IMAGES pisać już na wydzielonych funkcjach. Ekstrakcja przed testem oznaczałaby,
-że pierwszy run stocków testuje naraz nową encję i zmieniony, **wdrożony na hosting**
-fetcher produktów — przy porażce nie da się rozdzielić przyczyny.
+`zweryfikowano: 2026-08-18`
+
+**Kolejność zapisana w tej pozycji nie została dotrzymana.** Wymagała ekstrakcji
+przed sweepem zdjęć; sweep zdjęć powstał jako trzecia kopia. Odnotowane jako fakt,
+nie oceniane tu jako błąd — decyzja o kolejności należała do operatora.
+
+Stan po integracji `2026-08-18`: **sześć** kopii w dwóch niezależnych osiach.
+
+```
+os 1 — sweep / finalize_sync_run
+  cron/shoper_fetch_products.php:21        <- WDROZONY NA HOSTING
+  cron/shoper_fetch_product_stocks.php:61
+  cron/shoper_fetch_product_images.php:120
+
+os 2 — reconciliation (D1-D7, SAFETY_LIMIT, klasyfikacja, transakcja)
+  cron/shoper_reconcile_products.php
+  cron/shoper_reconcile_product_stocks.php
+  cron/shoper_reconcile_product_images.php
+```
+
+Oś 2 nie była w tej pozycji przewidziana. To ok. 1400 linii przy dużej części
+wspólnej logiki, w tym **bramek bezpieczeństwa danych** (`D5`, `D7`).
+
+Kopie **już się rozjechały**, w obie strony (`zweryfikowano: 2026-08-18`):
+
+```
+                                   products | stocks | images
+rollBack strzezony inTransaction        nie |   TAK  |  nie
+hardening CronLock (3 czesci)           nie |   TAK  |  nie
+LISTA_PODGLAD, ucinanie dlugich list    nie |   nie  |  TAK
+nazwa bazy na stdout                 zawsze | zawsze |  tylko --apply
+finalize_sync_run sprawdza zapis          — |   nie  |  TAK
+mkdir(logs)                            brak | w wykonaj() | przed raport()
+```
+
+Co się zmieniło w bilansie argumentów: wybór wersji docelowej jest teraz
+**łatwiejszy**, nie trudniejszy. Trzy z pięciu spornych delt osi 1 mają większość
+`2:1` na rzecz wariantu utwardzonego (`BLOCKED_HTML`, treść wyjątku do pliku,
+sygnatura 8-parametrowa), a jedynym plikiem wdrożonym na hosting — czyli jedynym
+wymagającym własnego testu — jest `cron/shoper_fetch_products.php`. Pozostałe pięć
+nie jest wdrożone, więc okno na tanią ekstrakcję jest teraz najszersze, jakie będzie.
+
+Zakres do wydzielenia — świadomie minimalny, żeby nie urosło w mini-framework:
+
+- oś 1: `finalize_sync_run()` bez `$logFile` i bez I/O, parsowanie `--cycle-id`,
+  precheck + rejestracja runu, wyliczenie baseline,
+- oś 2: wybór `R0`/`R1` oraz zapytanie klasyfikujące `D7` sparametryzowane tabelą
+  i nazwą klucza tożsamości; `SAFETY_LIMIT` jako jedna wspólna stała,
+- **zostaje w plikach encji**: walidator strony, UPSERT, tożsamość rekordu.
+
+Nie budować klasy bazowej ani hierarchii. Trzy skrypty wołające kilka funkcji.
+
+Przy ekstrakcji rozważyć, żeby `source` przestał być literałem `'shoper'`
+w sześciu plikach — nie po to, żeby budować teraz warstwę wielu dostawców,
+tylko żeby jej nie zabetonować.
 
 Pięć delt, które ekstrakcja musi rozstrzygnąć jawnie (inaczej wykonawca wybierze
 jedną wersję po cichu). Cztery z pięciu idą w kierunku stocks -> products,
@@ -1521,9 +1795,11 @@ Odpadły dwa warianty negatywne, które trzeba było wykluczyć: pole nie jest
 licznikiem strony (byłoby `25`) ani licznikiem innego zbioru (byłaby stała różnica).
 
 - [x] rozstrzygnąć semantykę `count` — potwierdzona dla encji `product_stocks`
+      **oraz `product_images`** (runy `8` i `9`, `2026-08-18`:
+      `count_reported = 1428 = distinct_seen`, `count_mismatch false` w obu)
 - [ ] zdecydować o awansie `count` na twardą bramkę `COUNT_MISMATCH`.
-      Uwaga: potwierdzenie dotyczy endpointu `product-stocks`. Dla `products`
-      i `product-images` semantyki NIE zweryfikowano — nie zakładać jej przez analogię.
+      Uwaga: potwierdzenie dotyczy endpointów `product-stocks` i `product-images`.
+      Dla `products` semantyki NADAL NIE zweryfikowano — nie zakładać jej przez analogię.
 
 ### Brak reapera dla runów `running`
 
@@ -1552,21 +1828,23 @@ odtwarzaniu crona, nie natychmiastowa regresja.
 
 - [ ] ustalić kadencję crona dla sweepów pod nowy profil obciążenia API
 
-### Pomiar żywej liczby zdjęć PRZED pierwszym runem IMAGES
+### Pomiar żywej liczby zdjęć przed pierwszym runem IMAGES — ZAMKNIĘTE
 
-`zweryfikowano: 2026-08-17`
+`zweryfikowano: 2026-08-18`
 
-Ta sama pułapka baseline co przy stockach, ale groźniejsza. Przy braku runu
-`complete` mianownikiem bramki pokrycia jest `COUNT(*)` z tabeli RAW, w której
-siedzą także rekordy martwe. Przy stockach martwych jest `5` z `1271`, więc zapas
-do progu wynosi `123` rekordy. Przy zdjęciach `1436` wierszy zawiera stare zdjęcia
-po zmianie zdjęć **oraz** zdjęcia po usuniętych produktach — i liczba żywych
-nie jest znana.
+Ryzyko było realne, ale **nie zmaterializowało się**. Run `8` poszedł baseline'em
+`raw_count_fallback` z `COUNT(*) = 1436`, próg wyniósł `1292`, a sweep zobaczył
+`1428` pozycji — zapas `136` rekordów. Martwych okazało się `10`, nie „nieznana
+liczba".
 
-Jeżeli pierwszy run IMAGES wpadnie w `COVERAGE_DROP`, blokada będzie **trwała**:
-bez runu `complete` baseline przy kolejnej próbie znowu będzie liczbą z RAW.
+Wynik obala roboczą obawę, że `1436` wierszy zawiera dużą populację martwych zdjęć.
+Zawierało `10`.
 
-- [ ] zmierzyć żywą liczbę zdjęć PRZED pierwszym runem IMAGES, nie po
+- [x] pozycja zamknięta wynikiem runu `8`
+
+Reguła zostaje w mocy dla **kolejnych encji bez runu `complete`** (tabele wysyłkowe):
+przy pierwszym runie mianownikiem jest `COUNT(*)`, a nieudany run nie tworzy punktu
+odniesienia, więc blokada byłaby trwała.
 
 ### Brak testów logiki agregującej sweep
 
@@ -1631,13 +1909,17 @@ Uwaga: `alg_orders` zawiera dane osobowe — patrz sekcja `BEZPIECZEŃSTWO`.
 
 - dużego refactoru generatora v2
 - pełnego generatora v3
-- usuwania allowlisty stocków w `cron/shoper_build_products.php` przy okazji sweepu stocków
+- usuwania allowlisty stocków w `cron/shoper_build_products.php` — nadal aktualne;
+  sweep i reconciliation jej NIE zastępują. Test regresji: `5116`
 - warstwy `products` w ramach PATCH 2 (decyzja `D2`)
-- sweepu zdjęć równolegle ze sweepem stocków — jedna encja naraz
-- uruchamiania przez Claude Code skryptów ładujących `config.php`
-  (w tym `cron/shoper_reconcile_products.php`), także w trybie dry-run —
-  połączenie poświadczeniem z `config.php` łamie HARD RULE niezależnie od tego,
+- uruchamiania przez Claude Code skryptów ładujących `config.php` — w tym
+  `cron/shoper_reconcile_products.php`, `cron/shoper_reconcile_product_stocks.php`
+  i `cron/shoper_reconcile_product_images.php` — także w trybie dry-run.
+  Połączenie poświadczeniem z `config.php` łamie HARD RULE niezależnie od tego,
   czy cokolwiek zostanie zapisane
+- rebuildu `products` przed filtrem martwych zdjęć — utrwaliłby martwe URL-e
+  w `raw_json`, a `source_hash` niewrażliwy na `source_state` sprawi,
+  że kolejny `refresh` uzna te produkty za niezmienione
 - podnoszenia limitu D5 w reakcji na STOP — to sygnał problemu z pokryciem sweepu,
   nie za ciasny próg
 - wgrywania rekurencyjnie katalogu projektu na hosting bez sprawdzenia, co faktycznie zawiera
