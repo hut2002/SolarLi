@@ -1209,6 +1209,42 @@ Ta lista jest listą źródłową. `docs/00_CURRENT_STATE.md` ma zawierać jej s
       (`php -r 'echo PHP_SAPI;'` przez ten sam wrapper). Bramka CLI odrzuca wszystko
       poza `cli`, więc wrapper CGI zatrzymałby skrypt kodem `7` **bez żadnego śladu** —
       bramka stoi przed plikiem logu i przed Loggerem. Warunek przed deployem.
+- [ ] `getTraceAsString()` jako sink danych połączeniowych — `10` wystąpień
+      w `9` plikach (`zweryfikowano: 2026-08-19`). Dwa idą na **stdout**
+      (`cron/shoper_build_products.php:609`, `cron/products_enrich_attributes.php:711`),
+      osiem do `sys_logs`, czyli do bazy uznanej za skompromitowaną.
+
+      **Zakres zmierzony, nie założony** (sonda lokalna, PHP 8.2.12, fikcyjne
+      poświadczenie, host bez nasłuchu, `ignore_args=Off`). Ramka konstruktora
+      renderuje się tak:
+
+      ```
+      #0 ... PDO->__construct('mysql:host=127....', 'fikcyjny_user',
+                              Object(SensitiveParameterValue), Array)
+      #1 ... Db->__construct(Array)
+      ```
+
+      Czyli **hasło NIE wycieka** — PHP 8.2+ oznacza ten parametr
+      `#[\SensitiveParameter]`, więc `getTraceAsString()` renderuje
+      `Object(SensitiveParameterValue)` niezależnie od długości hasła.
+      Wcześniejsza hipoteza „hasło w całości, jeżeli ma poniżej 16 znaków"
+      jest **obalona dla PHP 8.2+**.
+
+      Wyciekają natomiast: **użytkownik bazy w całości** oraz **prefiks DSN
+      z nazwą hosta** (obcięty do 15 znaków). To ta sama klasa danych co
+      w istniejącej pozycji o treści wyjątku na stdout — mniejsza waga
+      niż hasło, ale niezerowa.
+
+      Zastrzeżenie: ochrona zależy od wersji PHP. Na PHP < 8.2 hasło
+      renderowałoby się normalnie. Wersji interpretera na hostingu
+      **nie zweryfikowano** — docs odwołują się do `php83`, co byłoby bezpieczne,
+      ale to nie jest to samo co pomiar.
+- [ ] uzupełnić „Zasadę przy przyszłym deployu" o pliki `*.md` z katalogu
+      **głównego** repo. Lista wykluczeń wymienia `docs/`, `CLAUDE.md`, `.claude/`,
+      `logs/`, `database/`, `config.php`, ale nie obejmuje `HANDOFF_*.md`
+      ani `TO_COORDINATOR_*.md`, które leżą w rootcie i niosą dokładnie ten sam
+      typ treści — m.in. gotowy opis niezamkniętych podatności
+      (`zweryfikowano: 2026-08-19`).
 
 Stan bramki CLI (`zweryfikowano: 2026-08-17`): występuje w `2` plikach —
 `cron/shoper_reconcile_products.php`, `cron/shoper_fetch_product_stocks.php`,
@@ -1450,30 +1486,126 @@ Pięciu reviewerów (code, test, db-data, architecture, security) na gałęzi
 `feat/shoper-foundation`. Żadne z poniższych nie zostało naprawione przy okazji —
 kontrakt integracji zabraniał zmian kodu wykonywalnego poza merge.
 
-#### 1. Rozjazd zabezpieczeń w `shoper_reconcile_product_images.php` — NIEROZWIĄZANE
+#### 1. Rozjazd zabezpieczeń w `shoper_reconcile_product_images.php` — ROZWIĄZANY W DWÓCH TRZECICH `2026-08-19`
 
 Zgłoszone niezależnie przez trzech reviewerów. Potwierdzone odczytem obu plików.
 
+Stan sprzed poprawki — kotwice liniowe **w wersji `f042eaa`**:
+
 ```
-cron/shoper_reconcile_product_images.php:453    $pdo->rollBack()   bez inTransaction()
-cron/shoper_reconcile_product_images.php:499    $lock->release()   bez try/catch
+cron/shoper_reconcile_product_images.php:475    $pdo->rollBack()   bez inTransaction()
+cron/shoper_reconcile_product_images.php:523    $lock->release()   bez try/catch
 cron/shoper_reconcile_product_stocks.php:411    ma oslone inTransaction()
-cron/shoper_reconcile_product_stocks.php:485    ma pelny hardening CronLock (3 czesci)
+cron/shoper_reconcile_product_stocks.php:485-518 ma pelny hardening CronLock (3 czesci)
 ```
+
+Kotwica wzorca musi być ZAKRESEM `485-518`, nie pojedynczą linią. Linia `497` to
+`if ($lock !== null) {`, czyli początek `finally` — część `(b)` `unset($e)` siedzi
+w `485` i wypadłaby poza kotwicę. Wskazywanie 2 z 3 części akurat w pozycji, która
+ostrzega przed rozdzielaniem części, jest samo w sobie tą pułapką.
+
+Poprzedni zapis podawał `images:453` i `:499`. Pierwsza liczba pochodziła sprzed
+commita `f042eaa`, który rozszerzył nagłówek pliku o 22 linie; druga była numerem
+z pliku **stocków**, nie z images. Opis defektu był merytorycznie poprawny —
+nieaktualne były wyłącznie kotwice. Poprawione `2026-08-19`.
 
 Plik stocków zapisał wprost, że obie poprawki mają trafić do wersji wspólnej,
 i ostrzegał, że przeniesienie części przywraca defekt. Plik images powstał później
-i nie ma ani jednej z nich.
+i nie miał ani jednej z nich.
 
 Skutek przy awarii: pierwotna przyczyna zastąpiona komunikatem „no active transaction",
 oraz uncaught fatal z kodem `255` zamiast `1` i stack trace na stderr
 (mechanizm: `lib/CronLock.php:32-44` — `$locked = false` dopiero po udanym
 `execute()`, więc `__destruct()` woła `release()` ponownie).
 
-Dane pozostają bezpieczne (InnoDB, rollback po stronie serwera). Traci diagnostyka.
+Dane pozostawały bezpieczne (InnoDB, rollback po stronie serwera). Traciła diagnostyka.
 
-- [ ] wyrównać trzy kopie reconcilera albo wykonać ekstrakcję —
-      patrz pozycja `Ekstrakcja wspólnej warstwy sync-run`
+**Rozwiązanie** (gałąź `feat/images-reconciler-hardening`, `2026-08-19`):
+obie osłony przeniesione do pliku images wraz z uzasadnieniem w miejscu użycia.
+Poziom dowodu: `php -l` PASS oraz runtime PASS **na harnessie** odtwarzającym
+strukturę ramek — nie na samym pliku, który ładuje `config.php`.
+
+```
+harness, PHP 8.2.12, zend.exception_ignore_args = Off
+  bez zadnej z trzech czesci      exit 255, dwa uncaught fatal
+  sam try/catch wokol release()   exit 255, fatal z __destruct()
+  komplet (a)+(b)+(c)             exit 1, zero sladu
+  rollBack bez oslony             "There is no active transaction"
+  rollBack z oslona               pierwotna przyczyna przezywa
+```
+
+Znany koszt tej zmiany, zmierzony `2026-08-19` i **nieopisany wcześniej**:
+blok `finally` wykonuje się także po `return 0`. Gdy połączenie padnie już PO
+udanym commicie, przed zmianą był `uncaught fatal` i exit `255` mimo poprawnego
+zapisu; po zmianie jest exit `0` i **zero śladu** — ani na stderr, ani w pliku logu.
+Kod wyjścia jest merytorycznie poprawny, ale sygnał o padzie połączenia ginie.
+Świadomie nie dopisano logowania: bliźniak stocków ma identyczny niemy `catch`,
+a celem taska było wyrównanie kopii, nie stworzenie nowej delty.
+
+- [x] wyrównać `shoper_reconcile_product_images.php` z wzorcem stocków
+- [ ] `cron/shoper_reconcile_products.php` nadal nie ma żadnej z dwóch osłon —
+      osobna decyzja, plik ma status `LOCAL TESTED / PASS` i stoi w kolejce deployu
+- [ ] ekstrakcja wspólnej warstwy **pozostaje otwarta** — patrz pozycja
+      `Ekstrakcja wspólnej warstwy sync-run`. Punktowe wyrównanie dwóch kopii
+      jej nie zastępuje
+- [ ] rozstrzygnąć nieme `catch` w `finally` — dla OBU kopii naraz, przy ekstrakcji
+
+#### 1b. Naprawa u źródła w `lib/CronLock.php` — NIEROZSTRZYGNIĘTA
+
+`zweryfikowano: 2026-08-19`
+
+Pozycja wyniesiona z review architektonicznego. Do tej pory ta wiedza istniała
+**wyłącznie** w nagłówku `cron/shoper_reconcile_product_stocks.php:76-78` — czyli
+w pliku przewidzianym do rozpuszczenia przy ekstrakcji. Zniknęłaby dokładnie wtedy,
+gdy staje się wykonalna.
+
+Obejście lokalne `(a)+(b)+(c)` pokrywa `2` z `12` miejsc użycia `CronLock`
+(`zweryfikowano: 2026-08-19`, `grep 'new CronLock'` — 12 plików):
+
+```
+cron/shoper_fetch_products.php          <- WDROZONY NA HOSTING, brak jawnego release()
+cron/shoper_fetch_product_stocks.php    <- brak jawnego release()
+cron/shoper_fetch_product_images.php    <- brak jawnego release()
+cron/shoper_fetch_option_values.php     <- brak jawnego release()
+cron/shoper_fetch_producers.php         <- brak jawnego release()
+cron/shoper_build_products.php
+cron/products_enrich_attributes.php
+cron/shoper_reconcile_products.php
+cron/shoper_reconcile_product_stocks.php   <- osloniety
+cron/shoper_reconcile_product_images.php   <- osloniety
+lib/shoper_ping.php
+scripts/healthcheck/shoper_ping.php
+```
+
+W **żadnym z pięciu fetcherów nie ma jawnego `$lock->release()`**
+(`zweryfikowano: 2026-08-19`, `grep` po `cron/shoper_fetch_*.php` — zero trafień).
+Ich jedyną ścieżką zwolnienia blokady jest destruktor — czyli dokładnie ta,
+która rzuca. Obejścia lokalnego nie da się tam zastosować, bo nie ma czego owinąć.
+Profil ryzyka jest przy tym odwrotny do reconcilerów: fetcher stocków to 51 stron
+i ok. 150 s na żywym połączeniu, reconciler to jeden `SELECT` i jeden `UPDATE`.
+
+Minimalna naprawa u źródła (`lib/CronLock.php:41-44`):
+
+```php
+public function __destruct()
+{
+    try { $this->release(); } catch (\Throwable $ignorowany) {}
+}
+```
+
+Naprawia 12 miejsc naraz. Ścieżka szczęśliwa nie zmienia się o bit — gałąź działa
+wyłącznie wtedy, gdy destruktor i tak by rzucił. Po naprawie u źródła komplet
+`(a)+(b)+(c)` w obu reconcilerach staje się **zbędny** (~60 linii komentarza
+i 20 linii sterowania do usunięcia), a testowalność przenosi się z kruchej
+struktury ramek wywołania do jednej klasy.
+
+Wariant alternatywny z nagłówka stocków — `$locked = false` PRZED `execute()` —
+jest **gorszy**: przy błędzie zapytania innym niż zerwane połączenie oznaczyłby
+blokadę jako zwolnioną, choć MySQL nadal ją trzyma. To zmiana kontraktu klasy,
+a `try/catch` w `__destruct()` nią nie jest.
+
+- [ ] rozstrzygnąć naprawę u źródła; jeżeli odrzucona — zapisać uzasadnienie i datę,
+      inaczej za trzy miesiące nikt nie odtworzy, że alternatywa była rozważana
 
 #### 2. `SAFETY_LIMIT = 20` dla zdjęć bez ponownego wyprowadzenia
 
@@ -1693,17 +1825,40 @@ os 2 — reconciliation (D1-D7, SAFETY_LIMIT, klasyfikacja, transakcja)
 Oś 2 nie była w tej pozycji przewidziana. To ok. 1400 linii przy dużej części
 wspólnej logiki, w tym **bramek bezpieczeństwa danych** (`D5`, `D7`).
 
-Kopie **już się rozjechały**, w obie strony (`zweryfikowano: 2026-08-18`):
+Kopie **już się rozjechały**, w obie strony (`zweryfikowano: 2026-08-18`,
+dwa pierwsze wiersze zaktualizowane `2026-08-19`):
 
 ```
                                    products | stocks | images
-rollBack strzezony inTransaction        nie |   TAK  |  nie
-hardening CronLock (3 czesci)           nie |   TAK  |  nie
+rollBack strzezony inTransaction        nie |   TAK  |  TAK
+hardening CronLock (3 czesci)           nie |   TAK  |  TAK
 LISTA_PODGLAD, ucinanie dlugich list    nie |   nie  |  TAK
 nazwa bazy na stdout                 zawsze | zawsze |  tylko --apply
 finalize_sync_run sprawdza zapis          — |   nie  |  TAK
 mkdir(logs)                            brak | w wykonaj() | przed raport()
 ```
+
+**Liczba kopii NIE jest kryterium wyboru wariantu docelowego.** `zweryfikowano: 2026-08-19`
+
+Argument o „większości 2:1 na rzecz wariantu utwardzonego" opisuje stan liczbowy,
+ale nie wolno go awansować na regułę decyzyjną. Kontrprzykłady są w tabeli wyżej:
+
+```
+nazwa bazy na stdout                 zawsze | zawsze | tylko --apply   <- lepszy wariant ma 1:2
+LISTA_PODGLAD, ucinanie dlugich list    nie |   nie  |  TAK            <- lepszy wariant ma 1:2
+finalize_sync_run sprawdza zapis          — |   nie  |  TAK            <- 1:1, brak wiekszosci
+```
+
+W pierwszym wierszu wariant bezpieczniejszy — nazwa bazy na stdout wyłącznie przy
+`--apply`, bo stdout crona bywa mailowany plaintextem — jest w mniejszości.
+Reguła większości, zastosowana konsekwentnie, wybrałaby tu wariant gorszy.
+
+Obowiązująca reguła: **przy każdej delcie wygrywa wariant bardziej fail-closed
+i mniej ujawniający, niezależnie od liczby kopii.** Odstępstwo wymaga zapisanego
+uzasadnienia.
+
+Druga korekta: wyrównanie zdjęć ze stockami z `2026-08-19` **podniosło** koszt
+ekstrakcji (więcej linii do scalenia), a nie obniżyło. Pilność nie spadła.
 
 Co się zmieniło w bilansie argumentów: wybór wersji docelowej jest teraz
 **łatwiejszy**, nie trudniejszy. Trzy z pięciu spornych delt osi 1 mają większość

@@ -116,6 +116,17 @@ wcześniejszy zapis „lint niewykonalny lokalnie" był błędem.
 Nic z tej gałęzi **nie jest wypchnięte** i **nie jest wdrożone**.
 `origin/feat/v3-product-attributes-1b2` nadal wskazuje `10c814a`.
 
+### Gałąź hardeningu reconcilera zdjęć
+
+`zweryfikowano: 2026-08-19`
+
+`feat/images-reconciler-hardening`, odbita dokładnie z `f042eaa`.
+
+Zakres: wyłącznie domknięcie pozycji `1` z listy „Pozycje otwarte, wyniesione
+z review integracji" niżej — dwa zabezpieczenia w `cron/shoper_reconcile_product_images.php`.
+Zero zmian w `lib/CronLock.php`, w builderze i w pozostałych reconcilerach.
+Bez push, bez deployu, bez zapisu do bazy.
+
 ---
 
 ## Etap bezpieczeństwa
@@ -240,6 +251,12 @@ Skrót kompletnej listy:
   `PDOException`; w repo nie ma ani jednego `.htaccess`
 - sprawdzić `PHP_SAPI` dokładnie tym wywołaniem, którym pójdzie cron —
   wrapper CGI zatrzymałby skrypt bez żadnego śladu
+- `getTraceAsString()` jako sink danych połączeniowych — `10` wystąpień w `9` plikach,
+  dwa na stdout. Zmierzone `2026-08-19`: hasło NIE wycieka (PHP 8.2+ oznacza
+  parametr `#[\SensitiveParameter]`), wycieka użytkownik bazy i prefiks DSN.
+  Ochrona zależy od wersji PHP na hostingu, której nie zweryfikowano
+- uzupełnić „Zasadę przy przyszłym deployu" o pliki `*.md` z katalogu głównego repo
+  (`HANDOFF_*.md`, `TO_COORDINATOR_*.md`) — dziś nie są na liście wykluczeń
 
 Stan bramki CLI (`zweryfikowano: 2026-08-18`): `5` plików —
 `cron/shoper_reconcile_products.php`, `cron/shoper_fetch_product_stocks.php`,
@@ -1689,15 +1706,55 @@ do rozstrzygnięcia w planie: sekcja „Zdjęcia" wyżej.
 Znaleziska pięciu reviewerów, których **nie wolno** naprawiać przy okazji —
 każda jest osobną decyzją:
 
-1. **Rozjazd trzech kopii reconcilera — NIEROZWIĄZANY.**
-   `cron/shoper_reconcile_product_images.php:453` woła `$pdo->rollBack()` bez
-   sprawdzenia `inTransaction()`, a `:499-503` woła `$lock->release()` bez `try`.
-   `cron/shoper_reconcile_product_stocks.php:411` i `:485-518` mają obie osłony
-   wraz z uzasadnieniem i zapisanym wymogiem, żeby przenieść je do wersji wspólnej.
-   Skutek przy awarii: pierwotny błąd zastąpiony komunikatem „no active transaction",
-   oraz uncaught fatal z kodem `255` zamiast `1` i stack trace na stderr.
-   Dane pozostają bezpieczne (InnoDB), traci diagnostyka.
-   `zweryfikowano: 2026-08-18` — potwierdzone odczytem obu plików.
+1. **Rozjazd trzech kopii reconcilera — ROZWIĄZANY W DWÓCH TRZECICH `2026-08-19`.**
+
+   Stan zamknięty: `cron/shoper_reconcile_product_images.php` ma dziś obie osłony
+   — `rollBack()` strzeżony przez `inTransaction()` oraz trzyczęściowy hardening
+   `CronLock` (`try/catch` wokół `release()`, `unset($e)`, jawne `$lock = null`).
+   Gałąź `feat/images-reconciler-hardening`. Poziom dowodu: `php -l` PASS oraz
+   runtime PASS **na harnessie** odtwarzającym strukturę ramek, nie na samym pliku —
+   plik ładuje `config.php`, więc uruchamia go wyłącznie operator.
+
+   Zmierzone na harnessie (PHP 8.2.12), przy **obu** ustawieniach
+   `zend.exception_ignore_args` — kod od tej dyrektywy nie zależy:
+
+   ```
+   wariant                          ignore_args=Off   ignore_args=On
+   bez zadnej z trzech czesci             exit 255         exit 255
+   sam try/catch wokol release()          exit 255         exit 255
+   komplet (a)+(b)+(c)                    exit 1           exit 1
+
+   rollBack bez oslony    -> operator widzi "There is no active transaction"
+   rollBack z oslona      -> operator widzi pierwotna przyczyne
+   obie awarie naraz, bez oslon -> exit 255 + zgubiona przyczyna
+   obie awarie naraz, z oslonami -> exit 1 + pierwotna przyczyna
+   ```
+
+   Drugi wiersz jest powodem, dla którego części nie wolno przenosić osobno.
+
+   **Znany koszt, wcześniej nieopisany:** `finally` wykonuje się także po `return 0`.
+   Gdy połączenie padnie już PO udanym commicie, przed zmianą był `uncaught fatal`
+   i exit `255` mimo poprawnego zapisu; po zmianie jest exit `0` i **zero śladu**.
+   Kod wyjścia jest merytorycznie poprawny, ale sygnał o padzie połączenia ginie.
+   Świadomie nie dopisano logowania — bliźniak stocków ma identyczny niemy `catch`,
+   a celem było wyrównanie kopii, nie stworzenie nowej delty.
+
+   **Właściwa naprawa leży w `lib/CronLock.php`, nie w tych plikach.** Obejście
+   pokrywa `2` z `12` miejsc użycia `CronLock`, a pięć fetcherów nie woła
+   `release()` jawnie, więc ich jedyną ścieżką zwolnienia blokady jest rzucający
+   destruktor i obejścia lokalnego nie da się tam zastosować. Pozycja zapisana
+   w `docs/06_BACKLOG_NOW.md` jako `1b` — do tej pory ta wiedza istniała wyłącznie
+   w nagłówku pliku przewidzianego do rozpuszczenia przy ekstrakcji.
+
+   **Pozostaje otwarte:** `cron/shoper_reconcile_products.php` nadal nie ma żadnej
+   z tych dwóch osłon. Rozjazd trzech kopii jest domknięty tylko między stockami
+   a zdjęciami. Ten plik ma status `LOCAL TESTED / PASS` i stoi w kolejce deployu,
+   więc jego zmiana jest osobną decyzją, nie doklejką.
+
+   Poprzedni zapis tej pozycji cytował `images:453` i `:499-503`. Kotwice były
+   nieaktualne już w chwili zapisu — commit `f042eaa` rozszerzył nagłówek pliku
+   o 22 linie, przez co faktyczne miejsca to były `:475` i `:523`. Numery poprawiono
+   `2026-08-19`; sam opis defektu był merytorycznie poprawny.
 
 2. **Wyzwalacz ekstrakcji został przekroczony.**
    Backlog wymagał ekstrakcji wspólnej warstwy sync-run **przed** sweepem zdjęć.
@@ -1706,6 +1763,9 @@ każda jest osobną decyzją:
    Zmierzone wymiary rozjazdu: strzeżony `rollBack`, hardening `CronLock`,
    `mkdir(logs)`, nazwa bazy na stdout, ucinanie długich list w raporcie,
    sprawdzanie wyniku zapisu w `finalize_sync_run`.
+   Aktualizacja `2026-08-19`: dwa pierwsze wymiary zgadzają się już między stockami
+   a zdjęciami, ale **nie** z `cron/shoper_reconcile_products.php`. Ekstrakcja
+   pozostaje otwarta — punktowe wyrównanie kopii jej nie zastępuje i nie zamyka.
    Argument, który się zmienił: wybór wersji docelowej jest teraz **łatwiejszy**,
    bo trzy z pięciu spornych delt mają większość 2:1 na rzecz wariantu utwardzonego,
    a jedynym plikiem wdrożonym na hosting jest `cron/shoper_fetch_products.php`.

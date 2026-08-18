@@ -51,6 +51,21 @@ declare(strict_types=1);
  *     z 2026-08-17: rozstrzygnięcie po integracji STOCKS + IMAGES,
  *     przed końcowym rebuildem i przed wystawianiem na Allegro.
  *
+ * ZABEZPIECZENIA WYRÓWNANE Z cron/shoper_reconcile_product_stocks.php (2026-08-19).
+ * Ten plik powstał bez nich; trzech reviewerów zgłosiło rozjazd niezależnie.
+ * Dwie pozycje, każda z uzasadnieniem w miejscu użycia:
+ *   1. rollBack() strzeżony przez inTransaction()
+ *   2. domknięcie ścieżki, w której CronLock rzuca przy zwalnianiu blokady.
+ *      Składa się z TRZECH części i działa WYŁĄCZNIE w komplecie:
+ *        (a) try/catch wokół $lock->release() w bloku finally
+ *        (b) unset($e) na końcu głównego bloku catch
+ *        (c) jawne $lock = null w finally, też w try
+ * Przy ekstrakcji wspólnej warstwy OBIE pozycje mają trafić do wersji wspólnej,
+ * a przy pozycji 2 — WSZYSTKIE TRZY jej części. Przeniesienie części przywraca
+ * defekt, dając przy tym pisemne potwierdzenie, że go nie ma.
+ * cron/shoper_reconcile_products.php nadal NIE MA żadnej z nich — rozjazd
+ * trzech kopii jest domknięty tylko w dwóch trzecich.
+ *
  * ZESTAW KONTROLNY PIERWSZEGO RECONCILIATION — kryterium TOŻSAMOŚCI, nie liczby.
  *
  * WYNIK FAKTYCZNY (apply 2026-08-18 02:40:43, sys_logs id 1040): 10 rekordów, nie 9.
@@ -472,7 +487,22 @@ function wykonaj(bool $applyMode, string $logFile, float $start, ?CronLock &$loc
 
         $pdo->commit();
     } catch (Throwable $e) {
-        $pdo->rollBack();
+        // inTransaction() jest obowiazkowe: rollBack() bez aktywnej transakcji
+        // sam rzuca wyjatek, ktory ZASTAPILBY pierwotna przyczyne. Operator
+        // zobaczylby wtedy w logu "There is no active transaction" zamiast tego,
+        // co naprawde poszlo nie tak.
+        //
+        // Uczciwie o zakresie tej ochrony: NIE mamy potwierdzonego scenariusza,
+        // w ktorym flaga jest false. W szczegolnosci NIE jest to ochrona przed
+        // zerwanym polaczeniem — PDO_MySQL czyta SERVER_STATUS_IN_TRANS
+        // z ostatniego pakietu, a pakiet ERR statusow nie niesie, wiec po bledzie
+        // inTransaction() zwykle nadal zwroci true i rollBack() i tak poleci.
+        // To jest tania obrona przed KLASA przypadkow (jedno wywolanie), a nie
+        // przed konkretnym, zmierzonym mechanizmem. Nie dopisywac tu scenariusza,
+        // ktorego nikt nie zweryfikowal.
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         throw $e;
     }
 
@@ -518,9 +548,98 @@ try {
         fwrite(STDERR, "BLAD: operacja przerwana. Szczegoly w {$logFile}\n");
     }
     $exitCode = 1;
+
+    // NIE USUWAC. To nie jest "martwy unset" — bez niego blok finally nizej
+    // nie dziala.
+    //
+    // Mechanizm, dokladnie: stack trace wyjatku zapisuje WARTOSCI slotow
+    // argumentow odczytane w chwili rzutu. W tej chwili slot $lock trzyma juz
+    // obiekt CronLock, wiec trace bierze na niego WLASNY refcount — niezalezny
+    // od zmiennej $lock. Dlatego samo $lock = null w finally niczego nie zwalnia:
+    // obiekt zyje dalej w trace, jego destruktor jest odroczony do shutdownu
+    // i rzuca juz poza jakimkolwiek try.
+    //
+    // UWAGA na dwie falszywe intuicje, obie prowadza do zepsucia tego pliku:
+    //   - trace NIE trzyma referencji do zmiennej $lock, tylko sam obiekt
+    //     (zmierzone: po $lock = null argument w trace nadal ma typ CronLock),
+    //     wiec $lock = null bez tego unset() jest bezuzyteczne;
+    //   - przyczyna NIE jest przekazanie przez referencje (?CronLock &$lock).
+    //     Przekazanie przez referencje jest potrzebne z innego powodu: zeby
+    //     zakres globalny w ogole zobaczyl blokade utworzona w wykonaj().
+    //
+    // Zmierzone repro dla TEJ struktury ramek (harness ze stubem CronLock
+    // rzucajacym z release(), 2026-08-19). Kod NIE zalezy od
+    // zend.exception_ignore_args — zmierzone przy obu ustawieniach:
+    //
+    //   wariant                          ignore_args=Off   ignore_args=On
+    //   bez zadnej z trzech czesci             exit 255         exit 255
+    //   sam try/catch wokol release()          exit 255         exit 255
+    //   komplet (a)+(b)+(c)                    exit 1           exit 1
+    //
+    // Drugi wiersz jest powodem, dla ktorego czesci NIE WOLNO przenosic osobno.
+    // Przy ignore_args=Off czesc (b) jest load-bearing samodzielnie; przy On
+    // wystarczaja (a)+(c). Komplet dziala przy obu, wiec kod nie musi znac
+    // ustawienia hostingu — i nie zna.
+    unset($e);
 } finally {
+    // release() wykonuje SELECT RELEASE_LOCK, wiec przy zerwanym polaczeniu rzuca
+    // PDOException — a wyjatek z bloku finally NIE jest lapany przez ten sam try.
+    // Bez tego opakowania konczyloby sie to uncaught fatal: kod wyjscia 255 zamiast 1
+    // oraz stack trace na stderr.
+    // Uwaga na zakres: to jest blad ZAPYTANIA na istniejacym polaczeniu
+    // ("MySQL server has gone away"), a NIE blad polaczenia — komunikat
+    // "Access denied for user ..." przy NAWIAZYWANIU polaczenia produkuje
+    // new PDO(...) w lib/Db.php, a jego tresc zamyka glowny catch wyzej.
+    // Stawka jest wiec mylacy kod wyjscia i halas w logu, nie ujawnienie
+    // poswiadczen. (MySQL potrafi tez odmowic na poziomie zapytania —
+    // "UPDATE command denied to user ..." — i taki komunikat rowniez niesie
+    // uzytkownika i host. Tu jest polykany, wiec nigdzie nie trafia.)
+    //
+    // Polkniecie jest bezpieczne, bo blokada wygasa razem z sesja MySQL.
+    // TRIPWIRE: to zdanie jest prawdziwe TYLKO dlatego, ze lib/Db.php nie uzywa
+    // PDO::ATTR_PERSISTENT. Przy polaczeniu trwalym sesja przezywa proces,
+    // a polkniety blad release() zamienia sie w wyciekla blokade nazwana,
+    // ktora zablokuje kazdy kolejny przebieg kodem 6 — bez sladu w logach.
+    //
+    // UWAGA ARCHITEKTONICZNA: to jest obejscie lokalne. WLASCIWA naprawa lezy
+    // w lib/CronLock.php (try/catch w __destruct()) i dotyczy WSZYSTKICH cronow —
+    // `new CronLock` wystepuje w 12 plikach, a piec fetcherow nie wola release()
+    // jawnie, wiec ich JEDYNA sciezka zwolnienia blokady to wlasnie rzucajacy
+    // destruktor. Po naprawie u zrodla komplet (a)+(b)+(c) staje sie zbedny.
+    // Pozycja zapisana w docs/06_BACKLOG_NOW.md — nie zostawiac jej wylacznie
+    // w komentarzu pliku, ktory przy ekstrakcji zniknie.
     if ($lock !== null) {
-        $lock->release();
+        try {
+            $lock->release();
+        } catch (Throwable $ignorowany) {
+            // Swiadomie polykany: na tym etapie nie ma juz czego ratowac,
+            // a kod wyjscia musi pozostac ten ustalony wyzej.
+            //
+            // ZNANY KOSZT, zmierzony 2026-08-19: finally wykonuje sie TAKZE
+            // po return 0. Gdy polaczenie padnie juz PO udanym commicie,
+            // przed zmiana bylo: uncaught fatal i exit 255 mimo poprawnego
+            // zapisu; po zmianie jest: exit 0 i ZERO sladu — ani na stderr,
+            // ani w pliku logu. Kod wyjscia jest merytorycznie poprawny
+            // (commit sie wykonal), ale sygnal o padzie polaczenia ginie.
+            // Swiadomie NIE dopisano tu logowania: blizniak dla stockow ma
+            // identyczny niemy catch, a celem taska bylo wyrownanie kopii,
+            // nie stworzenie nowej delty. Do rozstrzygniecia przy ekstrakcji,
+            // dla obu kopii naraz.
+        }
+
+        // TRZECIA czesc mechanizmu. Dziala TYLKO razem z unset($e) w bloku catch
+        // wyzej — bez tamtego usuniecia trace nadal trzyma referencje na $lock
+        // i ponizsze przypisanie niczego nie zwalnia.
+        // Po co to w ogole: CronLock::release() ustawia $locked = false dopiero
+        // PO udanym execute() (lib/CronLock.php:36-37), wiec gdy execute() rzuci,
+        // flaga zostaje true, a CronLock::__destruct() wola release() PONOWNIE.
+        // Zniszczenie ostatniej referencji TUTAJ sprowadza destruktor do wnetrza
+        // tego try, zamiast pozwolic mu rzucic przy shutdownie.
+        try {
+            $lock = null;
+        } catch (Throwable $ignorowanyDestruktor) {
+            // j.w.
+        }
     }
 }
 
