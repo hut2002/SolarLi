@@ -1536,14 +1536,41 @@ Dziś promień rażenia zerowy: `products.stock = 0`, brak wpisu w `alg_offers`.
 
 #### 4. Pułapka kolejności deployu — builder przed migracją DDL
 
-`cron/shoper_build_products.php:280` czyta `source_state` ze `src_shoper_product_stocks`.
-Wdrożenie tego pliku na hosting **przed** migracją DDL tej tabeli wywróci **cały**
-build (`Unknown column`), a nie pojedynczy produkt. Plik nie ma o tym ani słowa,
-w odróżnieniu od fetchera zdjęć, który wymagane DDL opisuje w nagłówku.
+`cron/shoper_build_products.php` czyta `source_state` z **dwóch** tabel RAW
+(`zweryfikowano: 2026-08-19`):
+
+```
+:158   src_shoper_product_images    <- dodane przez D (0517078)
+:280   src_shoper_product_stocks    <- istniejące (fab89db)
+```
+
+Wdrożenie tego pliku na hosting **przed** migracją DDL **którejkolwiek** z nich
+wywróci **cały** build (`Unknown column`), a nie pojedynczy produkt.
+`lib/Db.php:24` ustawia `PDO::ATTR_EMULATE_PREPARES => false`, więc każde
+`prepare()` idzie na serwer od razu, a plik ma jeden `try` (`:21`) i jeden
+`catch` (`:685`) na cały przebieg — zero obsługi błędu per produkt.
+
+Moment awarii różni się między tabelami i tylko tym:
+
+```
+images   prepare przed petla (:157)  -> pada przed pierwszym produktem
+stocks   prepare leniwy w petli, cache po liczbie placeholderow (:277-285)
+                                     -> pada na pierwszym produkcie z allowlista
+```
+
+Skutek jest w obu przypadkach ten sam: wyjątek leci do głównego `catch`
+i przerywa przebieg. Plik nie ma o tym ani słowa, w odróżnieniu od fetchera
+zdjęć, który wymagane DDL opisuje w nagłówku.
 
 Repo nie ma wersjonowania schematu, a deploy jest ręcznym uploadem.
 
-- [ ] przy deployu potwierdzić kolejność: DDL na hostingu -> weryfikacja schematu
+Wcześniejsza treść tej pozycji wymieniała wyłącznie `:280` i tabelę stocków.
+Była prawdziwa do `f042eaa`; `D` dodało drugą zależność, a checklista nie została
+wtedy poszerzona. Odhaczenie samego DDL stocków **nie** jest spełnieniem warunku.
+
+- [ ] przy deployu potwierdzić kolejność: DDL **obu** tabel na hostingu
+      (`src_shoper_product_stocks` **oraz** `src_shoper_product_images`)
+      -> weryfikacja **obu** kolumn `source_state` zapytaniem read-only
       -> dopiero potem `shoper_build_products.php`
 
 #### 5. Zero testów wersjonowanych w gałęzi
