@@ -6,7 +6,7 @@ Solarli
 
 ## Ostatnia aktualizacja
 
-2026-08-18
+2026-08-20
 
 ---
 
@@ -60,9 +60,28 @@ Oba mają status **LOCAL TESTED / PASS — NOT DEPLOYED** i oba są **scalone**
 na `feat/shoper-foundation`. Wcześniejszy zapis „NOT MERGED" pochodził
 z okresu przed integracją i przestał być prawdziwy.
 
-Pełny rebuild `products` **nie został wykonany**. Będzie potrzebny później do
-runtime-verification filtra, a jego kolejność względem PATCH 3 **ustala
-koordynator** — ten dokument jej nie wyznacza. Szczegóły w sekcji „Następny krok".
+`2026-08-19`–`2026-08-20` wykonano **PATCH 3** — `products.availability_status`.
+Status: **RUNTIME TESTED / PASS — NOT DEPLOYED**. Szczegóły w sekcji
+„PATCH 3 — availability_status" niżej.
+
+Pełny rebuild `products` **został wykonany** `2026-08-20 00:12`–`00:17`, po PATCH 3,
+jako krok `7` uzgodnionej kolejności. Domknął runtime-verification filtra zdjęć
+przy okazji weryfikacji PATCH 3.
+
+Kolejność faktycznie wykonana (`K1`, uzgodniona z koordynatorem):
+
+```
+1-2  dwa pelne sweepy produktow            runy 11 i 12
+3    reconciliation produktow              1 przejscie: 6544 present -> missing
+3b   sweep + reconciliation stockow        runy 13, 14 — 0 przejsc
+     sweep + reconciliation zdjec          runy 15, 16 — 0 przejsc
+4    weryfikacja read-only stanu wejsciowego
+5    implementacja PATCH 3                 3 rundy review, ostatnia PASS
+6    apply skryptu sierot                  1 wiersz: 6321
+7    jeden pelny rebuild products          22 wywolania do NO_WORK
+8    runtime verification T0-T12           FINAL PASS, zero blockerow
+9    aktualizacja docs                     ten zapis
+```
 
 ---
 
@@ -1324,6 +1343,184 @@ ani oceny, czy dotyczy ich ten sam problem.
 
 ---
 
+## PATCH 3 — `products.availability_status`
+
+Status:
+
+**RUNTIME TESTED / PASS — NOT DEPLOYED**
+
+`zweryfikowano: 2026-08-20`
+
+Kolumna przestała być martwa. Ma pisarza i realne wartości; **czytelnika nadal
+nie ma** — patrz „Czego PATCH 3 świadomie nie robi" niżej.
+
+### Decyzje operatora (HUMAN_GATE `G1`–`G8`, `2026-08-19`)
+
+```
+G1 = A2        lustro src_shoper_products.source_state + regula sieroty
+G2 = missing   slownik zamkniety: present / suspect / missing; BEZ wartosci 'orphan'
+G3 = D2        present -> present
+               suspect -> suspect, BEZ zerowania stocku
+               missing -> missing + stock 0
+G4 = C1        zerowany wylacznie stock; purchase_price_net, allegro_price_gross
+               i price_gross NIETKNIETE
+G5 = B3        builder obsluguje wiersze majace odpowiednik w src_shoper_products;
+               osobny skrypt obsluguje WYLACZNIE sieroty. Zbiory rozlaczne strukturalnie
+G6 = K1        dane najpierw, kod potem (pelna kolejnosc w sekcji „Aktualny etap")
+G7 = E1        kolumna opisuje WYLACZNIE obecnosc w zrodle;
+               $.translations.pl_PL.active pozostaje osobna osia
+G8 = H1        $.main_image poza zakresem
+```
+
+### Pliki
+
+```
+cron/shoper_build_products.php              +298 / -5   (85 linii wykonywalnych,
+                                            reszta to komentarze i docblock)
+cron/shoper_reconcile_orphan_products.php   nowy, 424 linie
+tests/patch3_availability_test.php          nowy, 449 linii, 150 asercji
+```
+
+Liczby wobec `ea22449`, po trzech rundach review (`zweryfikowano: 2026-08-20`).
+Usuniętych linii jest **pięć** i żadna nie należy do pricingu, allowlisty ani
+filtra zdjęć D — bloki te są bajtowo identyczne z `ea22449`, co sprawdza `T12`.
+
+Gałąź `feat/patch3-availability`, odbita z `ea22449`. **Nie scalona i nie zacommitowana**
+na dzień `2026-08-20`.
+
+### Mechanizm
+
+Builder zapisuje status **przed** trzema bramkami wyjścia z iteracji: przed
+`json_decode`, przed `SKIP_INCOMPLETE_STOCKS` i przed `SKIP (unchanged)`. To jest
+sedno patcha — bez tego produkty `6544`, `6672`, `6675` nigdy nie doszłyby do zapisu,
+bo są odcinane przez skip stocków, a `6321` nie jest w ogóle iterowany.
+
+`stock = 0` dla `missing` jest **regułą derywacji**, nie mutacją: upsert ma
+`stock = VALUES(stock)`, więc jednorazowy `UPDATE` zostałby cofnięty.
+
+`source_state` **NIE wchodzi** do `source_hash` — dodanie unieważniłoby cache całego
+katalogu. Zamiast tego bramkę hasha omijają dwa wąskie przypadki:
+
+```
+recovery missing -> present      zeby wyzerowany stock dalo sie odbudowac
+roznica stock wyliczony vs zapisany   bo flaga recovery jest JEDNORAZOWA i pierwszy
+                                 przebieg ja zuzywa, gdy stock jest jeszcze 'missing'
+```
+
+Drugi warunek wykryło dopiero **drugie review** — pierwsza wersja utrwalała
+`stock = 0` na stałe dla produktu wracającego ze źródła.
+
+`TOTAL_STATUS_WRITES` liczy **wyłącznie faktyczne zmiany wartości statusu**,
+wyprowadzone z porównania poprzedniej i nowej wartości. `rowCount()` tego `UPDATE`
+tym licznikiem NIE jest — `WHERE` ma dwa alternatywne warunki i drugi podnosi
+`rowCount` bez zmiany statusu.
+
+### Wynik — stan po pełnym rebuildzie
+
+`zweryfikowano: 2026-08-20`
+
+```
+products                     855   (bylo 853; +6949, +6950)
+  present                    851
+  missing                      4   -> 6321, 6544, 6672, 6675
+  suspect                      0
+  missing z niezerowym stockiem  0
+
+TOTAL_STATUS_WRITES            3   -> 6544, 6672, 6675
+orphan reconciler              1   -> 6321: present -> missing, stock 426 -> 0
+rebuild                       22 wywolania do NO_WORK, 141 upsertow, 863 skipy
+sys_logs                      +34: 21 x OK, 5 x STALE_IMAGES_FILTERED,
+                              4 x warn SKIP_INCOMPLETE_STOCKS, 3 x AVAILABILITY_CHANGED,
+                              1 x NO_WORK
+```
+
+Cztery `missing` i ich pochodzenie:
+
+```
+6321   brak wiersza w src_shoper_products (sierota)   -> pisze osobny skrypt
+6544   RAW source_state = 'missing'                   -> pisze builder, mimo skipu stockow
+6672   RAW source_state = 'missing'                   -> jw.
+6675   RAW source_state = 'missing'                   -> jw.
+```
+
+Zgodność zbiorów sprawdzona jako **różnica symetryczna, nie jako lista**:
+
+```sql
+(availability_status <> 'present') <> (brak RAW OR RAW.source_state <> 'present')
+-> 0 niezgodnosci
+```
+
+### Runtime verification `T0`–`T12`
+
+**FINAL: PASS, zero blockerów** (`2026-08-20`).
+
+```
+T0  baseline (potwierdzenie historyczne)      PASS
+T1  kryterium dry-run co do wiersza            PASS   {6544} oraz {6321}
+T2  ZERO WRITE w dry-run                       PASS   sys_logs stalo na 1048
+T3  idempotencja                               PASS   drugi apply: 0 zmian, brak wpisu
+T4  regresja pricingu                          PASS   bloki bajtowo identyczne z ea22449,
+                                                      5116 = 4.05 / 6.46
+T5  regresja postepu buildera                  PASS   NO_WORK osiagniete
+T6  trwalosc zapisu po buildzie                PASS*  patrz ograniczenie nizej
+T7  odpornosc UPDATE statusu                   PASS   144 z 855 wierszy dotknietych,
+                                                      zero Invalid parameter number
+T8  regresja filtra zdjec D                    PASS   5 oczyszczonych, 4 pozostaja
+T9  sciezka suspect                            PASS   0 = 0 we wszystkich warstwach
+T10 slownik zamkniety                          PASS   {missing, present}
+T11 rozlacznosc wlascicieli                    PASS   854 + 1 = 855, czesc wspolna 0
+T12 lint i diff                                PASS   php -l x3, harness 150/150
+```
+
+`*` **Ograniczenie `T6`, zapisane świadomie:** ścieżka „produkt jednocześnie `missing`
+**i** osiągalny przez UPSERT" nie ma dziś ani jednego przypadku w danych — wszystkie
+trzy RAW-`missing` mają też martwe stocki. Trwałość na tej ścieżce opiera się na
+regule derywacji w kodzie i na harnessie, nie na runtime.
+
+### Filtr zdjęć — faktyczny wynik rebuildu
+
+```
+OCZYSZCZONE (5)   5141 [8591,8590]  5326 [8594]  6837 [8657]
+                  6844 [8665,8658]  6845 [8664,8660]
+POZOSTAJA  (4)    6321 [7751]  6544 [8202]  6672 [8416]  6675 [8419]
+```
+
+Cztery nieoczyszczone to dokładnie zbiór nieosiągalny dla filtra: jeden bez wiersza
+w RAW, trzy odcięte przez `SKIP_INCOMPLETE_STOCKS` przed sekcją zdjęć. **To jest
+zachowanie zgodne z projektem**, opisane w kodzie filtra od `2026-08-19`.
+Ich `updated_at` przesunął się przez zapis statusu, ale `raw_json` pozostał zamrożony —
+martwe `gfx_id` w nim zostały.
+
+### Czego PATCH 3 świadomie nie robi
+
+**`products.availability_status` ma pisarza, ale NADAL NIE MA CZYTELNIKA.**
+Żaden kod nie podejmuje na jego podstawie decyzji. Docelowym czytelnikiem jest
+bramka publikacji w warstwie kanału — osobna pozycja backlogu („Lifecycle ofert").
+
+Dopóki jej nie ma, przed publikacją produktu wycofanego chroni **wyłącznie**
+`stock = 0` i `INVALID_OFFER_STOCK` w `cron/allegro_generate_offer_v2.php`.
+Różnica wobec stanu sprzed PATCH 3 jest jednak istotna: to `0` jest teraz wynikiem
+**reguły**, a nie zbiegu okoliczności — wcześniej `6321` bronił się przed publikacją
+tylko tym, że nikt nie policzył mu ceny.
+
+Poza zakresem świadomie: `$.main_image` (`G8`), `product_attributes`, ceny (`G4`),
+blokada publikacji i lifecycle ofert.
+
+### Pozycja niedomknięta, nieblokująca
+
+`FORCE_REBUILD_STOCK_MISMATCH` — sygnał wypisuje się przy każdej różnicy między
+wyliczonym a zapisanym stockiem, także wtedy, gdy `source_hash` i tak by się rozjechał
+i bramka przepuściłaby wiersz bez tego mechanizmu. Nazwa obiecuje więcej, niż mierzy.
+Zachowanie danych jest poprawne; to cleanup nazewnictwa i logowania.
+Patrz `docs/06_BACKLOG_NOW.md`.
+
+Dwa wystąpienia przy rebuildzie `2026-08-20` — produkty `5286` i `6717` — zweryfikowano:
+oba mają w świeżym RAW (run 14) `stock_qty = 0` przy `active = 1`, więc `products.stock`
+był nieaktualny od buildu z `2026-08-18`. Korekta jest poprawna, oba pozostały `present`,
+`availability_status` nie brał w tym udziału.
+
+---
+
 ## Potwierdzone przypadki kontrolne
 
 ### Produkty bez stempla
@@ -1527,23 +1724,33 @@ Na ten moment nie potwierdzono problemu dla `src_shoper_option_values`.
 
 ## Stan danych
 
-`zweryfikowano: 2026-08-18`
+`zweryfikowano: 2026-08-20`
 
 ```
-src_shoper_products          852    present 850 / missing 2
-                                    MAX(updated_at) 2026-08-14 01:32:01
-src_shoper_product_stocks   1273    present 1267 / missing 6
-src_shoper_product_images   1438    present 1428 / missing 10
-products                     853    (availability_status: 853 x 'present')
-                                    MAX(updated_at) 2026-08-18 02:12:55
+src_shoper_products          854    present 851 / suspect 0 / missing 3
+                                    ostatni sweep: run 12, 2026-08-19 22:09
+src_shoper_product_stocks   1273    present 1267 / suspect 0 / missing 6
+                                    ostatni sweep: run 14, 2026-08-19 22:26
+src_shoper_product_images   1438    present 1428 / suspect 0 / missing 10
+                                    ostatni sweep: run 16, 2026-08-19 22:39
+products                     855    present 851 / suspect 0 / missing 4
+                                    MAX(updated_at) 2026-08-20 00:17:17
 alg_offers                    13
 alg_orders                     1
 ```
 
-`products` zostało w pełni przebudowane `2026-08-18 02:07`–`02:12` (`sys_logs`
-id `1016`–`1037`, kończy się `NO_WORK`). Rebuild wykonał się **przed**
-reconciliation zdjęć (`02:40`), więc obecna zawartość `products.raw_json`
-powstała, zanim jakiekolwiek zdjęcie zostało oznaczone jako `missing`.
+Trzy warstwy RAW są **zsynchronizowane** — wszystkie pochodzą z tego samego wieczoru
+`2026-08-19`. Wcześniejszy rozjazd czterech dni między warstwą produktów a pozostałymi
+zniknął.
+
+`products` zostało w pełni przebudowane `2026-08-20 00:12`–`00:17` (`sys_logs`
+id `1050`–`1083`, kończy się `NO_WORK`). Rebuild wykonał się **po** reconciliation
+wszystkich trzech warstw i **po** PATCH 3, więc `raw_json` jest wolny od martwych
+zdjęć wszędzie tam, gdzie builder w ogóle dociera — z czterema wyjątkami opisanymi
+w sekcji „PATCH 3".
+
+`suspect` ma populację `0` we wszystkich czterech miejscach. Ta ścieżka nigdy nie
+wykonała się na żywych danych i jest pokryta wyłącznie testem jednostkowym.
 
 Kategorie Allegro w `products` (`zweryfikowano: 2026-08-16`):
 
@@ -1583,40 +1790,46 @@ Zerowanie stocku ma być **regułą derywacji w builderze**, a nie jednorazową 
 
 Powód: `cron/shoper_build_products.php` ma `stock = VALUES(stock)` w upsercie, więc jednorazowy `UPDATE products SET stock = 0` zostanie nadpisany przy najbliższym buildzie (`zweryfikowano: 2026-08-16`).
 
-Reguła: `stock = 0`, gdy `source_state` jest różny od `'present'`.
+Reguła zapisana pierwotnie brzmiała `stock = 0, gdy source_state <> 'present'`
+i powstała, gdy stany były dwa. **PATCH 3 ją zawęził** decyzją `G3 = D2`:
+zeruje wyłącznie `missing`, `suspect` nie rusza stocku. Powód w sekcji „PATCH 3".
 
-Jeden pisarz do `products`.
+Stan po PATCH 3 (`zweryfikowano: 2026-08-20`):
 
-Zmiana `products.availability_status` należy do PATCH 3, nie do PATCH 2.
+- **pisarz jest**: `cron/shoper_build_products.php` dla wierszy mających odpowiednik
+  w `src_shoper_products` oraz `cron/shoper_reconcile_orphan_products.php` dla sierot.
+  Zbiory są rozłączne strukturalnie — to jest treść decyzji `G5 = B3`, a nie
+  złamanie zasady jednego pisarza: każdy WIERSZ ma dokładnie jednego właściciela
+- **czytelnika nadal NIE MA**: `0` miejsc w kodzie podejmujących decyzję na podstawie
+  tej kolumny. Docelowo bramka publikacji w warstwie kanału — patrz pozycja
+  „Lifecycle ofert" w `docs/06_BACKLOG_NOW.md`
 
-`products.availability_status` nie ma dziś ani pisarza, ani czytelnika — `0` wystąpień w kodzie (`zweryfikowano: 2026-08-16`).
+Pytanie otwarte, **świadomie pozostawione poza PATCH 3**:
 
-Po PATCH 3:
+co dzieje się z `product_attributes` produktu, który zniknął ze źródła — czy rekordy
+zostają aktywne. PATCH 3 tej tabeli **nie dotknął** i to była decyzja, nie przeoczenie:
+atrybut to fakt o produkcie („marka to X", „IP20"), a fakt nie przestaje być prawdziwy,
+gdy dostawca wycofa produkt; kasowanie utrudniłoby wznowienie oferty przy powrocie.
 
-- pisarz: `cron/shoper_build_products.php`
-- czytelnik: na razie nikt — świadomie; docelowo bramka publikacji w warstwie kanału
+Dodatkowo wariant „dezaktywuj atrybuty" jest dziś **niewykonalny bez DDL**:
+`product_attributes` nie ma kolumn `is_active` ani `confidence_level`, mimo że
+`docs/09_V3_DATA_ARCHITECTURE.md` je wymienia. To osobny rozjazd docs vs schema —
+patrz `docs/06_BACKLOG_NOW.md`, sekcja o rozjeździe `docs/01` i `docs/09`.
 
-Pytanie otwarte do PATCH 3:
+#### Czy `suspect` zeruje stock — ROZSTRZYGNIĘTE `2026-08-19`
 
-co dzieje się z `product_attributes` produktu, który zniknął ze źródła — czy rekordy zostają aktywne. Nie rozstrzygnięte.
+**Decyzja `G3 = D2`: `suspect` zmienia status na `'suspect'`, ale NIE zeruje stocku.**
 
-#### Otwarta decyzja: czy `suspect` też zeruje stock
+Uzasadnienie ilościowe: `suspect` oznacza „produkt nie był widziany w OSTATNIM
+kompletnym runie, ale był w poprzednim". Przy `products_min_coverage_ratio = 0.9`
+run może dostać status `complete`, nie widząc do ~85 produktów z 850 — reakcja
+zerowaniem wygasiłaby je wszystkie po **jednym** pominięciu. Profil ryzyka jest
+niesymetryczny: fałszywe wygaszenie zdejmuje żywy produkt ze sprzedaży, fałszywe
+„dostępny" naprawia się przy następnym runie.
 
-Reguła `stock = 0, gdy source_state <> 'present'` powstała, gdy stany były dwa.
-Po PATCH 2 stany są trzy, a `suspect` jest realnie zapisywany do bazy.
-
-`suspect` oznacza „produkt nie był widziany w OSTATNIM kompletnym runie,
-ale był w poprzednim". Przy `products_min_coverage_ratio = 0.9` run może
-dostać status `complete`, nie widząc części produktów — więc `suspect`
-nie jest równoznaczny ze zniknięciem ze źródła.
-
-Propozycja domyślna, do rozstrzygnięcia przed implementacją PATCH 3:
-zerować stock wyłącznie dla `missing`, NIE dla `suspect`.
-
-Bez tej decyzji implementer PATCH 3 zaimplementuje regułę dosłownie
-i wygasi produkty po jednym pominięciu w runie.
-
-`zweryfikowano: 2026-08-17`
+Zaimplementowane i pokryte testem. **Populacja live nadal `0`** — ścieżka nie
+wykonała się ani razu na żywych danych, w żadnej warstwie, więc jedynym dowodem
+jej poprawności jest `tests/patch3_availability_test.php`.
 
 ### Warstwa kanału
 
@@ -1636,37 +1849,27 @@ Dlatego blokada publikacji i pause / end są poza PATCH 3 — patrz pozycja „L
 
 Status:
 
-**WSTRZYMANY**
+**WARUNKI WEJŚCIA SPEŁNIONE — do wznowienia decyzją koordynatora**
 
-Powód (`zweryfikowano: 2026-08-19`):
+`zweryfikowano: 2026-08-20`
 
-trzy przyczyny z poprzedniego zapisu zostały zdjęte — wszystkie trzy tabele RAW
-mają sweep i reconciliation. Czwarta przyczyna — brak filtra zdjęć w builderze —
-została zdjęta `2026-08-19`; filtr jest scalony na `feat/shoper-foundation`,
-nadal NOT DEPLOYED.
+Wszystkie przyczyny wstrzymania zostały zdjęte:
 
-`products.raw_json` **nadal** niesie dziś `10` martwych `gfx_id`, bo rebuild
-jeszcze się nie wykonał. Filtr istnieje w kodzie, ale nie został uruchomiony.
+```
+trzy tabele RAW maja sweep i reconciliation      2026-08-18
+filtr martwych zdjec w builderze                 2026-08-19, scalony
+rozjazd dat warstw RAW                           usuniety 2026-08-19 (runy 11-16)
+sieroty 6949 / 6950                              domkniete, maja wiersz w products
+PATCH 3 (availability_status)                    2026-08-20, T0-T12 FINAL PASS
+rebuild products z filtrem                       2026-08-20 00:12-00:17
+```
 
-Smoke test wznawiamy **po rebuildzie z filtrem i po PATCH 3**, gdy RAW i `products`
-są spójne w obu warstwach.
+`products.raw_json` jest wolny od martwych `gfx_id` wszędzie tam, gdzie builder
+dociera. Zostają cztery wyjątki — `6321`, `6544`, `6672`, `6675` — nieosiągalne
+dla filtra i **oznaczone jako `missing` ze `stock = 0`**, więc bramka kanału
+i tak ich nie wypuści. To zachowanie zgodne z projektem, nie zaległość.
 
-### Warunek wejścia do smoke testu
-
-Kolejność jest teraz odwrotna niż w poprzednim zapisie i to jest istotne:
-
-1. ~~filtr martwych zdjęć w builderze~~ — **wykonane `2026-08-19`**,
-   SCALONE na `feat/shoper-foundation`, NOT DEPLOYED,
-2. pełny fetch produktów — domknie sieroty `6949` / `6950` i odświeży allowlisty,
-3. dopiero potem rebuild `products`.
-
-Powód zmiany: rozjazd dat warstw został już usunięty (stocki i zdjęcia są
-z `2026-08-18`, produkty z `2026-08-14`), więc dawny warunek „najpierw fetch
-stocków i zdjęć" jest spełniony. Rebuild wykonany bez filtra zdjęć utrwaliłby
-natomiast martwe URL-e w `raw_json` — a przez `source_hash` niewrażliwy na
-`source_state` kolejny `refresh` uznałby te produkty za niezmienione i ich nie poprawił.
-Filtr usuwa dokładnie ten mechanizm: wyrzucenie martwego wiersza z `$imagesJsonUsed`
-zmienia hash i wymusza rebuild.
+Smoke testu nie wznawiam samodzielnie — to osobna decyzja.
 
 ---
 
@@ -1775,13 +1978,26 @@ Dwa taski domknięte `2026-08-19` i **scalone** na tej gałęzi, oba
   strzeżony przez `inTransaction()` plus trzyczęściowy hardening `CronLock`;
   szczegóły w pozycji `1` niżej.
 
-Pełny rebuild `products` **nie został wykonany** i będzie potrzebny później do
-runtime-verification filtra. Wykonuje go **operator**, nie Claude Code —
-`cron/shoper_build_products.php` ładuje `config.php` i wykonuje realny zapis
-do `products`.
+**PATCH 3 domknięty `2026-08-20`** — `T0`–`T12` FINAL PASS, zero blockerów.
+Rebuild `products` wykonany i zweryfikowany. Kod na gałęzi
+`feat/patch3-availability`, **niescalony i niezacommitowany**. Szczegóły
+w sekcji „PATCH 3 — `products.availability_status`".
 
-Kolejność rebuildu względem PATCH 3 **ustala koordynator**. Ten dokument
-jej nie wyznacza.
+Następny krok merytoryczny:
+
+**scalenie `feat/patch3-availability` do `feat/shoper-foundation`** — osobna
+decyzja, wymaga commita, którego jeszcze nie wykonano.
+
+Potem, w kolejności do ustalenia przez koordynatora:
+
+- lifecycle ofert / bramka publikacji — dopiero to daje `availability_status`
+  czytelnika. Dziś kolumna ma pisarza i nikogo, kto ją czyta
+- wznowienie manualnego smoke testu — warunki wejścia są od `2026-08-20` spełnione:
+  trzy warstwy RAW zsynchronizowane, `products` przebudowane po reconciliation
+- ekstrakcja wspólnej warstwy sync-run do `lib/` — pozycja `2` niżej, nadal otwarta
+- hardening `cron/shoper_reconcile_products.php` — trzecia kopia nadal bez obu osłon
+- wdrożenie na hosting — osobna bramka; uwaga: builder czyta `source_state`
+  z **trzech** tabel RAW, patrz pozycja `5` niżej
 
 ### Pozycje otwarte, wyniesione z review integracji `2026-08-18`
 
@@ -1842,14 +2058,21 @@ każda jest osobną decyzją:
    nic nie liczy, ile przebiegów produkt jest zamrożony.
    Dziś promień rażenia zerowy: `products.stock = 0`, brak wpisu w `alg_offers`.
 
-5. **Pułapka kolejności deployu — DWIE tabele, nie jedna.**
-   `cron/shoper_build_products.php` czyta `source_state` z **dwóch** tabel RAW
-   (`zweryfikowano: 2026-08-19`):
+5. **Pułapka kolejności deployu — TRZY tabele, nie dwie.**
+   `cron/shoper_build_products.php` czyta `source_state` z **trzech** tabel RAW
+   (`zweryfikowano: 2026-08-20`):
 
    ```
-   :158   src_shoper_product_images    <- dodane przez D (0517078)
-   :280   src_shoper_product_stocks    <- istniejące (fab89db)
+   src_shoper_products          <- dodane przez PATCH 3
+   src_shoper_product_images    <- dodane przez D (0517078)
+   src_shoper_product_stocks    <- istniejące (fab89db)
    ```
+
+   Wszystkie trzy kolumny **istnieją już w bazie**, więc PATCH 3 nie wymagał migracji.
+   Warunek deployu rośnie natomiast z dwóch kolumn do trzech: przed wgraniem tego
+   pliku trzeba potwierdzić read-only obecność `source_state` we wszystkich trzech
+   tabelach. Odhaczenie samych stocków i zdjęć **nie** jest spełnieniem warunku.
+   Kotwice liniowe świadomie usunięte — gniją przy każdej edycji pliku.
 
    Wdrożenie tego pliku na hosting **przed** migracją DDL **którejkolwiek**
    z nich wywróci **cały** build (`Unknown column`), a nie pojedynczy produkt.
@@ -1898,16 +2121,23 @@ Dalsza kolejność:
 - ~~filtr martwych zdjęć w builderze~~ — **wykonane `2026-08-19`**, SCALONE, NOT DEPLOYED
 - ~~hardening `shoper_reconcile_product_images.php`~~ — **wykonane `2026-08-19`**,
   SCALONE, NOT DEPLOYED
-- rebuild `products` do runtime-verification filtra — kolejność ustala koordynator
+- ~~rebuild `products` do runtime-verification filtra~~ — **wykonane `2026-08-20`**
+  jako krok `7` PATCH 3
+- ~~PATCH 3 (`products.availability_status`, `6672` / `6675`, sierota `6321`,
+  zerowanie stocku jako reguła buildera)~~ — **wykonane `2026-08-20`**,
+  `T0`–`T12` FINAL PASS, NIESCALONE, NOT DEPLOYED
+- ~~pełny fetch produktów (domknie sieroty `6949` / `6950`)~~ — **wykonane `2026-08-19`**,
+  runy `11` i `12`; oba produkty mają dziś wiersz w `products`
+- scalenie `feat/patch3-availability` do `feat/shoper-foundation` — wymaga commita
 - ekstrakcja wspólnej warstwy sync-run do `lib/` — pozycja 2 wyżej, **nadal otwarta**;
   punktowe wyrównanie dwóch kopii jej nie zastępuje
 - hardening `cron/shoper_reconcile_products.php` — **trzecia kopia nadal bez obu
   osłon**, pozycja 1 wyżej; osobna decyzja, plik stoi w kolejce deployu
-- PATCH 3 (`products.availability_status`, `6672` / `6675`, sierota `6321`, zerowanie stocku jako reguła buildera)
-- pełny fetch produktów (domknie sieroty `6949` / `6950`), potem rebuild `products`
-- wznowienie manualnego smoke testu (po PATCH 3)
+- cleanup sygnału `FORCE_REBUILD_STOCK_MISMATCH` — nieblokujący, patrz
+  `docs/06_BACKLOG_NOW.md`
+- wznowienie manualnego smoke testu — warunki wejścia spełnione od `2026-08-20`
 - wdrożenie na hosting — osobna decyzja, obowiązuje `Zasada przy przyszłym deployu`
-  oraz pozycja 5 wyżej
+  oraz pozycja 5 wyżej (od PATCH 3 dotyczy **trzech** tabel RAW, nie dwóch)
 
 Poza tą ścieżką, jako osobna warstwa:
 
