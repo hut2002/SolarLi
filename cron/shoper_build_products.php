@@ -8,6 +8,33 @@ declare(strict_types=1);
  * Obsługuje tryby:
  * - BUILD: nadrabianie nowych produktów (INSERT/UPSERT)
  * - REFRESH: aktualizacja istniejących (sprawdzanie hash zmian)
+ *
+ * WARUNEK DEPLOYU — TRZY tabele RAW, nie dwie.
+ * Ten plik czyta kolumnę source_state z:
+ *     src_shoper_products         (PATCH 3)
+ *     src_shoper_product_images   (filtr martwych zdjęć, D)
+ *     src_shoper_product_stocks   (guard nieświeżych stocków)
+ * Wszystkie trzy kolumny istnieją już w bazie, więc PATCH 3 NIE wymaga migracji.
+ * Ale wdrożenie tego pliku na hosting, gdzie którejkolwiek z nich brakuje,
+ * wywróci CAŁY przebieg (`Unknown column`), a nie pojedynczy produkt:
+ * lib/Db.php wyłącza emulację prepare, a plik ma jeden try i jeden catch
+ * na cały przebieg. Kolejność: DDL trzech tabel -> weryfikacja read-only
+ * trzech kolumn -> dopiero ten plik.
+ *
+ * PATCH 3 — availability_status (decyzje operatora, 2026-08-19):
+ *   G1=A2  kolumna odzwierciedla obecność produktu w źródle; wiersze products
+ *          bez odpowiednika w RAW obsługuje ODRĘBNY skrypt, nie ten plik
+ *   G2     słownik zamknięty: present / suspect / missing
+ *   G3=D2  suspect -> status 'suspect', BEZ zerowania stocku
+ *          missing -> status 'missing' + stock 0
+ *          missing -> present (RECOVERY) omija bramkę SKIP (unchanged), żeby
+ *          wyzerowany stock dało się odbudować normalnym UPSERT-em; source_hash
+ *          pozostaje nietknięty. Szczegóły przy zmiennej $recoveryZMissing
+ *   G4=C1  zerowany wyłącznie stock; ceny nietknięte
+ *   G5=B3  właścicielem wiersza jest ten plik WYŁĄCZNIE wtedy, gdy produkt
+ *          ma wiersz w src_shoper_products (pętla jedzie po tej tabeli)
+ *   G7=E1  kolumna NIE opisuje $.translations.pl_PL.active — to osobna oś
+ *   G8=H1  $.main_image poza zakresem
  */
 
 $startTime = microtime(true);
@@ -85,8 +112,12 @@ try {
     $logFile = $logDir . '/shoper_build_products.log';
     file_put_contents($logFile, date('Y-m-d H:i:s') . " START mode=$mode limit=$limit last_id=$lastId producers_map_exists=" . ($producersMapExists ? '1' : '0') . " producers_map_count=" . count($producersMap) . "\n", FILE_APPEND);
 
+    // PATCH 3: source_state jest TRZECIA kolumna stanu czytana przez ten plik
+    // (obok :images i :stocks nizej). Kolumna istnieje w bazie od PATCH 1/2,
+    // wiec PATCH 3 NIE wymaga migracji DDL — ale warunek deployu obejmuje
+    // od teraz TRZY tabele RAW, nie dwie. Patrz naglowek pliku.
     $stmt = $pdo->prepare("
-        SELECT product_id, data_json, data_hash, fetched_at
+        SELECT product_id, data_json, data_hash, fetched_at, source_state
         FROM src_shoper_products
         WHERE product_id > :last_id
         ORDER BY product_id ASC
@@ -100,6 +131,12 @@ try {
     $totalProducts = count($rawProducts);
     $totalUpserts = 0;
     $totalSkips = 0;
+    // PATCH 3: licznik FAKTYCZNYCH przejsc availability_status w tym przebiegu.
+    // CELOWO osobny od $totalUpserts. $totalUpserts steruje zapisem last_id
+    // (szukaj: NEXT_LAST_ID_SAVED), wiec doliczanie do niego zapisow statusu
+    // przestawiloby postep trybu 'build' — partia zlozona z samych skipow
+    // zaczelaby przesuwac okno. Semantyka postepu ma pozostac bez zmian.
+    $totalStatusWrites = 0;
     $maxProcessedId = 0;
     $lastSeenId = 0;
 
@@ -128,9 +165,28 @@ try {
 
     $stmtCheck = $pdo->prepare("SELECT raw_json FROM products WHERE shoper_product_id = :pid LIMIT 1");
 
+    // PATCH 3 / BLOCKER 1 (review 2026-08-19): POPRZEDNI availability_status.
+    //
+    // Odczyt musi nastapic PRZED $stmtStatus, bo po zapisie poprzedniej wartosci
+    // juz nie ma. Sluzy dwóm rzeczom naraz i obie sa obowiazkowe:
+    //   1. wykryciu recovery 'missing' -> 'present', ktore MUSI ominac bramke
+    //      SKIP (unchanged), inaczej produkt wraca ze stockiem 0 na stale,
+    //   2. policzeniu $totalStatusWrites z FAKTYCZNEJ zmiany wartosci statusu,
+    //      a nie z rowCount(), ktory podnosi sie takze przy samym zerowaniu stocku.
+    //
+    // Osobny statement zamiast rozszerzenia $stmtCheck: $stmtCheck wykonuje sie
+    // dopiero przy bramce hasha i WYLACZNIE w trybie 'refresh', a ta wartosc
+    // jest potrzebna w obu trybach i o kilkaset linii wczesniej.
+    // Koszt: jeden lookup po kluczu unikalnym na produkt.
+    //
+    // Kolumna `stock` doszla przy drugim review i sluzy trzeciej rzeczy:
+    // porownaniu WYLICZONEGO stocku z tym, co faktycznie lezy w products.
+    // Powod w komentarzu przy $stockRozniSie, przy bramce hasha.
+    $stmtPrevStatus = $pdo->prepare("SELECT availability_status, stock FROM products WHERE shoper_product_id = :pid LIMIT 1");
+
     $stmtUpsert = $pdo->prepare("
-        INSERT INTO products (shoper_product_id, sku, name, price_gross, purchase_price_net, allegro_price_gross, stock, raw_json, updated_at, created_at)
-        VALUES (:shoper_product_id, :sku, :name, :price_gross, :purchase_price_net, :allegro_price_gross, :stock, :raw_json, NOW(), NOW())
+        INSERT INTO products (shoper_product_id, sku, name, price_gross, purchase_price_net, allegro_price_gross, stock, raw_json, availability_status, updated_at, created_at)
+        VALUES (:shoper_product_id, :sku, :name, :price_gross, :purchase_price_net, :allegro_price_gross, :stock, :raw_json, :availability_status, NOW(), NOW())
         ON DUPLICATE KEY UPDATE
             sku = VALUES(sku),
             name = VALUES(name),
@@ -139,7 +195,50 @@ try {
             allegro_price_gross = VALUES(allegro_price_gross),
             stock = VALUES(stock),
             raw_json = VALUES(raw_json),
+            availability_status = VALUES(availability_status),
             updated_at = NOW()
+    ");
+
+    // PATCH 3 — propagacja stanu zrodla do products.availability_status.
+    //
+    // DLACZEGO OSOBNY STATEMENT, A NIE SAM UPSERT: upsert wyzej jest nieosiagalny
+    // dla produktow odcietych przez SKIP_INCOMPLETE_STOCKS (szukaj: 'continue' w tym
+    // bloku) oraz dla produktow, ktore w trybie 'refresh' wpadaja w SKIP (unchanged).
+    // Dokladnie te produkty PATCH 3 ma oznaczyc — zapis wylacznie w upsercie bylby
+    // cichym no-opem. Ten statement wykonuje sie PRZED obiema bramkami.
+    //
+    // DLACZEGO NIE source_state W source_hash: hash liczy sie z data_json, stockow,
+    // zdjec, producenta i marki. Dolozenie do niego source_state uniewaznialoby cache
+    // calego katalogu przy pierwszym przebiegu po wdrozeniu, zeby rozwiazac problem,
+    // ktory ten statement rozwiazuje bez zadnego kosztu — bo stoi przed bramka hasha.
+    //
+    // DLACZEGO UPDATE, A NIE UPSERT: wiersz w products dla nowego produktu tworzy
+    // wylacznie $stmtUpsert (z availability_status w liscie kolumn). Tutaj UPDATE
+    // trafia w 0 wierszy i to jest poprawne — nie tworzymy wiersza bez ceny i nazwy.
+    //
+    // DLACZEGO WARUNEK W WHERE: bez niego kazdy przebieg 'refresh' przestawialby
+    // updated_at wszystkim 853 wierszom, niszczac znaczenie tej kolumny.
+    //
+    // UWAGA — rowCount() TEGO statementu NIE JEST liczba przejsc availability_status.
+    // WHERE ma DWA alternatywne warunki i drugi z nich (stock <> 0 przy statusie juz
+    // rownym 'missing') podnosi rowCount bez zadnej zmiany statusu. Licznik
+    // $totalStatusWrites jest dlatego wyprowadzany z POROWNANIA poprzedniej i nowej
+    // wartosci statusu — szukaj: $statusZmieniony. Nie upraszczaj tego z powrotem
+    // do samego rowCount().
+    //
+    // DLACZEGO :st1..:st4 ZAMIAST CZTERECH RAZY :st: lib/Db.php ustawia
+    // PDO::ATTR_EMULATE_PREPARES => false, a natywne prepare MySQL NIE POZWALA
+    // uzyc tego samego nazwanego parametru wielokrotnie. Sklejenie ich w jeden
+    // :st konczy sie bledem 'Invalid parameter number' na pierwszym produkcie,
+    // a plik ma jeden try/catch na caly przebieg — wiec wywrociloby CALY build.
+    $stmtStatus = $pdo->prepare("
+        UPDATE products
+           SET availability_status = :st1,
+               stock = IF(:st2 = 'missing', 0, stock),
+               updated_at = NOW()
+         WHERE shoper_product_id = :pid
+           AND ( availability_status <> :st3
+                 OR (:st4 = 'missing' AND stock <> 0) )
     ");
 
     // Stocki pobieramy wylacznie po stock_id z allowlisty produktu
@@ -166,6 +265,126 @@ try {
 
         if ($productId > $lastSeenId) {
             $lastSeenId = $productId;
+        }
+
+        // --- PATCH 3: propagacja availability_status -----------------------
+        // POZYCJA W PETLI JEST CZESCIA KONTRAKTU. Ten blok stoi PRZED:
+        //   - json_decode i jego 'continue' (nizej),
+        //   - bramka SKIP_INCOMPLETE_STOCKS (szukaj: SKIP_INCOMPLETE_STOCKS),
+        //   - bramka SKIP (unchanged) trybu 'refresh' (szukaj: '(unchanged)'),
+        //   - samym UPSERT-em.
+        // Kazde przesuniecie go nizej przywraca defekt, ktory PATCH 3 naprawia:
+        // produkty 6321 / 6544 / 6672 / 6675 nie dochodza do zapisu.
+        // Do dzialania potrzebuje wylacznie product_id i source_state — celowo
+        // nie zalezy od poprawnosci data_json.
+        //
+        // MAPOWANIE (G1=A2, G3=D2, G7=E1):
+        //   present -> present
+        //   suspect -> suspect,  BEZ zerowania stocku
+        //   missing -> missing + stock = 0
+        //   wartosc nieznana -> present + WARN (fail-open)
+        //
+        // FAIL-OPEN przy wartosci nieznanej jest swiadomy i zgodny z reszta pliku
+        // (identycznie w filtrze stockow i w filtrze zdjec): schemat kolumny nie ma
+        // CHECK, wiec literowka w slowniku nie moze cicho wygasic produktu.
+        //
+        // G7=E1: kolumna opisuje WYLACZNIE obecnosc w zrodle. Flaga
+        // $.translations.pl_PL.active to OSOBNA os (379 z 852 produktow ma tam 0)
+        // i konsumuje ja wylacznie derywacja stocku nizej. NIE MIESZAC — zlanie obu
+        // osi w jedna kolumne czyni ja nieinterpretowalna dla bramki publikacji.
+        $rawSourceState = (string) ($rawProduct['source_state'] ?? '');
+        if ($rawSourceState === 'missing') {
+            $availabilityStatus = 'missing';
+        } elseif ($rawSourceState === 'suspect') {
+            $availabilityStatus = 'suspect';
+        } elseif ($rawSourceState === 'present') {
+            $availabilityStatus = 'present';
+        } else {
+            $availabilityStatus = 'present';
+            echo "UNKNOWN_SOURCE_STATE product_id=$productId value=" . var_export($rawSourceState, true) . " -> traktuje jak present\n";
+            $logger->warn('shoper_build_products', 'UNKNOWN_SOURCE_STATE', [
+                'product_id' => $productId,
+                'mode' => $mode,
+                'source_state' => $rawSourceState,
+            ], 0);
+        }
+
+        // POPRZEDNI stan wiersza products. null = wiersza jeszcze nie ma
+        // (nowy produkt) — to NIE jest przejscie stanu, tylko INSERT nizej.
+        $stmtPrevStatus->execute([':pid' => $productId]);
+        $prevRow = $stmtPrevStatus->fetch(PDO::FETCH_ASSOC);
+        $wierszProductsIstnieje = ($prevRow !== false && $prevRow !== null);
+        $previousAvailability = $wierszProductsIstnieje
+            ? (string) $prevRow['availability_status']
+            : null;
+        // NULL w kolumnie (jest nullable) traktujemy jako "nieznany", co przy
+        // porownaniu ze zderywowana liczba da roznice i wymusi UPSERT — celowo.
+        $previousStock = ($wierszProductsIstnieje && $prevRow['stock'] !== null)
+            ? (int) $prevRow['stock']
+            : null;
+
+        // BLOCKER 1: recovery ze stanu 'missing'.
+        //
+        // Gdy produkt byl 'missing', jego stock zostal wyzerowany REGULA derywacji.
+        // Po powrocie do zrodla source_state wraca na 'present', ale source_hash
+        // liczy sie z data_json, stockow, zdjec, producenta i marki — a te moga byc
+        // IDENTYCZNE jak przed znikniecem. Wtedy tryb 'refresh' dawal SKIP (unchanged),
+        // wiec UPSERT sie nie wykonywal i wiersz zostawal ze statusem 'present'
+        // ORAZ stockiem 0 — na stale, bo kolejne przebiegi widza ten sam hash.
+        //
+        // Ta flaga omija WYLACZNIE bramke hasha i WYLACZNIE dla przejscia
+        // missing -> present. Nie dotykamy samego source_hash: dodanie do niego
+        // source_state uniewaznialoby cache calego katalogu przy kazdej zmianie stanu.
+        //
+        // suspect -> present NIE wymaga tego obejscia: 'suspect' zgodnie z G3=D2
+        // nigdy nie wyzerowal stocku, wiec nie ma czego odbudowywac.
+        $recoveryZMissing = ($previousAvailability === 'missing' && $availabilityStatus === 'present');
+
+        $statusOk = $stmtStatus->execute([
+            ':st1' => $availabilityStatus,
+            ':st2' => $availabilityStatus,
+            ':pid' => $productId,
+            ':st3' => $availabilityStatus,
+            ':st4' => $availabilityStatus,
+        ]);
+        if ($statusOk === false) {
+            throw new RuntimeException("UPDATE availability_status nie powiodl sie (product_id={$productId})");
+        }
+        $statusRowCount = $stmtStatus->rowCount();
+
+        // BLOCKER 2: licznik liczy WYLACZNIE faktyczne zmiany WARTOSCI statusu.
+        //
+        // Samo rowCount() > 0 nie wystarcza, bo WHERE tego UPDATE-u ma DWA
+        // alternatywne warunki: zmiane statusu ALBO wyzerowanie stocku przy
+        // statusie juz rownym 'missing'. Drugi przypadek podnosi rowCount,
+        // a NIE JEST przejsciem availability_status i nie moze byc tak raportowany.
+        //
+        // Warunek jest koniunkcja trzech rzeczy: znana poprzednia wartosc (wiersz
+        // istnial), roznica wartosci oraz potwierdzone trafienie UPDATE-u. Trzeci
+        // czlon chroni przed policzeniem przejscia, ktorego rownolegly proces
+        // dokonal przed nami — wtedy UPDATE trafia w 0 wierszy.
+        $statusZmieniony = ($previousAvailability !== null
+            && $previousAvailability !== $availabilityStatus
+            && $statusRowCount > 0);
+
+        if ($statusZmieniony) {
+            $totalStatusWrites++;
+            echo "AVAILABILITY_CHANGED product_id=$productId {$previousAvailability} -> {$availabilityStatus}"
+                . ($recoveryZMissing ? ' RECOVERY' : '') . "\n";
+            $logger->info('shoper_build_products', 'AVAILABILITY_CHANGED', [
+                'product_id' => $productId,
+                'mode' => $mode,
+                'z' => $previousAvailability,
+                'na' => $availabilityStatus,
+                'source_state' => $rawSourceState,
+                'recovery' => $recoveryZMissing ? 1 : 0,
+            ], 0);
+        } elseif ($statusRowCount > 0) {
+            // Status bez zmian, ale stock zostal doprowadzony do 0 dla wiersza
+            // juz oznaczonego jako 'missing'. Sygnal idzie na stdout, CELOWO bez
+            // wpisu do sys_logs i BEZ podbicia licznika — to korekta danych,
+            // nie przejscie stanu.
+            echo "AVAILABILITY_STOCK_FORCED product_id=$productId status=$availabilityStatus\n";
         }
 
         $dataJson = $rawProduct['data_json'];
@@ -377,6 +596,26 @@ try {
             }
         }
 
+        // PATCH 3 (G3=D2, G4=C1): produkt nieobecny w zrodle ma stock 0.
+        //
+        // TO JEST REGULA DERYWACJI, NIE MUTACJA — i to jest cala pointa.
+        // Upsert nizej ma stock = VALUES(stock), wiec jednorazowy zewnetrzny
+        // UPDATE products SET stock = 0 zostalby cofniety przy najblizszym
+        // buildzie. Wymuszenie liczy sie TUTAJ, przy kazdym przebiegu, wiec
+        // przezywa dowolna liczbe rebuildow.
+        //
+        // Reaguje WYLACZNIE 'missing'. 'suspect' oznacza "nie widziany w ostatnim
+        // kompletnym runie, ale widziany w poprzednim"; przy progu pokrycia 0.9 run
+        // moze dostac status 'complete', gubiac do ~85 produktow, wiec zerowanie
+        // na 'suspect' zdjeloby ze sprzedazy produkty, ktore zyja.
+        //
+        // Ceny NIE sa ruszane (G4=C1): purchase_price_net i allegro_price_gross sa
+        // jedynymi danymi potrzebnymi do wznowienia oferty, gdy produkt wroci,
+        // a publikacje i tak blokuje INVALID_OFFER_STOCK w warstwie kanalu.
+        if ($availabilityStatus === 'missing') {
+            $stockQuantity = 0;
+        }
+
         $variantNetPrices = [];
 
         foreach ($stockRowsAllowed as $stockRowAll) {
@@ -510,7 +749,46 @@ try {
         $brandNameForHash = $brandName ?? '';
         $sourceHash = sha1($dataJson . '|' . $stocksJsonUsed . '|' . $imagesJsonUsed . '|' . $producerId . '|' . $producerNameForHash . '|' . $brandNameForHash);
 
-        if ($mode === 'refresh') {
+        // BLOCKER 1: recovery 'missing' -> 'present' OMIJA te bramke.
+        //
+        // Powod jest waski i konkretny: stock wyzerowany regula derywacji odbudowuje
+        // sie WYLACZNIE przez UPSERT, a UPSERT stoi za ta bramka. Produkt wracajacy
+        // ze zrodla z niezmienionym data_json ma identyczny source_hash, wiec bez tego
+        // warunku dostawalby status 'present' przy stocku 0 — i zostawal tak na stale,
+        // bo kazdy kolejny przebieg widzi ten sam hash.
+        //
+        // ZAKRES OBEJSCIA JEST MINIMALNY I TAKI MA POZOSTAC:
+        //   - dziala tylko dla przejscia missing -> present,
+        //   - dziala tylko raz: po tym przebiegu poprzedni status to juz 'present',
+        //     wiec kolejny przebieg wraca do normalnego SKIP (unchanged),
+        //   - NIE zmienia source_hash. Dodanie do niego source_state uniewaznialoby
+        //     cache calego katalogu, zeby rozwiazac przypadek dotyczacy pojedynczych
+        //     wierszy.
+        //
+        // suspect -> present tego nie potrzebuje: 'suspect' nigdy nie zerowal stocku.
+        //
+        // BLOCKER z DRUGIEGO REVIEW: sama flaga recovery NIE WYSTARCZA.
+        //
+        // Scenariusz, ktory ja omija: produkt wraca ze zrodla, ale w TYM SAMYM
+        // przebiegu jego stock ma jeszcze source_state = 'missing'. Status zapisuje sie
+        // przed bramka stockow, wiec staje sie 'present', po czym iteracja urywa sie
+        // na SKIP_INCOMPLETE_STOCKS i UPSERT nie odbudowuje stocku. W kolejnym
+        // przebiegu poprzedni status to juz 'present', czyli recoveryZMissing = false,
+        // a source_hash bywa niezmieniony — produkt zostawalby ze stockiem 0
+        // mimo swiezego, dodatniego stocku w zrodle.
+        //
+        // Lekarstwo jest niezalezne od statusu i od hasha: porownujemy WYLICZONY
+        // stock z tym, co faktycznie lezy w products. Roznica oznacza, ze wiersz jest
+        // nieaktualny, wiec bramka hasha nie moze go przepuscic.
+        //
+        // Ten warunek jest w normalnej pracy MARTWY: zmiana ilosci w zrodle zmienia
+        // data_json stocku, ten wchodzi do $stocksJsonUsed, a $stocksJsonUsed do hasha —
+        // wiec hash i tak by sie rozjechal. Odpala sie wylacznie tam, gdzie hash
+        // sie NIE zmienil, a wiersz mimo to jest nieswiezy, czyli po pominietym UPSERT-cie.
+        // Nie wprowadza zadnego nowego trwalego stanu ani kolumny.
+        $stockRozniSie = ($wierszProductsIstnieje && $previousStock !== $stockQuantity);
+
+        if ($mode === 'refresh' && !$recoveryZMissing && !$stockRozniSie) {
             $stmtCheck->execute([':pid' => $shoperProductId]);
             $existingRow = $stmtCheck->fetch(PDO::FETCH_ASSOC);
 
@@ -525,6 +803,12 @@ try {
                     }
                 }
             }
+        } elseif ($mode === 'refresh' && $recoveryZMissing) {
+            echo "FORCE_REBUILD_AFTER_RECOVERY product_id=$productId (pominieto bramke hasha, odbudowa stocku)\n";
+        } elseif ($mode === 'refresh' && $stockRozniSie) {
+            echo "FORCE_REBUILD_STOCK_MISMATCH product_id=$productId products_stock="
+                . ($previousStock === null ? 'NULL' : $previousStock)
+                . " wyliczony=$stockQuantity\n";
         }
 
         // Log celowo stoi PO bramce SKIP (unchanged), a nie zaraz po petli: opisuje
@@ -616,6 +900,11 @@ try {
             ':allegro_price_gross' => $allegroPriceGross,
             ':stock' => $stockQuantity,
             ':raw_json' => $rawJson,
+            // PATCH 3: potrzebne dla INSERT-u nowego produktu. $stmtStatus wyzej
+            // jest UPDATE-em, wiec dla wiersza, ktory jeszcze nie istnieje, trafia
+            // w 0 wierszy — bez tego pola nowy produkt dostawalby DEFAULT 'present'
+            // niezaleznie od stanu zrodla.
+            ':availability_status' => $availabilityStatus,
         ]);
 
         $totalUpserts++;
@@ -657,6 +946,7 @@ try {
     echo "TOTAL_PRODUCTS: $totalProducts\n";
     echo "TOTAL_UPSERTS: $totalUpserts\n";
     echo "TOTAL_SKIPS: $totalSkips\n";
+    echo "TOTAL_STATUS_WRITES: $totalStatusWrites\n";
     if ($savedState) {
         echo "NEXT_LAST_ID_SAVED: $nextLastId\n";
     }
@@ -665,7 +955,7 @@ try {
     $durationMs = (int) (($endTime - $startTime) * 1000);
     echo "DURATION_MS: $durationMs\n";
 
-    file_put_contents($logFile, date('Y-m-d H:i:s') . " DONE mode=$mode products=$totalProducts upserts=$totalUpserts skips=$totalSkips last_id=$nextLastId duration_ms=$durationMs\n", FILE_APPEND);
+    file_put_contents($logFile, date('Y-m-d H:i:s') . " DONE mode=$mode products=$totalProducts upserts=$totalUpserts skips=$totalSkips status_writes=$totalStatusWrites last_id=$nextLastId duration_ms=$durationMs\n", FILE_APPEND);
 
     $meta = [
         'mode' => $mode,
@@ -673,6 +963,9 @@ try {
         'total_products' => $totalProducts,
         'total_upserts' => $totalUpserts,
         'total_skips' => $totalSkips,
+        // PATCH 3: liczba FAKTYCZNYCH przejsc availability_status. Celowo NIE wchodzi
+        // do $totalUpserts — patrz komentarz przy deklaracji licznika.
+        'total_status_writes' => $totalStatusWrites,
         'producers_map_exists' => $producersMapExists ? 1 : 0,
         'producers_map_count' => count($producersMap),
     ];
