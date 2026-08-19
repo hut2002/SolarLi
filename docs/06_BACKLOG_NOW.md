@@ -1449,30 +1449,51 @@ Pięciu reviewerów (code, test, db-data, architecture, security) na gałęzi
 `feat/shoper-foundation`. Żadne z poniższych nie zostało naprawione przy okazji —
 kontrakt integracji zabraniał zmian kodu wykonywalnego poza merge.
 
-#### 1. Rozjazd zabezpieczeń w `shoper_reconcile_product_images.php` — NIEROZWIĄZANE
+#### 1. Rozjazd zabezpieczeń w `shoper_reconcile_product_images.php` — ROZWIĄZANY W DWÓCH TRZECICH `2026-08-19`
 
 Zgłoszone niezależnie przez trzech reviewerów. Potwierdzone odczytem obu plików.
 
+Stan sprzed poprawki — kotwice liniowe **w wersji `f042eaa`**:
+
 ```
-cron/shoper_reconcile_product_images.php:453    $pdo->rollBack()   bez inTransaction()
-cron/shoper_reconcile_product_images.php:499    $lock->release()   bez try/catch
-cron/shoper_reconcile_product_stocks.php:411    ma oslone inTransaction()
-cron/shoper_reconcile_product_stocks.php:485    ma pelny hardening CronLock (3 czesci)
+cron/shoper_reconcile_product_images.php:475     $pdo->rollBack()   bez inTransaction()
+cron/shoper_reconcile_product_images.php:523     $lock->release()   bez try/catch
+cron/shoper_reconcile_product_stocks.php:411     ma oslone inTransaction()
+cron/shoper_reconcile_product_stocks.php:485-518 ma pelny hardening CronLock (3 czesci)
 ```
+
+Poprzedni zapis podawał `images:453` i `:499`. Pierwsza liczba pochodziła sprzed
+commita `f042eaa`, który rozszerzył nagłówek pliku o 22 linie; druga była numerem
+z pliku **stocków**, nie z images. Kotwica wzorca musi być **zakresem** `485-518` —
+linia `497` to początek `finally`, więc część `unset($e)` z linii `485` wypadłaby
+poza nią. Opis defektu był merytorycznie poprawny, nieaktualne były same kotwice.
 
 Plik stocków zapisał wprost, że obie poprawki mają trafić do wersji wspólnej,
 i ostrzegał, że przeniesienie części przywraca defekt. Plik images powstał później
-i nie ma ani jednej z nich.
+i nie miał ani jednej z nich.
 
 Skutek przy awarii: pierwotna przyczyna zastąpiona komunikatem „no active transaction",
 oraz uncaught fatal z kodem `255` zamiast `1` i stack trace na stderr
 (mechanizm: `lib/CronLock.php:32-44` — `$locked = false` dopiero po udanym
 `execute()`, więc `__destruct()` woła `release()` ponownie).
 
-Dane pozostają bezpieczne (InnoDB, rollback po stronie serwera). Traci diagnostyka.
+Dane pozostawały bezpieczne (InnoDB, rollback po stronie serwera). Traciła diagnostyka.
 
-- [ ] wyrównać trzy kopie reconcilera albo wykonać ekstrakcję —
-      patrz pozycja `Ekstrakcja wspólnej warstwy sync-run`
+**Rozwiązanie** (gałąź `feat/images-reconciler-hardening`, `2026-08-19`):
+obie osłony przeniesione do pliku images. Poziom dowodu: `php -l` PASS oraz
+runtime PASS **na harnessie** odtwarzającym strukturę ramek — nie na samym pliku,
+który ładuje `config.php`. Pięciu reviewerów, zero blockerów.
+
+- [x] wyrównać `shoper_reconcile_product_images.php` z wzorcem stocków
+- [ ] `cron/shoper_reconcile_products.php` nadal nie ma żadnej z dwóch osłon —
+      osobna decyzja, plik ma status `LOCAL TESTED / PASS` i stoi w kolejce deployu
+- [ ] ekstrakcja wspólnej warstwy **pozostaje otwarta** — patrz pozycja
+      `Ekstrakcja wspólnej warstwy sync-run`. Punktowe wyrównanie dwóch kopii
+      jej nie zastępuje
+
+Findingi reviewerów wykraczające poza ten defekt — w `TO_COORDINATOR_IMAGES_HARDENING.md`,
+sekcja `FINDINGS DO DECYZJI KOORDYNATORA`. Świadomie **nie** wpisane do tego backlogu:
+to są propozycje do rozstrzygnięcia, nie zatwierdzone taski.
 
 #### 2. `SAFETY_LIMIT = 20` dla zdjęć bez ponownego wyprowadzenia
 
@@ -1696,8 +1717,8 @@ Kopie **już się rozjechały**, w obie strony (`zweryfikowano: 2026-08-18`):
 
 ```
                                    products | stocks | images
-rollBack strzezony inTransaction        nie |   TAK  |  nie
-hardening CronLock (3 czesci)           nie |   TAK  |  nie
+rollBack strzezony inTransaction        nie |   TAK  |  TAK   <- images: 2026-08-19
+hardening CronLock (3 czesci)           nie |   TAK  |  TAK   <- images: 2026-08-19
 LISTA_PODGLAD, ucinanie dlugich list    nie |   nie  |  TAK
 nazwa bazy na stdout                 zawsze | zawsze |  tylko --apply
 finalize_sync_run sprawdza zapis          — |   nie  |  TAK

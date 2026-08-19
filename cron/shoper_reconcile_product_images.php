@@ -51,6 +51,19 @@ declare(strict_types=1);
  *     z 2026-08-17: rozstrzygnięcie po integracji STOCKS + IMAGES,
  *     przed końcowym rebuildem i przed wystawianiem na Allegro.
  *
+ * ZABEZPIECZENIA WYRÓWNANE Z cron/shoper_reconcile_product_stocks.php (2026-08-19).
+ * Dwie pozycje, każda z uzasadnieniem w miejscu użycia:
+ *   1. rollBack() strzeżony przez inTransaction()
+ *   2. domknięcie ścieżki, w której CronLock rzuca przy zwalnianiu blokady.
+ *      Składa się z TRZECH części i działa WYŁĄCZNIE w komplecie:
+ *        (a) try/catch wokół $lock->release() w bloku finally
+ *        (b) unset($e) na końcu głównego bloku catch
+ *        (c) jawne $lock = null w finally, też w try
+ * Przy ekstrakcji wspólnej warstwy OBIE pozycje mają trafić do wersji wspólnej,
+ * a przy pozycji 2 — WSZYSTKIE TRZY jej części. Przeniesienie części przywraca
+ * defekt, dając przy tym pisemne potwierdzenie, że go nie ma.
+ * cron/shoper_reconcile_products.php nadal NIE MA żadnej z nich.
+ *
  * ZESTAW KONTROLNY PIERWSZEGO RECONCILIATION — kryterium TOŻSAMOŚCI, nie liczby.
  *
  * WYNIK FAKTYCZNY (apply 2026-08-18 02:40:43, sys_logs id 1040): 10 rekordów, nie 9.
@@ -472,7 +485,22 @@ function wykonaj(bool $applyMode, string $logFile, float $start, ?CronLock &$loc
 
         $pdo->commit();
     } catch (Throwable $e) {
-        $pdo->rollBack();
+        // inTransaction() jest obowiazkowe: rollBack() bez aktywnej transakcji
+        // sam rzuca wyjatek, ktory ZASTAPILBY pierwotna przyczyne. Operator
+        // zobaczylby wtedy w logu "There is no active transaction" zamiast tego,
+        // co naprawde poszlo nie tak.
+        //
+        // Uczciwie o zakresie tej ochrony: NIE mamy potwierdzonego scenariusza,
+        // w ktorym flaga jest false. W szczegolnosci NIE jest to ochrona przed
+        // zerwanym polaczeniem — PDO_MySQL czyta SERVER_STATUS_IN_TRANS
+        // z ostatniego pakietu, a pakiet ERR statusow nie niesie, wiec po bledzie
+        // inTransaction() zwykle nadal zwroci true i rollBack() i tak poleci.
+        // To jest tania obrona przed KLASA przypadkow (jedno wywolanie), a nie
+        // przed konkretnym, zmierzonym mechanizmem. Nie dopisywac tu scenariusza,
+        // ktorego nikt nie zweryfikowal.
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         throw $e;
     }
 
@@ -518,9 +546,71 @@ try {
         fwrite(STDERR, "BLAD: operacja przerwana. Szczegoly w {$logFile}\n");
     }
     $exitCode = 1;
+
+    // NIE USUWAC. To nie jest "martwy unset" — bez niego blok finally nizej
+    // nie dziala.
+    //
+    // Mechanizm, dokladnie: stack trace wyjatku zapisuje WARTOSCI slotow
+    // argumentow odczytane w chwili rzutu. W tej chwili slot $lock trzyma juz
+    // obiekt CronLock, wiec trace bierze na niego WLASNY refcount — niezalezny
+    // od zmiennej $lock. Dlatego samo $lock = null w finally niczego nie zwalnia:
+    // obiekt zyje dalej w trace, jego destruktor jest odroczony do shutdownu
+    // i rzuca juz poza jakimkolwiek try.
+    //
+    // UWAGA na dwie falszywe intuicje, obie prowadza do zepsucia tego pliku:
+    //   - trace NIE trzyma referencji do zmiennej $lock, tylko sam obiekt
+    //     (zmierzone: po $lock = null argument w trace nadal ma typ CronLock),
+    //     wiec $lock = null bez tego unset() jest bezuzyteczne;
+    //   - przyczyna NIE jest przekazanie przez referencje (?CronLock &$lock).
+    //     Przekazanie przez referencje jest potrzebne z innego powodu: zeby
+    //     zakres globalny w ogole zobaczyl blokade utworzona w wykonaj().
+    //
+    // Sam try/catch wokol release() NIE WYSTARCZA — zmierzone: bez tego unset()
+    // konczy sie i tak kodem 255. Dlatego czesci (a), (b) i (c) przenosi sie
+    // wylacznie razem.
+    //
+    // Kod nie zalezy od zend.exception_ignore_args: komplet (a)+(b)+(c) daje
+    // kod wyjscia 1 przy obu ustawieniach tej dyrektywy (zmierzone 2026-08-19).
+    unset($e);
 } finally {
+    // release() wykonuje SELECT RELEASE_LOCK, wiec przy zerwanym polaczeniu rzuca
+    // PDOException — a wyjatek z bloku finally NIE jest lapany przez ten sam try.
+    // Bez tego opakowania konczyloby sie to uncaught fatal: kod wyjscia 255 zamiast 1
+    // oraz stack trace na stderr.
+    // Uwaga na zakres: to jest blad ZAPYTANIA na istniejacym polaczeniu
+    // ("MySQL server has gone away"), a NIE blad polaczenia — komunikat
+    // "Access denied for user ..." przy nawiazywaniu polaczenia produkuje
+    // new PDO(...) w lib/Db.php, a jego tresc zamyka glowny catch wyzej.
+    // Stawka jest wiec mylacy kod wyjscia i halas w logu, nie ujawnienie
+    // poswiadczen.
+    //
+    // Polkniecie jest bezpieczne, bo blokada wygasa razem z sesja MySQL —
+    // co jest prawda dopoki lib/Db.php nie uzywa PDO::ATTR_PERSISTENT.
+    //
+    // To jest obejscie lokalne; wlasciwa naprawa lezy w lib/CronLock.php
+    // i dotyczy wszystkich cronow. Poza zakresem tego pliku —
+    // patrz TO_COORDINATOR_IMAGES_HARDENING.md.
     if ($lock !== null) {
-        $lock->release();
+        try {
+            $lock->release();
+        } catch (Throwable $ignorowany) {
+            // Swiadomie polykany: na tym etapie nie ma juz czego ratowac,
+            // a kod wyjscia musi pozostac ten ustalony wyzej.
+        }
+
+        // TRZECIA czesc mechanizmu. Dziala TYLKO razem z unset($e) w bloku catch
+        // wyzej — bez tamtego usuniecia trace nadal trzyma referencje na $lock
+        // i ponizsze przypisanie niczego nie zwalnia.
+        // Po co to w ogole: CronLock::release() ustawia $locked = false dopiero
+        // PO udanym execute() (lib/CronLock.php:36-37), wiec gdy execute() rzuci,
+        // flaga zostaje true, a CronLock::__destruct() wola release() PONOWNIE.
+        // Zniszczenie ostatniej referencji TUTAJ sprowadza destruktor do wnetrza
+        // tego try, zamiast pozwolic mu rzucic przy shutdownie.
+        try {
+            $lock = null;
+        } catch (Throwable $ignorowanyDestruktor) {
+            // j.w.
+        }
     }
 }
 
