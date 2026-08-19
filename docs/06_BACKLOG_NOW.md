@@ -11,30 +11,29 @@ Każdy blok danych ma podaną datę weryfikacji.
 
 ## TERAZ
 
-Jeden następny krok:
+Filtr martwych zdjęć w `cron/shoper_build_products.php` jest **wykonany**
+(`2026-08-19`, branch `feat/shoper-images-filter` z `f042eaa`,
+**LOCAL TESTED / PASS — NOT DEPLOYED, NOT MERGED**).
 
-**Filtr martwych zdjęć w `cron/shoper_build_products.php` — najpierw PLAN**
+Zakres naprawy (suma kontrolna `10`): filtr czyści **`6` z `10`** martwych `gfx_id`
+w `5` z `9` dotkniętych produktów. Poza zasięgiem `4` gfx / `4` produkty:
+`7751`/`6321`, `8202`/`6544`, `8416`/`6672`, `8419`/`6675`. Te cztery należą
+do **PATCH 3**, który pozostaje osobnym taskiem.
 
-Fundament RAW jest domknięty dla trzech tabel objętych P1: produkty (PATCH 1 + 2),
-stocki (Etap A + B), zdjęcia (sweep + reconciliation). Wszystko scalone
-`2026-08-18` na gałęzi `feat/shoper-foundation`, nic nie wypchnięte, nic nie wdrożone.
+`source_hash` zmienia się dla `5` osiągalnych produktów, więc rebuild obejmie
+dokładnie je. `5116` pozostaje kontrolą regresji. `is_hidden` bez zmiany.
 
-Dlaczego akurat ta pozycja jest pierwsza: to jedyna, która blokuje **końcowy rebuild**
-i **Allegro**. Zmierzone `2026-08-18`: `10` martwych `gfx_id` siedzi dziś w
-`products.raw_json`, a dla pięciu produktów martwe zdjęcie jest **pierwsze na liście**
-i ma `is_main = 1`.
+Pełny rebuild `products` **nie został wykonany**. Będzie potrzebny później
+do runtime-verification filtra i wykonuje go operator, nie Claude Code
+(skrypt ładuje `config.php` i zapisuje do `products`).
 
-Dlaczego najpierw plan, a nie kod — trzy rzeczy do rozstrzygnięcia przed implementacją:
-
-1. `source_hash` nie widzi `source_state`, więc tryb `refresh` uzna produkty
-   za niezmienione; dodanie filtra zmieni hash i wymusi rebuild, ale to trzeba
-   potwierdzić, a nie założyć,
-2. produkty `6544`, `6672`, `6675` są skipowane z powodu `stale_stock_rows`
-   **zanim** builder dojdzie do zdjęć — filtr ich nie obejmie,
-3. co zrobić z `is_hidden` (kolumna pobierana i nieużywana) oraz jak deterministycznie
-   wybrać zdjęcie główne, gdy po odfiltrowaniu zostaje więcej niż jeden `is_main = 1`.
+**Kolejność rebuildu względem PATCH 3 i względem integracji gałęzi ustala
+koordynator** — ten dokument nie wyznacza następnego kroku.
 
 Szczegóły i pomiary: `docs/00_CURRENT_STATE.md`, sekcja „Zdjęcia".
+Findingi review tego taska są w `TO_COORDINATOR_IMAGES_FILTER.md` jako pozycje
+do decyzji koordynatora — **nie są zatwierdzonym backlogiem** i celowo nie ma
+ich w tym pliku.
 
 Pozycje otwarte wyniesione z review integracji `2026-08-18` — sekcja
 `BŁĘDY / DO SPRAWDZENIA`, pozycje o rozjeździe trzech kopii reconcilera,
@@ -1917,9 +1916,11 @@ Uwaga: `alg_orders` zawiera dane osobowe — patrz sekcja `BEZPIECZEŃSTWO`.
   i `cron/shoper_reconcile_product_images.php` — także w trybie dry-run.
   Połączenie poświadczeniem z `config.php` łamie HARD RULE niezależnie od tego,
   czy cokolwiek zostanie zapisane
-- rebuildu `products` przed filtrem martwych zdjęć — utrwaliłby martwe URL-e
-  w `raw_json`, a `source_hash` niewrażliwy na `source_state` sprawi,
-  że kolejny `refresh` uzna te produkty za niezmienione
+- rebuildu `products` **kodem bez filtra martwych zdjęć** — utrwaliłby martwe URL-e
+  w `raw_json`, a `source_hash` niewrażliwy na `source_state` sprawiłby,
+  że kolejny `refresh` uzna te produkty za niezmienione.
+  Od `2026-08-19` filtr istnieje na `feat/shoper-images-filter`, ale **nie jest
+  scalony ani wdrożony** — rebuild wolno robić wyłącznie kodem z tą gałęzią
 - podnoszenia limitu D5 w reakcji na STOP — to sygnał problemu z pokryciem sweepu,
   nie za ciasny próg
 - wgrywania rekurencyjnie katalogu projektu na hosting bez sprawdzenia, co faktycznie zawiera
