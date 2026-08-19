@@ -44,12 +44,21 @@ declare(strict_types=1);
  *       Cokolwiek innego (np. stempel z runu 'failed' w przedziale (R1, R0))
  *       to stan NIEZDEFINIOWANY -> STOP. Nie zgadujemy.
  *
- * Czego ten skrypt świadomie NIE robi:
- *   - nie zmienia cron/shoper_build_products.php, który nadal czyta WSZYSTKIE
- *     wiersze zdjęć produktu bez filtra stanu. Oznaczenie source_state jest
- *     tu zapisem prawdy o źródle, a nie bramką dla buildera. Decyzja operatora
- *     z 2026-08-17: rozstrzygnięcie po integracji STOCKS + IMAGES,
- *     przed końcowym rebuildem i przed wystawianiem na Allegro.
+ * KONSUMENT source_state — STAN PO INTEGRACJI D+E (2026-08-19).
+ * Ten skrypt zapisuje source_state i pozostaje jedynym pisarzem tej kolumny
+ * dla encji product_images. Od 2026-08-19 ma konsumenta: cron/shoper_build_products.php
+ * pomija wiersze o source_state = 'missing' przy budowie $.integrator.images.
+ * Wcześniejszy zapis w tym nagłówku mówił, że builder czyta wszystkie wiersze
+ * bez filtra stanu — było to prawdą do f042eaa i przestało nią być.
+ *
+ * Zakres tego konsumenta, żeby nie czytać go szerzej niż jest:
+ *   - filtr obejmuje WYŁĄCZNIE ścieżkę $.integrator.images. Klucz $.main_image
+ *     pochodzi z src_shoper_products.data_json i idzie do products.raw_json
+ *     nieprzefiltrowany — cały raw_json NIE jest wolny od martwych gfx_id.
+ *   - produkty odcięte wcześniej przez SKIP_INCOMPLETE_STOCKS oraz produkty
+ *     bez wiersza w src_shoper_products nigdy do tego filtra nie dochodzą.
+ * Ten skrypt nadal NIE zmienia products ani nie decyduje o publikacji —
+ * jest zapisem prawdy o źródle, a bramka publikacji należy do warstwy kanału.
  *
  * ZABEZPIECZENIA WYRÓWNANE Z cron/shoper_reconcile_product_stocks.php (2026-08-19).
  * Dwie pozycje, każda z uzasadnieniem w miejscu użycia:

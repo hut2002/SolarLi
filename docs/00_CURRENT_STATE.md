@@ -48,11 +48,21 @@ to dwie różne rzeczy i nie wolno ich mylić.
 Cały ten kod jest od `2026-08-18` scalony na jednej gałęzi roboczej
 `feat/shoper-foundation` — patrz sekcja „Stan repo".
 
-Filtr martwych zdjęć w builderze jest **wykonany** (`2026-08-19`, branch
-`feat/shoper-images-filter`, LOCAL TESTED / PASS — NOT DEPLOYED, NOT MERGED).
-Pełny rebuild `products` nie został wykonany — będzie potrzebny później do
-runtime-verification, a jego kolejność ustala koordynator. Szczegóły w sekcji
-„Następny krok".
+`2026-08-19` domknięto na tej samej gałęzi **dwa kolejne taski**:
+
+```
+filtr martwych zdjęć w cron/shoper_build_products.php        wykonane
+hardening cron/shoper_reconcile_product_images.php           wykonane
+  (rollBack strzeżony inTransaction + CronLock 3 części)
+```
+
+Oba mają status **LOCAL TESTED / PASS — NOT DEPLOYED** i oba są **scalone**
+na `feat/shoper-foundation`. Wcześniejszy zapis „NOT MERGED" pochodził
+z okresu przed integracją i przestał być prawdziwy.
+
+Pełny rebuild `products` **nie został wykonany**. Będzie potrzebny później do
+runtime-verification filtra, a jego kolejność względem PATCH 3 **ustala
+koordynator** — ten dokument jej nie wyznacza. Szczegóły w sekcji „Następny krok".
 
 ---
 
@@ -77,29 +87,44 @@ Warstwa danych v3 (`product_attributes`) jest częściowo wykonana — szczegó�
 
 ## Stan repo
 
-`zweryfikowano: 2026-08-18`
+`zweryfikowano: 2026-08-19`
 
 Branch roboczy:
 
 `feat/shoper-foundation`
 
-Powstał `2026-08-18` z `10c814a` jako gałąź integracyjna dwóch zakończonych tasków.
-Integracja wykonana dwoma merge `--no-ff`, bez konfliktu — listy plików obu gałęzi
-były rozłączne.
+Powstał `2026-08-18` z `10c814a` jako gałąź integracyjna. Przeszedł **dwie
+integracje**, obie wykonane w tym samym schemacie: merge `--no-ff` na gałąź,
+bez rozwiązywania konfliktów przez wybór całego pliku.
 
 ```
-978ce5e  merge: Shoper images full sweep + reconciliation
-b7b86e4  merge: Shoper stocks Etap B (reconciliation + builder guard)
-76876d2  feat: add Shoper product images full sweep and reconciliation
-fab89db  feat: skip stale stock rows in product builder
-62fbaca  feat: add Shoper product stocks reconciliation (Etap B)
-10c814a  docs: record second stocks sweep and Etap B readiness   <- baza
+<tip>   docs+comment: reconcile D+E integration state    <- korekta spojnosci
+fbb2e33 merge: Shoper images reconciler hardening (E)
+709cb00 merge: Shoper images filter in product builder (D)
+01b65f6 fix: harden Shoper images reconciler (rollBack + CronLock)     <- E
+0517078 feat: skip stale images in product builder                     <- D
+f042eaa docs: sync Shoper foundation state after stocks+images integration
+978ce5e merge: Shoper images full sweep + reconciliation
+b7b86e4 merge: Shoper stocks Etap B (reconciliation + builder guard)
+76876d2 feat: add Shoper product images full sweep and reconciliation
+fab89db feat: skip stale stock rows in product builder
+62fbaca feat: add Shoper product stocks reconciliation (Etap B)
+10c814a docs: record second stocks sweep and Etap B readiness   <- baza
 ```
 
-Gałęzie źródłowe `feat/stocks-etap-b` i `feat/images-sweep` **zostają nietknięte**
-jako punkt odniesienia, każda we własnym worktree.
+Integracja `2026-08-19` (`zweryfikowano: 2026-08-19`): `D` i `E` odbite **dokładnie
+z `f042eaa`** — `merge-base` obu gałęzi wynosi `f042eaa`, każda niesie dokładnie
+jeden commit. Ich pliki wykonywalne są **rozłączne**: `D` dotyka wyłącznie
+`cron/shoper_build_products.php`, `E` wyłącznie `cron/shoper_reconcile_product_images.php`.
+Obie gałęzie zmieniały równolegle `docs/00` i `docs/06`; `git` scalił je bez
+ani jednego markera konfliktu, a rozjazdy semantyczne zostały poprawione osobnym
+commitem, nie wyborem wersji z jednej gałęzi.
 
-Pliki różniące się od `10c814a` — dokładnie pięć:
+Gałęzie źródłowe **zostają nietknięte** jako punkt odniesienia, każda we własnym
+worktree: `feat/stocks-etap-b`, `feat/images-sweep`, `feat/shoper-images-filter`,
+`feat/images-reconciler-hardening`.
+
+Pliki różniące się od `10c814a` — **kod i konfiguracja**, dokładnie pięć:
 
 ```
 config.example.php
@@ -109,12 +134,27 @@ cron/shoper_reconcile_product_images.php
 cron/shoper_reconcile_product_stocks.php
 ```
 
-Dowód identyczności scalonego kodu z gałęziami źródłowymi: `git diff` obu gałęzi
-wobec gałęzi zintegrowanej dla ich plików jest pusty.
+Poza nimi różnią się `docs/00_CURRENT_STATE.md`, `docs/06_BACKLOG_NOW.md` oraz
+pliki koordynacyjne w roocie repo (`HANDOFF_*.md`, `TO_COORDINATOR_*.md`).
+Wcześniejszy zapis „dokładnie pięć" pomijał tę drugą grupę — liczba pięć dotyczy
+kodu i konfiguracji, nie wszystkich plików gałęzi.
 
-`php -l` na wszystkich pięciu plikach: PASS (PHP 8.2.12, wykonane lokalnie
-`2026-08-18`). PHP nie jest w `PATH` stacji, binarka leży w instalacji XAMPP —
-wcześniejszy zapis „lint niewykonalny lokalnie" był błędem.
+Dowód identyczności scalonego kodu z gałęziami źródłowymi (`zweryfikowano: 2026-08-19`):
+
+```
+git diff 709cb00 0517078 -- cron/shoper_build_products.php             PUSTY
+git diff fbb2e33 01b65f6 -- cron/shoper_reconcile_product_images.php   PUSTY
+git diff HEAD    0517078 -- cron/shoper_build_products.php             PUSTY
+git diff HEAD    01b65f6 -- cron/shoper_reconcile_product_images.php   tylko naglowek
+```
+
+Ostatnia pozycja jest zamierzona: korekta komentarza nagłówkowego reconcilera,
+wymuszona samą integracją — stary nagłówek twierdził, że builder czyta wszystkie
+wiersze zdjęć bez filtra stanu, co po `D` przestało być prawdą. **Zero zmian
+w kodzie wykonywalnym.**
+
+`php -l`: PASS na obu plikach dotkniętych integracją (PHP 8.2.12, wykonane lokalnie
+`2026-08-19`). PHP nie jest w `PATH` stacji, binarka leży w instalacji XAMPP.
 
 Nic z tej gałęzi **nie jest wypchnięte** i **nie jest wdrożone**.
 `origin/feat/v3-product-attributes-1b2` nadal wskazuje `10c814a`.
@@ -272,9 +312,12 @@ uploadu, więc ręczny upload obejmie także pliki niewersjonowane przez Git.
 
 Przed każdym przyszłym deployem trzeba kontrolować zakres wysyłanych plików
 i jawnie wykluczyć artefakty lokalne, logi, dumpy bazy, konfigurację z sekretami,
-pliki narzędziowe środowiska pracy oraz **dokumentację projektu i instrukcje
-narzędziowe** (`docs/`, `CLAUDE.md`) — te ostatnie zawierają opis otwartych
-podatności, ścieżki artefaktów i nazwy hosta, bazy oraz użytkowników.
+pliki narzędziowe środowiska pracy, **dokumentację projektu i instrukcje
+narzędziowe** (`docs/`, `CLAUDE.md`) oraz **pliki koordynacyjne w roocie repo**
+(`HANDOFF_*.md`, `TO_COORDINATOR_*.md`, dopisane `2026-08-19`) — te dwie ostatnie
+grupy zawierają opis otwartych podatności, findingi review, ścieżki artefaktów
+i nazwy hosta, bazy oraz użytkowników. Wykluczenie katalogu `docs/` **nie**
+obejmuje plików koordynacyjnych, bo te leżą w roocie.
 
 Pełne rozwinięcie: `docs/06_BACKLOG_NOW.md`, sekcja BEZPIECZEŃSTWO.
 
@@ -1374,8 +1417,9 @@ Zdjęcia po produktach nieobecnych w źródle: `6321`, `6544`, `6672`, `6675`.
 
 **BLOCKER ROZWIĄZANY — builder filtruje zdjęcia po `source_state`.**
 
-Status: **LOCAL TESTED / PASS — NOT DEPLOYED**, branch `feat/shoper-images-filter`
-z `f042eaa` (`zweryfikowano: 2026-08-19`).
+Status: **LOCAL TESTED / PASS — NOT DEPLOYED**. Powstało na gałęzi
+`feat/shoper-images-filter` z `f042eaa`, **scalone** na `feat/shoper-foundation`
+`2026-08-19` (`zweryfikowano: 2026-08-19`).
 
 `cron/shoper_build_products.php:158` czyta zdjęcia teraz tak:
 
@@ -1594,11 +1638,12 @@ Status:
 
 **WSTRZYMANY**
 
-Powód (`zweryfikowano: 2026-08-18`):
+Powód (`zweryfikowano: 2026-08-19`):
 
 trzy przyczyny z poprzedniego zapisu zostały zdjęte — wszystkie trzy tabele RAW
 mają sweep i reconciliation. Czwarta przyczyna — brak filtra zdjęć w builderze —
-została zdjęta `2026-08-19` (branch `feat/shoper-images-filter`, NOT DEPLOYED).
+została zdjęta `2026-08-19`; filtr jest scalony na `feat/shoper-foundation`,
+nadal NOT DEPLOYED.
 
 `products.raw_json` **nadal** niesie dziś `10` martwych `gfx_id`, bo rebuild
 jeszcze się nie wykonał. Filtr istnieje w kodzie, ale nie został uruchomiony.
@@ -1611,7 +1656,7 @@ są spójne w obu warstwach.
 Kolejność jest teraz odwrotna niż w poprzednim zapisie i to jest istotne:
 
 1. ~~filtr martwych zdjęć w builderze~~ — **wykonane `2026-08-19`**,
-   NOT MERGED, NOT DEPLOYED,
+   SCALONE na `feat/shoper-foundation`, NOT DEPLOYED,
 2. pełny fetch produktów — domknie sieroty `6949` / `6950` i odświeży allowlisty,
 3. dopiero potem rebuild `products`.
 
@@ -1719,20 +1764,24 @@ Jeżeli czegoś nie wiemy, najpierw to sprawdzamy.
 ## Następny krok
 
 Fundament RAW jest domknięty dla trzech tabel objętych P1 i scalony na jednej
-gałęzi `feat/shoper-foundation` (`zweryfikowano: 2026-08-18`).
+gałęzi `feat/shoper-foundation` (`zweryfikowano: 2026-08-19`).
 
-Filtr martwych zdjęć w `cron/shoper_build_products.php` jest **wykonany**
-(`2026-08-19`, branch `feat/shoper-images-filter` z `f042eaa`,
-**LOCAL TESTED / PASS — NOT DEPLOYED, NOT MERGED**). Szczegóły i pomiary:
-sekcja „Zdjęcia" wyżej.
+Dwa taski domknięte `2026-08-19` i **scalone** na tej gałęzi, oba
+**LOCAL TESTED / PASS — NOT DEPLOYED**:
+
+- **filtr martwych zdjęć** w `cron/shoper_build_products.php` — szczegóły
+  i pomiary w sekcji „Zdjęcia" wyżej,
+- **hardening** `cron/shoper_reconcile_product_images.php` — `rollBack()`
+  strzeżony przez `inTransaction()` plus trzyczęściowy hardening `CronLock`;
+  szczegóły w pozycji `1` niżej.
 
 Pełny rebuild `products` **nie został wykonany** i będzie potrzebny później do
 runtime-verification filtra. Wykonuje go **operator**, nie Claude Code —
 `cron/shoper_build_products.php` ładuje `config.php` i wykonuje realny zapis
 do `products`.
 
-Kolejność rebuildu względem PATCH 3 i względem integracji gałęzi **ustala
-koordynator**. Ten dokument jej nie wyznacza.
+Kolejność rebuildu względem PATCH 3 **ustala koordynator**. Ten dokument
+jej nie wyznacza.
 
 ### Pozycje otwarte, wyniesione z review integracji `2026-08-18`
 
@@ -1743,7 +1792,8 @@ każda jest osobną decyzją:
    `cron/shoper_reconcile_product_images.php` ma dziś obie osłony: `rollBack()`
    strzeżony przez `inTransaction()` oraz trzyczęściowy hardening `CronLock`
    (`try/catch` wokół `release()`, `unset($e)`, jawne `$lock = null`).
-   Gałąź `feat/images-reconciler-hardening`, odbita z `f042eaa`.
+   Powstało na gałęzi `feat/images-reconciler-hardening` odbitej z `f042eaa`,
+   **scalone** na `feat/shoper-foundation` `2026-08-19`. Status: NOT DEPLOYED.
    Poziom dowodu: `php -l` PASS oraz runtime PASS **na harnessie** odtwarzającym
    strukturę ramek — nie na samym pliku, który ładuje `config.php`, więc uruchamia
    go wyłącznie operator. Pięciu reviewerów, zero blockerów.
@@ -1816,10 +1866,14 @@ Inaczej błąd ceny wróci. Test regresji: `5116`.
 
 Dalsza kolejność:
 
-- ~~filtr martwych zdjęć w builderze~~ — **wykonane `2026-08-19`**, NOT MERGED, NOT DEPLOYED
+- ~~filtr martwych zdjęć w builderze~~ — **wykonane `2026-08-19`**, SCALONE, NOT DEPLOYED
+- ~~hardening `shoper_reconcile_product_images.php`~~ — **wykonane `2026-08-19`**,
+  SCALONE, NOT DEPLOYED
 - rebuild `products` do runtime-verification filtra — kolejność ustala koordynator
-- ekstrakcja wspólnej warstwy sync-run do `lib/` — pozycja 2 wyżej
-- wyrównanie trzech kopii reconcilera — pozycja 1 wyżej
+- ekstrakcja wspólnej warstwy sync-run do `lib/` — pozycja 2 wyżej, **nadal otwarta**;
+  punktowe wyrównanie dwóch kopii jej nie zastępuje
+- hardening `cron/shoper_reconcile_products.php` — **trzecia kopia nadal bez obu
+  osłon**, pozycja 1 wyżej; osobna decyzja, plik stoi w kolejce deployu
 - PATCH 3 (`products.availability_status`, `6672` / `6675`, sierota `6321`, zerowanie stocku jako reguła buildera)
 - pełny fetch produktów (domknie sieroty `6949` / `6950`), potem rebuild `products`
 - wznowienie manualnego smoke testu (po PATCH 3)

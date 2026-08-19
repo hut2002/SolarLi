@@ -11,29 +11,40 @@ Każdy blok danych ma podaną datę weryfikacji.
 
 ## TERAZ
 
-Filtr martwych zdjęć w `cron/shoper_build_products.php` jest **wykonany**
-(`2026-08-19`, branch `feat/shoper-images-filter` z `f042eaa`,
-**LOCAL TESTED / PASS — NOT DEPLOYED, NOT MERGED**).
+`2026-08-19` domknięto i **scalono** na `feat/shoper-foundation` dwa taski.
+Oba mają status **LOCAL TESTED / PASS — NOT DEPLOYED**:
 
-Zakres naprawy (suma kontrolna `10`): filtr czyści **`6` z `10`** martwych `gfx_id`
-w `5` z `9` dotkniętych produktów. Poza zasięgiem `4` gfx / `4` produkty:
+```
+D  filtr martwych zdjec w cron/shoper_build_products.php
+E  hardening cron/shoper_reconcile_product_images.php
+     rollBack strzezony inTransaction + CronLock (3 czesci)
+```
+
+**D — zakres naprawy** (suma kontrolna `10`): filtr czyści **`6` z `10`** martwych
+`gfx_id` w `5` z `9` dotkniętych produktów. Poza zasięgiem `4` gfx / `4` produkty:
 `7751`/`6321`, `8202`/`6544`, `8416`/`6672`, `8419`/`6675`. Te cztery należą
 do **PATCH 3**, który pozostaje osobnym taskiem.
 
 `source_hash` zmienia się dla `5` osiągalnych produktów, więc rebuild obejmie
 dokładnie je. `5116` pozostaje kontrolą regresji. `is_hidden` bez zmiany.
 
+**E — zakres naprawy**: wyrównanie `cron/shoper_reconcile_product_images.php`
+ze wzorcem z pliku stocków. Pozycja `1` z sekcji `BŁĘDY / DO SPRAWDZENIA` jest
+przez to zamknięta **w dwóch trzecich**. Nadal otwarte i **nie** rozstrzygane tutaj:
+`cron/shoper_reconcile_products.php` (trzecia kopia, bez obu osłon) oraz
+**ekstrakcja wspólnej warstwy**, której punktowe wyrównanie dwóch kopii nie zastępuje.
+
 Pełny rebuild `products` **nie został wykonany**. Będzie potrzebny później
 do runtime-verification filtra i wykonuje go operator, nie Claude Code
 (skrypt ładuje `config.php` i zapisuje do `products`).
 
-**Kolejność rebuildu względem PATCH 3 i względem integracji gałęzi ustala
-koordynator** — ten dokument nie wyznacza następnego kroku.
+**Kolejność rebuildu względem PATCH 3 ustala koordynator** — ten dokument
+nie wyznacza następnego kroku.
 
-Szczegóły i pomiary: `docs/00_CURRENT_STATE.md`, sekcja „Zdjęcia".
-Findingi review tego taska są w `TO_COORDINATOR_IMAGES_FILTER.md` jako pozycje
-do decyzji koordynatora — **nie są zatwierdzonym backlogiem** i celowo nie ma
-ich w tym pliku.
+Szczegóły i pomiary: `docs/00_CURRENT_STATE.md`, sekcje „Zdjęcia" i „Stan repo".
+Findingi review obu tasków są w `TO_COORDINATOR_IMAGES_FILTER.md` oraz
+`TO_COORDINATOR_IMAGES_HARDENING.md` jako pozycje do decyzji koordynatora —
+**nie są zatwierdzonym backlogiem** i celowo nie ma ich w tym pliku.
 
 Pozycje otwarte wyniesione z review integracji `2026-08-18` — sekcja
 `BŁĘDY / DO SPRAWDZENIA`, pozycje o rozjeździe trzech kopii reconcilera,
@@ -1239,8 +1250,12 @@ plików i jawnie wykluczyć co najmniej:
 - konfigurację zawierającą sekrety (`config.php`, `config.env`, `.env`)
 - pliki narzędziowe środowiska pracy (`.claude/`)
 - **dokumentację projektu i instrukcje narzędziowe (`docs/`, `CLAUDE.md`)**
+- **pliki koordynacyjne w roocie repo: `HANDOFF_*.md`, `TO_COORDINATOR_*.md`**
+  (`2026-08-19`) — ta sama klasa wrażliwości co `docs/`, ale leżą w roocie,
+  więc wykluczenie katalogu `docs/` ich nie obejmuje. Zawierają findingi review,
+  opis otwartych defektów i mechanikę zabezpieczeń
 
-Ostatnia pozycja bywa pomijana, a jest jedną z najwrażliwszych. Te pliki zawierają
+Dwie ostatnie pozycje bywają pomijane, a są wśród najwrażliwszych. Te pliki zawierają
 opis otwartych podatności systemu, ścieżki do artefaktów z tokenami, imienną listę
 plików wypisujących surowe odpowiedzi tokenowe oraz nazwy hosta, bazy i użytkowników.
 Nie ma tam wartości sekretów, ale jest gotowa mapa celów. Dopóki pozycja
@@ -1940,8 +1955,8 @@ Uwaga: `alg_orders` zawiera dane osobowe — patrz sekcja `BEZPIECZEŃSTWO`.
 - rebuildu `products` **kodem bez filtra martwych zdjęć** — utrwaliłby martwe URL-e
   w `raw_json`, a `source_hash` niewrażliwy na `source_state` sprawiłby,
   że kolejny `refresh` uzna te produkty za niezmienione.
-  Od `2026-08-19` filtr istnieje na `feat/shoper-images-filter`, ale **nie jest
-  scalony ani wdrożony** — rebuild wolno robić wyłącznie kodem z tą gałęzią
+  Od `2026-08-19` filtr jest **scalony** na `feat/shoper-foundation`, ale nadal
+  **nie jest wdrożony** — rebuild wolno robić wyłącznie kodem z tej gałęzi
 - podnoszenia limitu D5 w reakcji na STOP — to sygnał problemu z pokryciem sweepu,
   nie za ciasny próg
 - wgrywania rekurencyjnie katalogu projektu na hosting bez sprawdzenia, co faktycznie zawiera
