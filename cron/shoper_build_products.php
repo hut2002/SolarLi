@@ -37,6 +37,19 @@ declare(strict_types=1);
  *   G8=H1  $.main_image poza zakresem
  */
 
+// --- Bramka CLI ---------------------------------------------------------
+// Katalog aplikacji był w przeszłości osiągalny po HTTP i NADAL nie został
+// wyniesiony poza docroot. Ten plik jest jedynym pisarzem do tabeli products —
+// wywołanie przez przeglądarkę uruchomiłoby pełny build z poświadczeniami
+// z config.php, bez żadnej autoryzacji.
+//
+// Bramka stoi PRZED ob_start() i PRZED require config.php, czyli przed
+// jakimkolwiek dostępem do bazy i przed odczytem sekretów. Nie przesuwać niżej.
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit(7);
+}
+
 $startTime = microtime(true);
 ob_start();
 
@@ -979,17 +992,55 @@ try {
     $endTime = microtime(true);
     $durationMs = (int) (($endTime - $startTime) * 1000);
 
-    echo "FATAL_ERROR: " . $e->getMessage() . "\n";
-    echo "TRACE: " . $e->getTraceAsString() . "\n";
+    // Treść wyjątku i stack trace NIE trafiają na stdout. Powód konkretny:
+    // wyjątek z `new Db(...)` to PDOException niosąca w komunikacie użytkownika
+    // bazy i host klienta ("Access denied for user '...'@'...'"), a ramka #0
+    // stack trace'u to PDO->__construct(...) — przy zend.exception_ignore_args=Off
+    // PHP wypisuje tam argumenty ucięte do 15 znaków, czyli login i PREFIKS HASŁA.
+    // Wartości tej dyrektywy na hostingu nikt nie zmierzył. Stdout crona bywa
+    // mailowany poza serwer plaintextem.
+    //
+    // $logFile jest przypisywany dopiero wewnątrz try, więc w tym bloku bywa
+    // nieustawiony — ścieżkę wyliczamy tu ponownie, nie polegając na nim.
+    $sciezkaLogu = __DIR__ . '/../logs/shoper_build_products.log';
+    $szczegolyZapisane = @file_put_contents(
+        $sciezkaLogu,
+        "[" . date('Y-m-d H:i:s') . "] FATAL: " . $e->getMessage() . "\n",
+        FILE_APPEND
+    );
+    if ($szczegolyZapisane === false) {
+        echo "FATAL_ERROR: operacja przerwana. Nie udalo sie takze zapisac szczegolow do pliku logu.\n";
+        echo "             Typ wyjatku: " . get_class($e) . "\n";
+    } else {
+        echo "FATAL_ERROR: operacja przerwana. Szczegoly w {$sciezkaLogu}\n";
+    }
 
+    // Awaryjne logowanie opakowane w OSOBNY try/catch: wyjątek rzucony wewnątrz
+    // bloku catch nie jest łapany przez ten sam try. Gdy padło połączenie DB,
+    // $logger->error() rzuciłby ponownie i skrypt zakończyłby się uncaught fatal
+    // z pełnym komunikatem i stack trace na stderr, z kodem wyjścia 255 zamiast 1 —
+    // czyli dokładnie tym, co ten blok powyżej usuwa ze stdout.
+    //
+    // Klucz 'trace' celowo USUNIĘTY także z sys_logs: baza jest uznana za
+    // skompromitowaną, a trace niesie tam ten sam prefiks hasła co na stdout.
     if (isset($logger)) {
-        $logger->error('shoper_build_products', 'Exception', [
-            'mode' => $mode ?? 'unknown',
-            'error' => $e->getMessage(),
-            'file' => $e->getFile(),
-            'line' => $e->getLine(),
-            'trace' => $e->getTraceAsString(),
-        ], $durationMs);
+        try {
+            $logger->error('shoper_build_products', 'Exception', [
+                'mode' => $mode ?? 'unknown',
+                'error' => $e->getMessage(),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
+            ], $durationMs);
+        } catch (Throwable $logException) {
+            // Świadomie połykany i CELOWO bez treści: gdyby tu wypisać
+            // $logException, wróciłby komunikat PDOException z użytkownikiem
+            // i hostem bazy — czyli to, przed czym broni cały ten blok.
+            @file_put_contents(
+                $sciezkaLogu,
+                "[" . date('Y-m-d H:i:s') . "] WARN: zapis do sys_logs nie powiodl sie (" . get_class($logException) . ")\n",
+                FILE_APPEND
+            );
+        }
     }
 
     exit(1);

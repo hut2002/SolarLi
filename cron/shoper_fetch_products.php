@@ -1,6 +1,18 @@
 <?php
 declare(strict_types=1);
 
+// --- Bramka CLI ---------------------------------------------------------
+// Katalog aplikacji był w przeszłości osiągalny po HTTP i NADAL nie został
+// wyniesiony poza docroot. Wywołanie przez przeglądarkę uruchomiłoby pełny
+// sweep 18 stron przeciwko API dostawcy oraz zapis do src_shoper_products,
+// z poświadczeniami z config.php i bez żadnej autoryzacji.
+//
+// Bramka stoi PRZED ob_start() i PRZED odczytem config.php. Nie przesuwać niżej.
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit(7);
+}
+
 $logFile = __DIR__ . '/../logs/shoper_fetch_products.log';
 $start = microtime(true);
 ob_start();
