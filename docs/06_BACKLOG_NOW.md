@@ -1682,6 +1682,54 @@ wierszy (upsert buildera, zasilany wyłącznie z RAW), a reconciliation nigdy ni
 wierszy RAW — nowa sierota może powstać tylko przez ręczny `DELETE` ze źródła.
 Stąd `SAFETY_LIMIT = 1` w skrypcie sierot, zatwierdzony przez operatora `2026-08-20`.
 
+### `scripts/*` mają błędną ścieżkę do `config.php` — NIGDY nie działały
+
+`zweryfikowano: 2026-08-20` — wykryte przy odbudowie aplikacji na hostingu.
+
+Wszystkie **7** plików w `scripts/` ładuje konfigurację przez:
+
+```php
+$config = require __DIR__ . '/../config.php';
+```
+
+Pliki leżą jednak o poziom głębiej niż `cron/`, więc `__DIR__ . '/../'` wskazuje
+u nich na `scripts/`, a nie na katalog aplikacji. Powinno być `/../../config.php`.
+
+```
+scripts/healthcheck/db_healthcheck.php      scripts/healthcheck/allegro_diag.php
+scripts/healthcheck/allegro_me_test.php     scripts/healthcheck/shoper_ping.php
+scripts/healthcheck/test_woo.php            scripts/auth/allegro_auth_start.php
+scripts/auth/allegro_auth_finish.php
+```
+
+Pliki w `cron/` używają tego samego zapisu i **działają poprawnie**, bo u nich
+`__DIR__ . '/../'` to już katalog aplikacji. Defekt dotyczy wyłącznie `scripts/`.
+
+Objaw zmierzony na hostingu `2026-08-20`:
+
+```
+PHP Warning: require(.../scripts/healthcheck/../config.php): No such file or directory
+DB ERROR: Failed opening required '.../scripts/../config.php'
+EXIT=0        <- i to jest drugi problem
+```
+
+**Drugi defekt w tym samym pliku: kod wyjścia `0` mimo błędu.** Healthcheck, który
+przy niedziałającej bazie raportuje sukces, jest gorszy niż jego brak — w cronie
+nikt się nie dowie, że nie działa.
+
+Konsekwencja praktyczna: `scripts/healthcheck/db_healthcheck.php` **nie nadaje się**
+jako test po deployu. Zastępczo używamy dry-runu `cron/shoper_reconcile_products.php`,
+który idzie realną ścieżką produkcyjną i dowodzi tego samego (config, baza, kolumny,
+bramka CLI), a przy okazji zwraca uczciwy kod wyjścia.
+
+- [ ] poprawić ścieżkę na `/../../config.php` w 7 plikach
+- [ ] rozstrzygnąć kod wyjścia `db_healthcheck.php` przy błędzie
+- [ ] zdecydować, czy `scripts/auth/*` w ogóle wracają — są jednocześnie
+      sinkami sekretów (patrz sekcja `Sinki sekretów`) i przy odbudowie
+      `2026-08-20` świadomie ich **nie wgrano** na hosting
+
+Nie naprawiane przy odbudowie — decyzja koordynatora, żeby nie rozszerzać zakresu.
+
 ### Cleanup sygnału `FORCE_REBUILD_STOCK_MISMATCH` — NIEBLOKUJĄCY
 
 `zweryfikowano: 2026-08-20`
