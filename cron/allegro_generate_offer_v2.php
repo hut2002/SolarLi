@@ -20,6 +20,7 @@ require_once __DIR__ . '/../lib/Db.php';
 require_once __DIR__ . '/../lib/Logger.php';
 require_once __DIR__ . '/../lib/AllegroApi.php';
 
+const USAGE_TEXT = 'Usage: php83 cron/allegro_generate_offer_v2.php SHOPER_PRODUCT_ID [--send | --check-params]';
 const GENERATOR_VERSION = 'allegro_offer_v2_local_send_10';
 const OFFER_TYPE_BASE = 1;
 const OFFER_TYPE_PACK = 2;
@@ -29,6 +30,15 @@ try {
 
     $db = new Db($config['db'] ?? []);
     $pdo = $db->pdo();
+
+    // Tryb --check-params konczy przebieg tutaj.
+    // Nie tworzy Loggera, nie zapisuje alg_offers, nie dotyka API Allegro.
+    if ($runContext['check_params'] === true) {
+        $exitCode = runCheckParamsMode($pdo, $config, $runContext);
+        echo ob_get_clean();
+        exit($exitCode);
+    }
+
     $logger = new Logger($pdo);
 
     validateAllegroAccountExists($pdo, $runContext['allegro_account_id']);
@@ -140,12 +150,51 @@ exit($exitCode);
 
 function bootstrap(array $argv, array $config): array
 {
-    if (!isset($argv[1]) || (int) $argv[1] <= 0) {
-        throw new InvalidArgumentException("Usage: php83 cron/allegro_generate_offer_v2.php SHOPER_PRODUCT_ID [--send]");
+    // Walidacja argumentow jest FAIL-CLOSED i wykonuje sie w calosci
+    // PRZED utworzeniem Db, wiec zaden bledny wiersz polecenia nie dojdzie
+    // do zapisu w alg_offers.
+    //
+    // Powod: przed utwardzeniem literowka we fladze (np. --check-param)
+    // byla po cichu ignorowana, a generator wchodzil w tryb normalny
+    // i zapisywal oferte. Nieznany argument musi zatrzymac przebieg.
+
+    if (!isset($argv[1]) || !is_string($argv[1]) || !ctype_digit($argv[1]) || (int) $argv[1] <= 0) {
+        throw new InvalidArgumentException(USAGE_TEXT);
     }
 
     $shoperProductId = (int) $argv[1];
-    $send = in_array('--send', $argv, true);
+
+    $allowedFlags = ['--send', '--check-params'];
+    $seenFlags = [];
+
+    foreach (array_slice($argv, 2) as $arg) {
+        $arg = (string) $arg;
+
+        if (!in_array($arg, $allowedFlags, true)) {
+            throw new InvalidArgumentException(
+                "Unknown argument: '" . $arg . "'. " . USAGE_TEXT
+            );
+        }
+
+        if (in_array($arg, $seenFlags, true)) {
+            throw new InvalidArgumentException(
+                "Duplicated argument: '" . $arg . "'. " . USAGE_TEXT
+            );
+        }
+
+        $seenFlags[] = $arg;
+    }
+
+    $send = in_array('--send', $seenFlags, true);
+    $checkParams = in_array('--check-params', $seenFlags, true);
+
+    // Tryby wykluczaja sie wzajemnie. Fail-closed: --check-params nie moze
+    // przypadkiem wspolistniec z wysylka do Allegro.
+    if ($checkParams && $send) {
+        throw new InvalidArgumentException(
+            "--check-params cannot be combined with --send. " . USAGE_TEXT
+        );
+    }
 
     $allegroAccountId = 1;
     $sandbox = true;
@@ -157,6 +206,7 @@ function bootstrap(array $argv, array $config): array
         'sandbox' => $sandbox,
         'build_payload' => $buildPayload,
         'send' => $send,
+        'check_params' => $checkParams,
         'generator_version' => GENERATOR_VERSION,
         'started_at' => date('Y-m-d H:i:s'),
         'pricing_config' => [
@@ -165,6 +215,145 @@ function bootstrap(array $argv, array $config): array
             'commission_multiplier' => (float) (($config['allegro_pricing']['commission_multiplier'] ?? 1.08)),
         ],
     ];
+}
+
+/**
+ * --------------------------------------------------------------------------
+ * Check params mode (--check-params)
+ * --------------------------------------------------------------------------
+ *
+ * Diagnostyka rozwiazywania parametrow kategorii Allegro BEZ wysylki.
+ *
+ * Powod istnienia trybu: rozwiazywanie parametrow kategorii zyje wylacznie
+ * w sciezce send (sendAlgOfferFromDb). Przebieg lokalny bez --send nigdy
+ * nie dotyka parametrow, wiec status ready_to_sync nie mowi nic o tym,
+ * czy wymagane parametry kategorii w ogole sie rozwiazuja.
+ *
+ * Ten tryb odtwarza DOKLADNIE wejscie sciezki send:
+ * lokalny model oferty przepuszczony przez ten sam round-trip JSON,
+ * ktory trafia do alg_offers.raw_json, oraz to samo wyrazenie na category_id.
+ * Dzieki temu wynik jest tozsamy z tym, co policzylby --send.
+ *
+ * Czego ten tryb NIE robi:
+ *   - nie tworzy Loggera i nie pisze do sys_logs
+ *   - nie wola saveAlgOffer, nie robi INSERT/UPDATE na alg_offers
+ *   - nie dotyka API Allegro
+ *   - nie zmienia hardkodow parametrow
+ *
+ * Kody wyjscia:
+ *   0  wszystkie krytyczne parametry rozwiazane
+ *   4  brak allegro_category_id
+ *   5  brak definicji lub brak wartosci parametru (fail-closed)
+ *
+ * UWAGA: kod wyjscia 0 oznacza "parametry sie rozwiazaly", a NIE
+ * "wartosci sa merytorycznie poprawne". Wartosci nalezy przeczytac z raportu.
+ */
+
+function runCheckParamsMode(PDO $pdo, array $config, array $runContext): int
+{
+    validateAllegroAccountExists($pdo, $runContext['allegro_account_id']);
+
+    $productRow = loadProduct($pdo, $runContext['shoper_product_id']);
+    $sourceModel = buildSourceModel($productRow);
+    $manualAttributes = loadManualAttributes(
+        $pdo,
+        (int) $sourceModel['shoper_product_id'],
+        normalizeNullableString($sourceModel['allegro_category_id'] ?? null)
+    );
+    assertProductIsActiveForOffer($sourceModel);
+    $pricingModel = resolvePricingAndPack($sourceModel, $config);
+    $contentModel = buildOfferContent($sourceModel, $pricingModel);
+    $localOfferModel = buildLocalOfferModel($runContext, $sourceModel, $pricingModel, $contentModel, $manualAttributes);
+    $validationResult = validateLocalOffer($localOfferModel);
+
+    // buildAlgOffersRow jest funkcja czysta - nic nie zapisuje.
+    // Round-trip przez JSON jest tu celowy: sciezka send czyta $raw
+    // z alg_offers.raw_json, wiec tylko tak dostajemy identyczne wejscie.
+    $algOfferRow = buildAlgOffersRow($validationResult['local_offer_model'], $validationResult);
+    $raw = decodeJsonObject((string) $algOfferRow['raw_json'], 'alg_offers.raw_json');
+
+    // To samo wyrazenie co w sendAlgOfferFromDb.
+    $categoryId = normalizeNullableString(
+        $raw['content']['allegro_category_id'] ?? ($raw['source']['allegro_category_id'] ?? null)
+    );
+
+    echo "MODE: check_params" . PHP_EOL;
+    echo "SHOPER_PRODUCT_ID: " . (int) $runContext['shoper_product_id'] . PHP_EOL;
+    echo "PRODUCT_ID: " . (int) $sourceModel['product_id'] . PHP_EOL;
+    echo "PRODUCT_NAME: " . (string) $sourceModel['name'] . PHP_EOL;
+    echo "SOURCE_BRAND_NAME: " . (string) ($sourceModel['brand_name'] ?? '(null)') . PHP_EOL;
+    echo "SOURCE_SKU: " . (string) $sourceModel['sku'] . PHP_EOL;
+    echo "LOCAL_STATUS: " . (string) $validationResult['status'] . PHP_EOL;
+
+    if ($categoryId === null) {
+        echo "CATEGORY_ID: (null)" . PHP_EOL;
+        echo "CHECK_RESULT: MISSING_CATEGORY_ID" . PHP_EOL;
+
+        return 4;
+    }
+
+    echo "CATEGORY_ID: " . $categoryId . PHP_EOL;
+
+    $categoryParams = loadCategoryParameters($pdo, $categoryId);
+    $selectedParams = selectCriticalCategoryParameters($categoryParams, $categoryId);
+    $parameterResolution = resolveCriticalCategoryParameters($selectedParams, $raw, $config, $categoryId);
+
+    $resolved = $parameterResolution['resolved'] ?? [];
+    $missingDefinitions = $parameterResolution['missing_definitions'] ?? [];
+    $missingValues = $parameterResolution['missing_values'] ?? [];
+    $offerParameters = $parameterResolution['offer_parameters'] ?? [];
+    $productParameters = $parameterResolution['product_parameters'] ?? [];
+
+    echo "CATEGORY_PARAMS_IN_DB: " . count($categoryParams) . PHP_EOL;
+    echo "SELECTED_PARAMS_KEYS: " . checkParamsJson(array_keys($selectedParams)) . PHP_EOL;
+    echo "RESOLVED_COUNT: " . count($resolved) . PHP_EOL;
+
+    foreach ($resolved as $item) {
+        if (!is_array($item)) {
+            continue;
+        }
+
+        $payload = $item['payload'] ?? [];
+        $valueText = '';
+        if (is_array($payload)) {
+            if (isset($payload['valuesIds']) && is_array($payload['valuesIds'])) {
+                $valueText = 'valuesIds=' . implode(',', $payload['valuesIds']);
+            } elseif (isset($payload['values']) && is_array($payload['values'])) {
+                $valueText = 'values=' . implode(' | ', $payload['values']);
+            }
+        }
+
+        echo "RESOLVED_PARAM: "
+            . 'id=' . (string) ($item['parameter_id'] ?? '')
+            . ' name=' . (string) ($item['name'] ?? '')
+            . ' scope=' . (string) ($item['scope'] ?? '')
+            . ' type=' . (string) ($item['type'] ?? '')
+            . ' ' . $valueText
+            . PHP_EOL;
+    }
+
+    echo "MISSING_DEFINITIONS: " . checkParamsJson(array_values($missingDefinitions)) . PHP_EOL;
+    echo "MISSING_VALUES: " . checkParamsJson(array_values($missingValues)) . PHP_EOL;
+    echo "OFFER_PARAMETERS: " . checkParamsJson($offerParameters) . PHP_EOL;
+    echo "PRODUCT_PARAMETERS: " . checkParamsJson($productParameters) . PHP_EOL;
+    echo "RESOLVED: " . checkParamsJson($resolved) . PHP_EOL;
+
+    if (!empty($missingDefinitions) || !empty($missingValues)) {
+        echo "CHECK_RESULT: MISSING_REQUIRED_PARAMETERS" . PHP_EOL;
+
+        return 5;
+    }
+
+    echo "CHECK_RESULT: OK" . PHP_EOL;
+
+    return 0;
+}
+
+function checkParamsJson(array $data): string
+{
+    $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+    return $json === false ? '[]' : $json;
 }
 
 /**
