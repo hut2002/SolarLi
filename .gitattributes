@@ -1,0 +1,11 @@
+# Skrypty powłoki MUSZĄ mieć zakończenia linii LF.
+#
+# Powód jest konkretny, nie kosmetyczny: skrypt shell z CRLF nie uruchomi się
+# na Linuksie — powłoka próbuje wykonać interpreter o nazwie "/bin/sh\r"
+# i kończy komunikatem "bad interpreter". Plik PHP by to przeżył, skrypt shell nie.
+#
+# Bez tego wpisu core.autocrlf na stacji Windows zamienia LF na CRLF przy każdym
+# checkoucie, a plik wysłany stamtąd na hosting jest martwy. Wykryte przy dodawaniu
+# scripts/cron/build_until_no_work.sh (2026-08-20) — Git ostrzegł o konwersji
+# przy git add.
+*.sh text eol=lf
