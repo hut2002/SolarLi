@@ -142,18 +142,17 @@ Plik:
 
 nadal istnieje.
 
-V2 może służyć jako:
+**V2 jest aktywnie stabilizowany jako bieżący generator.** Nie jest docelową
+architekturą długoterminową; v3 pozostaje późniejszym, kontrolowanym refactorem.
 
-- referencja
-- źródło wiedzy o starym flow
-- punkt porównania
-- narzędzie do ograniczonych testów
+Bieżący priorytet: stabilizacja v2 → naprawa `322024` → brak regresji `121600`
+i `46107` → dopiero potem v3.
 
-Nie jest już docelową architekturą.
+Ograniczenia obowiązujące przy pracy nad v2:
 
-Nie dokładamy do niego kolejnych dużych mechanizmów.
-
-Nie robimy dużego refactoru v2.
+- nie dokładamy kolejnych dużych hardkodów
+- nie robimy dużego refactoru
+- zmiany mają być punktowe, bramkowane kategorią i pokryte testami
 
 ---
 
@@ -199,17 +198,22 @@ w tym z wariantów produktu.
 
 Dlatego stare rekordy stocków mogą wpływać na cenę.
 
-Potwierdzony przykład:
+Potwierdzony przykład historyczny:
 
 produkt `5116`
 
-Stare warianty pozostałe w RAW spowodowały błędne:
+Stare warianty pozostałe w RAW powodowały błędne:
 
 `purchase_price_net = 3.20`
 
-Oczekiwana wartość z aktualnych wariantów:
+**Błąd jest naprawiony.** Stan bieżący: `purchase_price_net = 4.05`, `stock = 0`
+(`zweryfikowano: 2026-08-21`). Mitygacją jest allowlista stocków
+(`$.stock.stock_id` + `$.options[]`) w `cron/shoper_build_products.php`.
 
-około `4.05`
+`5116` pozostaje **testem regresji**, a nie otwartym błędem. Wartości `3.20`
+nie wolno traktować jako stanu bieżącego.
+
+NIE WOLNO usunąć allowlisty, uznając, że sweep ją zastępuje — błąd ceny wróci.
 
 Dlatego reconciliation RAW jest częścią poprawności pricingu.
 

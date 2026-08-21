@@ -505,17 +505,17 @@ Stare dane RAW mogą powodować:
 - błędną aktywność produktu
 - błędne dane przekazane dalej do ofert
 
-Przykład:
+Przykład historyczny:
 
 produkt `5116`
 
-Stare warianty pozostające w RAW spowodowały:
+Stare warianty pozostające w RAW powodowały:
 
 `purchase_price_net = 3.20`
 
-Na podstawie aktualnych wariantów oczekiwana wartość wynosi około:
-
-`4.05`
+**Błąd jest naprawiony.** Stan bieżący: `4.05` (`zweryfikowano: 2026-08-21`).
+Mitygacją jest allowlista stocków w `cron/shoper_build_products.php`.
+`5116` pozostaje testem regresji, a nie otwartym błędem.
 
 Dlatego reconciliation jest wymaganym fundamentem przed dalszą budową v3.
 
@@ -647,20 +647,15 @@ Nie jest aktualnym taskiem.
 
 ## Rola generatora v2
 
-Generator v2 pozostaje w repo.
+**Generator v2 jest aktywnie stabilizowany jako bieżący generator.**
 
-Może służyć jako:
+Nie jest docelową architekturą długoterminową — v3 pozostaje późniejszym,
+kontrolowanym refactorem. Nie oznacza to jednak, że v2 jest wyłącznie referencją,
+której nie rozwijamy: prace nad kategorią `322024` toczą się właśnie w v2
+(`docs/00_CURRENT_STATE.md`, sekcja B).
 
-- referencja
-- punkt porównania
-- źródło wiedzy o starym flow
-- pomoc przy sprawdzaniu wcześniejszych zachowań
-
-Nie rozwijamy go dalej jako docelowego rozwiązania.
-
-Nie dokładamy do niego kolejnych dużych hardcodów.
-
-Nie robimy dużego refactoru v2.
+Ograniczenia przy pracy nad v2: bez dużych hardkodów, bez dużego refactoru,
+zmiany punktowe i bramkowane kategorią.
 
 ---
 
@@ -670,7 +665,7 @@ Na okres przejściowy zostają:
 
 - `alg_product_manual_attributes`
 - obecny enrich `product_attributes`
-- generator v2 jako referencja
+- generator v2 jako **bieżący, aktywnie stabilizowany** generator
 - `alg_offers`
 - techniczny create draft Allegro
 
@@ -678,11 +673,14 @@ Nie usuwamy tych elementów teraz.
 
 ---
 
-## Aktualny checkpoint
+## Checkpoint historyczny
 
 Stan na:
 
 `2026-08-11`
+
+**Ten blok opisuje stan sprzed prac fundamentowych i nie jest obrazem bieżącym.**
+Aktualny stan: `docs/00_CURRENT_STATE.md`.
 
 Potwierdzono:
 
@@ -704,21 +702,21 @@ Potwierdzono:
 
 Nie implementujemy teraz kolejnego modułu v3.
 
-Najpierw przygotowujemy środowisko pracy Claude Code:
+Środowisko pracy Claude Code oraz sweep i reconciliation Shoper RAW są wykonane
+(`zweryfikowano: 2026-08-21`) — wcześniejszy zapis wskazujący je jako następny
+krok jest nieaktualny.
 
-docs
--> `CLAUDE.md`
--> permissions
--> testowa baza read-only
--> agenci / reviewerzy
+Bieżąca kolejność i statusy: `docs/00_CURRENT_STATE.md` oraz `docs/06_BACKLOG_NOW.md`.
 
-Następnie:
+Skrótowo:
 
-Shoper reconciliation
--> test
--> pełny smoke test
+stabilizacja v2 i naprawa 322024
+-> zrodlo MPN (POC product identity, status PLANNED / POC)
 -> dalsze fundamenty
--> generator v3
+-> kontrolowany refactor v3
+
+Cykl automatyczny Shoper (fetch -> reconcile -> builder) jest już wykonany
+i zweryfikowany runtime `2026-08-21`.
 
 ---
 
