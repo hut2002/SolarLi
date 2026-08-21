@@ -87,6 +87,365 @@ Nie zaczynaj większej implementacji od razu.
 
 ---
 
+## Workflow sesji — obowiązuje ZAWSZE
+
+Ta sekcja obowiązuje w **każdej** sesji, niezależnie od tego, czy uruchomiono
+`/solarli-task`. Skill rozwija te zasady, ale ich nie zastępuje.
+
+### 1. Jeden koordynator
+
+Główna sesja prowadzi stan projektu i zatwierdza zakres, push, merge oraz deploy.
+
+Pozostałe sesje wykonują **wyłącznie przydzielony task**. Nie zmieniają zakresu,
+nie pushują, nie mergują, nie deployują.
+
+**Dopóki ta sekcja nie jest obecna we wszystkich worktree**, koordynatora wyznacza
+operator jawnie w promptcie startowym. Nie zakładaj, że inna sesja zna te reguły —
+`CLAUDE.md` żyje na gałęzi i propaguje się dopiero przez merge.
+
+### 1a. Własność plików współdzielonych
+
+Pięć worktree dzieli jedno repo, ale każde ma własne HEAD. Edycja tego samego
+pliku w dwóch worktree **nie jest widoczna** dla żadnego z nich: plik na dysku
+się nie zmienia, `git status` jest czysty, base commit ten sam. Punkt 4 tego
+nie wykryje.
+
+Dlatego:
+
+Wyłącznie sesja koordynatora edytuje:
+
+```
+pliki sterujace AI   wg definicji z punktu 5 (obejmuje .gitignore,
+                     docs/02, docs/05, docs/07; NIE obejmuje .claude/reports/**)
+docs/00_CURRENT_STATE.md
+docs/06_BACKLOG_NOW.md
+```
+
+**`.claude/reports/**` jest wyłączone — własny artefakt zapisuje każda sesja.**
+Bez tego wyłączenia punkt 1b byłby niewykonalny dla sesji niebędącej koordynatorem.
+
+Pozostałe sesje **proponują treść w handoffie** i nie zapisują tych plików.
+
+Dla plików spoza tej listy — w tym plików kodu — ochroną jest deklaracja zakresu
+z punktu 2 i rozłączność z punktu 3. Plik będący w zakresie innego aktywnego
+taska jest poza zasięgiem tej sesji.
+
+### 1b. Artefakty robocze — jedno miejsce
+
+Jedynym miejscem dla raportów agentów, audytów, diagnoz, checkpointów
+technicznych, **handoffów i plików `TO_COORDINATOR`** jest:
+
+```
+.claude/reports/YYYYMMDD-HHMMSS-<slug>.md
+```
+
+**Nowe artefakty nie trafiają do roota repo.** Dotyczy `HANDOFF_*.md`,
+`TO_COORDINATOR_*.md`, `*_REPORT*.md` i innych plików sesyjnych.
+
+Te pliki są **artefaktami roboczymi**:
+
+```
+gitignored
+NIE sa zrodlem prawdy
+NIE moga byc zaleznoscia kodu wykonywalnego
+NIE moga byc wymagane do poprawnego dzialania aplikacji
+```
+
+Kod nie odwołuje się do nich nawet w komentarzu — komentarz w kodzie ma być
+samowystarczalny.
+
+**`.gitignore` chroni wyłącznie przed Gitem.** Deploy jest ręcznym, rekurencyjnym
+uploadem, więc `.gitignore` nie ma wpływu na jego zakres. Artefaktów
+z `.claude/reports/` **nigdy** nie wysyłaj na hosting ani poza maszynę
+i nie proponuj tego sam.
+
+**Redakcja jest obowiązkowa.** Ten katalog jest jedynym ujściem wszystkich
+raportów i jednocześnie jedynym miejscem wyjętym spod obowiązkowego review —
+nikt po Tobie tego nie sprawdzi.
+
+**Te zasady obowiązują tak samo w pliku artefaktu, w odpowiedzi w terminalu
+i w handoffie z punktu 10.** Odpowiedź jest kanałem gorszym niż plik, bo operator
+na pewno ją przeczyta i może skopiować dalej.
+
+Zastępuj `[REDACTED:<pole>]`, **zachowując strukturę** (redakcja nie jest
+skracaniem).
+
+**Ta lista jest otwarta, nie zamknięta** — brak klasy na liście nie jest zgodą
+na jej pokazanie:
+
+```
+wartosci poswiadczen: access_token, refresh_token, client_secret, api_key,
+                     consumer_key, consumer_secret (Woo), webhook secret,
+                     naglowki Authorization i Basic <base64>,
+                     ciasteczka sesji i Set-Cookie, hasla i ich hashe
+stringi polaczeniowe
+caly wiersz alg_accounts
+szczegolowe granty
+surowy output crontab -l
+surowe wpisy sys_logs
+surowy output logow aplikacji z logs/ — niosa tresc PDOException,
+                     w tym uzytkownika i host bazy
+nazwy uzytkownikow hostingu, sciezki absolutne, adresy IP
+DANE OSOBOWE z alg_orders, Woo i Shopera — imie, nazwisko, adres,
+                     telefon, e-mail, numer przesylki
+```
+
+**Wyjątek — dowody kontroli zostają jawne:** z `CURRENT_USER()` część **przed**
+`@`, oraz wynik kontroli grantów jako PASS/FAIL bez ich treści. Bez tego operator
+nie może zweryfikować, że HARD RULE przeszedł.
+
+Dane osobowe **nie mieszczą się** w słowie „sekrety" z sekcji „Bezpieczeństwo
+i sekrety" — dlatego są wymienione tu osobno. `alg_orders` jest otwartą pozycją
+RODO w `docs/06`.
+
+#### Dług istniejący — stan na `2026-08-21`
+
+Ta reguła rodzi się naruszona i trzeba o tym wiedzieć, zamiast improwizować:
+
+```
+6 plikow HANDOFF_* / TO_COORDINATOR_* lezy w roocie i jest SLEDZONYCH przez Git
+  -> propaguja sie do wszystkich worktree
+  -> dwa z nich maja po dwie rozne wersje na roznych galeziach
+.gitignore NIE ma wzorcow rootowych, wiec nowy taki plik nadal przejdzie
+jeden z reconcilerow zdjec zawiera komentarz odsylajacy do pliku
+  TO_COORDINATOR_* — do usuniecia razem z cleanupem
+```
+
+**Cleanup jest osobnym taskiem pod bramką** — nie usuwaj tych plików przy okazji
+innej pracy. Do czasu jego wykonania obecność tych sześciu plików w roocie jest
+znanym długiem, a nie złamaniem reguły przez bieżącą sesję.
+
+**Handoff nie staje się źródłem prawdy przez sam fakt istnienia.** Jeżeli
+informacja z handoffu ma być trwałym stanem projektu, musi najpierw zostać
+zweryfikowana ze źródłem prawdy, a potem trafić do kodu albo do właściwego
+dokumentu canonical (`docs/00`, `docs/04`, `docs/06` lub innego).
+
+**Handoff między równoległymi sesjami nie odbywa się przez commitowanie pliku
+do Gita.** Koordynator dostaje raport w odpowiedzi albo we wskazanym artefakcie.
+Stan trwały trafia do canonical docs dopiero po review.
+
+### 2. Pre-flight przed każdym większym taskiem
+
+Przed rozpoczęciem pracy podaj:
+
+```
+worktree
+branch
+HEAD / base commit
+cel
+zakres plikow lub modulu
+tryb: READ-ONLY albo WRITE
+wymagani reviewerzy
+test koncowy
+STOP condition
+```
+
+Bez tego nie zaczynaj większej zmiany. Dla drobnego read-only wystarczy jedno zdanie.
+
+### 3. Praca równoległa
+
+Dozwolona wyłącznie dla tasków **rozłącznych**. Preferowane osobne worktree.
+
+**JEDEN DB/API WRITER NA RAZ w całym projekcie.**
+
+**Tryb WRITE dotyczy TASKA, nie narzędzia.** Sesja jest w trybie WRITE także wtedy,
+gdy sama niczego nie zapisuje, ale jej wynikiem ma być `--apply`, DDL albo deploy
+wykonany ręcznie przez operatora. Konto `xeto7t_cloude` jest read-only, więc
+literalne „sesja nie pisze" nie zwalnia z tej reguły.
+
+Jest jedna baza: `yu7ru4_integrator`. **Każdy zapis do niej liczy się jako WRITE**,
+niezależnie od tego, czy nazwiemy ją testową.
+
+**Nocny cykl na hostingu jest writerem bez sesji** — fetchery, reconciliation
+z `--apply` i builder. Okno: od `03:00` **do zakończenia buildera** (obserwowane
+`04:10:05`). Nie planuj i nie wykonuj WRITE w tym oknie.
+
+**Sesja nie widzi innych sesji.** Nie ma hooka ani rejestru, który by to
+serializował. Dlatego przed taskiem WRITE zadaj operatorowi **dwa osobne
+pytania** — potwierdzenie jednego nie jest odpowiedzią na drugie:
+
+```
+1. czy jakikolwiek inny writer jest aktywny        -> serializacja
+2. czy jest zgoda na SAMA mutacje danych           -> autoryzacja
+```
+
+Zgoda na (1) **nie jest** zgodą na (2). Potwierdzenie „nikt inny nie pisze"
+nie otwiera `--apply`.
+
+Odczyty diagnostyczne w trakcie cudzego WRITE są dozwolone, ale **liczby zebrane
+wtedy nie nadają się na `zweryfikowano:`** — mogą opisywać stan przejściowy.
+
+Odstępstwo wymaga jawnej decyzji operatora.
+
+### 4. Stale base
+
+Jeżeli w trakcie taska zmienił się commit bazowy albo inna sesja zmieniła
+wspólny plik — **STOP**.
+
+Najpierw synchronizacja z koordynatorem. Nie rozwiązuj tego sam przypadkowym
+merge ani rebase.
+
+### 5. Agent matrix
+
+```
+maly read-only / diagnoza          Claude sam
+zmiana kodu                        code-reviewer + test-reviewer OBOWIAZKOWO
+DB / schema / reconciliation       dodatkowo db-data-reviewer
+nowy modul / architektura          dodatkowo architecture-reviewer
+security / sekrety / deploy        dodatkowo security-reviewer
+pliki sterujace AI                 security-reviewer + architecture-reviewer
+  (definicja nizej)                OBOWIAZKOWO OBA
+duzy checkpoint / merge            claude-council, jesli dostepny
+```
+
+**Pliki sterujące AI** — jedna definicja, używana też w punkcie 1a i 8:
+
+```
+CLAUDE.md
+.gitignore                    <- decyduje, czy artefakty zostaja poza Gitem
+.claude/**   Z WYLACZENIEM .claude/reports/**
+docs/02, docs/05, docs/07
+```
+
+**`.claude/reports/**` jest wyłączone** — raporty są wynikiem pracy, nie warstwą
+sterującą. Bez tego wyłączenia zapisanie raportu wymagałoby dwóch reviewerów
+i bramki, co blokowałoby punkt 1b.
+
+**Plik, który steruje Twoją pracą, nie może być jedyną kontrolą samego siebie.**
+Dlatego ich zmiana wymaga obu reviewerów, nawet jeśli to „tylko dokumentacja".
+
+Przy dopasowaniu do kilku wierszy uruchom **sumę** zestawów.
+
+Ta macierz jest **krótszą, nigdy inną** wersją macierzy ze
+`.claude/skills/solarli-task/SKILL.md`. Zmiana jednej strony wymaga sprawdzenia
+drugiej — dwie kopie już raz się rozjechały.
+
+`implementer` **nie jest reviewerem** — większą implementację możesz do niego
+delegować, ale nie zamyka on żadnego wiersza tej macierzy i nie zatwierdza
+własnej pracy.
+
+**Blocker od reviewera = STOP przed commitem.** Nie commituj z otwartym blockerem.
+
+Pełne rozwinięcie macierzy, w tym reguły re-review:
+`.claude/skills/solarli-task/SKILL.md`.
+
+### 6. Gdy sesja zabrania AgentTool
+
+Jeżeli instrukcja sesji uniemożliwia uruchomienie wymaganego reviewera:
+
+1. powiedz operatorowi, którego reviewera nie możesz uruchomić i dlaczego,
+2. poproś o jawną zgodę albo o świadome odstąpienie,
+3. zapisz w raporcie, że review nie został wykonany.
+
+**Nie wolno po cichu pominąć wymaganego review.**
+
+**Fail-closed:** bez jawnego odstąpienia operatora **nie commituj** i zamknij task
+jako `BLOCKED`. Odnotowanie braku review w raporcie **nie zastępuje** review
+i nie jest zgodą na pójście dalej.
+
+### 7. Commit
+
+Przed finalnym commitem sprawdź:
+
+```
+zakres diffu — czy zgadza sie z taskiem
+test — wykonany, z wynikiem
+wymagane review — wykonane, zero blockerow
+git diff --check
+kontrola niezamierzonych plikow
+```
+
+**Nie commituj zmian spoza zakresu taska.**
+
+### 8. Operacje nieodwracalne i wychodzące — HUMAN_GATE
+
+**Ta lista jest otwarta, nie zamknięta.** Jeżeli operacja jest nieodwracalna
+albo wynosi cokolwiek poza tę maszynę, a nie ma jej niżej — i tak zapytaj.
+
+```
+commit                      takze roboczy, WIP i checkpointowy
+push                        osobna decyzja, NIE laczy sie ze zgoda na commit
+merge
+deploy plikow na hosting
+zmiana crona na hostingu
+zapis do bazy               INSERT/UPDATE/DELETE/DDL/migracja/--apply,
+                            TAKZE gdy komende wykonuje operator
+wywolanie API zmieniajace stan   w tym tworzenie draftu w Allegro;
+                            uwaga: czesc plikow w tests/ NIE jest bezpieczna
+                            z samej nazwy i potrafi wykonac realny zapis
+zadanie wychodzace          wynoszace tresc repo albo bazy poza maszyne;
+                            zgoda na uzycie narzedzia to NIE zgoda na wyniesienie tresci
+operacje na kluczach i SSH
+instalacja / zmiana zaleznosci
+```
+
+**Nigdy automatycznie po commicie.** Każda pozycja to osobna decyzja.
+
+**Pliki sterujące AI** (definicja w punkcie 5) przechodzą tę bramkę
+**przed zapisaniem treści**, a nie dopiero przed commitem. Dla pliku sterującego
+treść **jest** kontrolą — operator musi zobaczyć brzmienie reguły, zanim ta
+reguła zacznie sterować sesją.
+
+### 9. Rozdzielaj statusy
+
+Nie mieszaj tych pojęć i nie pisz „wdrożone", gdy commit istnieje tylko lokalnie:
+
+```
+LOCAL COMMITTED    commit w lokalnym repo, NIE wypchniety
+PUSHED             commit na zdalnym repo, NIE scalony
+MERGED             scalone do galezi integracyjnej
+DEPLOYED           kod dziala na hostingu — PODAJ, czym to potwierdzono
+                   (hash pliku albo zachowanie runtime); rewizja bywa nieznana
+VERIFIED RUNTIME   potwierdzone przebiegiem na realnych danych, z dowodem
+```
+
+**To NIE jest drabina.** `MERGED` i `DEPLOYED` **nie implikują** `PUSHED` —
+deploy jest ręcznym uploadem, a merge bywa lokalny. To dwie niezależne osie:
+lokalne/zdalne oraz gałąź/hosting. Podawaj je osobno.
+
+`docs/00_CURRENT_STATE.md` niesie dodatkowo `DONE` i `PLANNED / POC`, ale
+**nie zawiera jeszcze `PUSHED`** — dopisanie go tam jest osobną pozycją.
+
+### 9a. Enforcement — NIE ZAIMPLEMENTOWANY
+
+Wszystko powyżej jest dziś egzekwowane **wyłącznie przez czytanie tego pliku**.
+Nie ma hooka, testu ani rejestru, który by cokolwiek blokował.
+
+Techniczny enforcement to **osobny, zaprojektowany i zreviewowany task**.
+Nie improwizuj go przy okazji innej pracy i nie wybieraj mechanizmu ad hoc.
+
+Wymagania, które będzie musiał spełnić:
+
+```
+dziala w wielu worktree jednoczesnie
+nie zalezy wylacznie od pamieci ani od modelu
+blokuje commit rootowych HANDOFF / TO_COORDINATOR / raportow
+kontroluje wykonanie obowiazkowych review
+daje wspolny mechanizm one-DB/API-writer widoczny ze WSZYSTKICH worktree
+uwzglednia nocnego writera: od 03:00 do zakonczenia buildera
+  (NIE zakodowac na sztywno 04:10 — to moment startu buildera, nie konca)
+nie pozwala staremu worktree ominac nowych zasad po cichu
+```
+
+Ostatni punkt jest najtrudniejszy: `SolarLi-readonly` jest w detached HEAD
+i nie dostanie żadnej reguły przez merge.
+
+### 10. Handoff po większym tasku
+
+Raport musi zawierać:
+
+```
+commit / hash
+branch
+co zmieniono
+co zweryfikowano
+czego NIE zrobiono
+otwarte blockery
+nastepny krok
+```
+
+---
+
 ## Format odpowiedzi
 
 Pisz prosto i konkretnie.
@@ -161,21 +520,46 @@ Jeżeli podczas pracy znajdziesz drugi problem:
 
 ## Generator Allegro v2
 
-`cron/allegro_generate_offer_v2.php` jest kodem referencyjnym.
+`cron/allegro_generate_offer_v2.php` jest **bieżącym generatorem produkcyjnego
+kierunku i jest aktywnie stabilizowany.**
 
-Może służyć do:
+Naprawy kategorii `322024` prowadzimy **właśnie w v2**.
 
-- sprawdzania starego flow
-- porównania zachowania
-- analizy wcześniejszych rozwiązań
+**v3 jest późniejszym, kontrolowanym refactorem**, a nie powodem, żeby v2 zostawić
+bez napraw. Nie jest to więc „kod referencyjny, którego nie ruszamy" — wcześniejsze
+brzmienie tej sekcji było w tym punkcie nieaktualne.
 
-Nie jest docelową architekturą.
+Ograniczenia przy pracy nad v2 pozostają bez zmian:
 
-Nie rozwijaj v2 przez dokładanie kolejnych dużych hardcodów.
+- **nie** dokładaj kolejnych dużych hardcodów
+- **nie** rób dużego refactoru
+- zmiany mają być punktowe, bramkowane kategorią i pokryte testami
+- nie zmieniaj v2, jeżeli task tego bezpośrednio nie wymaga
 
-Nie rób dużego refactoru v2.
+Aktualny stan prac nad v2: `docs/00_CURRENT_STATE.md`, sekcja B.
 
-Nie zmieniaj v2, jeżeli task tego bezpośrednio nie wymaga.
+**Znany rozjazd — klauzula pierwszeństwa.** Dwa pliki nadal mówią, że v2 jest
+wyłącznie referencją i nie jest kierunkiem rozwoju (`zweryfikowano: 2026-08-21`):
+
+```
+docs/02_PROJECT_RULES.md  Zasada 7
+.claude/agents/architecture-reviewer.md
+```
+
+`docs/01_ARCHITECTURE.md` §5 jest **już wyrównany** i zgodny z tą sekcją.
+
+**Do czasu wyrównania tamtych dwóch obowiązuje brzmienie z tego pliku.**
+Ich wyrównanie jest osobną pozycją — to pliki sterujące AI, więc wymaga tej samej
+bramki i obu reviewerów. Nie poprawiaj ich przy okazji innej pracy.
+
+Skutek, o którym trzeba wiedzieć: `architecture-reviewer` wchodzi do review
+z regułą sprzeczną z tą sekcją, więc może zgłosić blockera wynikającego
+**z rozjazdu plików, a nie z kodu**.
+
+**Takiego blockera NIE rozstrzygasz sam.** Odnotuj rozjazd, wskaż tę sekcję jako
+obowiązującą i **przekaż decyzję operatorowi**. Sprzeczność architektoniczna
+między reviewerem a plikiem sterującym jest STOP-em, nie wyjątkiem od reguły
+„blocker = STOP przed commitem".
 
 ---
 
@@ -467,12 +851,21 @@ Review nie może ograniczać się do:
 
 `looks good`
 
+Kto ma być uruchomiony przy danej klasie zmiany — patrz „Workflow sesji", punkt 5
+(agent matrix). Blocker od reviewera zatrzymuje commit.
+
 ---
 
 ## Dokumentacja
 
 Po większej zmianie sprawdź,
 czy trzeba zaktualizować docs.
+
+Nie aktualizuj całej dokumentacji po każdej drobnej zmianie.
+
+`docs/00`, `docs/04` i `docs/06` aktualizuj dopiero, gdy zmienia się **faktyczny
+stan projektu**: blocker, priorytet, status deploymentu albo wynik zweryfikowany
+runtime. Pamięć czatu nie jest źródłem prawdy.
 
 Najczęściej:
 
