@@ -53,7 +53,8 @@ try {
     assertProductIsActiveForOffer($sourceModel);
     $pricingModel = resolvePricingAndPack($sourceModel, $config);
     $contentModel = buildOfferContent($sourceModel, $pricingModel);
-    $localOfferModel = buildLocalOfferModel($runContext, $sourceModel, $pricingModel, $contentModel, $manualAttributes);
+    $productAttributes = loadProductAttributesForOffer($pdo, $sourceModel);
+    $localOfferModel = buildLocalOfferModel($runContext, $sourceModel, $pricingModel, $contentModel, $manualAttributes, $productAttributes);
     $validationResult = validateLocalOffer($localOfferModel);
     $algOfferRow = buildAlgOffersRow($validationResult['local_offer_model'], $validationResult);
     $saveResult = saveAlgOffer($pdo, $algOfferRow);
@@ -263,7 +264,8 @@ function runCheckParamsMode(PDO $pdo, array $config, array $runContext): int
     assertProductIsActiveForOffer($sourceModel);
     $pricingModel = resolvePricingAndPack($sourceModel, $config);
     $contentModel = buildOfferContent($sourceModel, $pricingModel);
-    $localOfferModel = buildLocalOfferModel($runContext, $sourceModel, $pricingModel, $contentModel, $manualAttributes);
+    $productAttributes = loadProductAttributesForOffer($pdo, $sourceModel);
+    $localOfferModel = buildLocalOfferModel($runContext, $sourceModel, $pricingModel, $contentModel, $manualAttributes, $productAttributes);
     $validationResult = validateLocalOffer($localOfferModel);
 
     // buildAlgOffersRow jest funkcja czysta - nic nie zapisuje.
@@ -472,6 +474,67 @@ function loadManualAttributes(PDO $pdo, int $shoperProductId, ?string $allegroCa
         'notes' => normalizeNullableString($row['notes'] ?? null),
         'is_ready' => toBoolDb($row['is_ready'] ?? false),
     ];
+}
+
+/**
+ * --------------------------------------------------------------------------
+ * Product attributes (lokalne fakty o produkcie)
+ * --------------------------------------------------------------------------
+ */
+
+/**
+ * Zwraca lokalne atrybuty produktu WYLACZNIE dla kategorii, ktore ich uzywaja.
+ *
+ * Dzis jest to jedna kategoria: 322024 (parametr Rodzaj 218961).
+ * Dla kazdej innej zwraca pusta tablice, dzieki czemu ksztalt localOfferModel
+ * i alg_offers.raw_json pozostaje DOKLADNIE taki jak przed ta zmiana.
+ * To jest bramka zakresu: bez niej 121600, 46107, 121619 i 261258 dostalyby
+ * nowy klucz w raw_json przy najblizszym wygenerowaniu oferty, mimo ze ich
+ * logika parametrow jest nietknieta.
+ *
+ * Bramka odcina rowniez zapytanie do product_attributes - dla pozostalych
+ * kategorii nie wykonuje sie ono w ogole.
+ */
+function loadProductAttributesForOffer(PDO $pdo, array $sourceModel): array
+{
+    $categoryId = normalizeNullableString($sourceModel['allegro_category_id'] ?? null);
+
+    if ($categoryId !== '322024') {
+        return [];
+    }
+
+    return ['kind' => loadProductKind($pdo, (int) $sourceModel['product_id'])];
+}
+
+/**
+ * Czyta product_attributes.kind dla produktu.
+ *
+ * Zwraca null, gdy wierszy jest zero ALBO wiecej niz jeden - dwa rozne
+ * fakty o rodzaju produktu to stan niejednoznaczny, a nie powod do wyboru
+ * pierwszego z brzegu. Fail-closed: null konczy sie missing_values.
+ *
+ * $productId to products.id, nie shoper_product_id.
+ */
+function loadProductKind(PDO $pdo, int $productId): ?string
+{
+    if ($productId <= 0) {
+        return null;
+    }
+
+    $stmt = $pdo->prepare("
+        SELECT value_text
+        FROM product_attributes
+        WHERE product_id = :product_id
+          AND attr_key = 'kind'
+    ");
+    $stmt->execute([':product_id' => $productId]);
+
+    $rows = $stmt->fetchAll(PDO::FETCH_COLUMN);
+    if (!is_array($rows) || count($rows) !== 1) {
+        return null;
+    }
+
+    return normalizeNullableString($rows[0]);
 }
 
 /**
@@ -725,7 +788,8 @@ function buildLocalOfferModel(
     array $sourceModel,
     array $pricingModel,
     array $contentModel,
-    array $manualAttributes
+    array $manualAttributes,
+    array $productAttributes = []
 ): array {
     $offerType = ((int) ($pricingModel['pack_qty'] ?? 1) > 1)
         ? OFFER_TYPE_PACK
@@ -792,6 +856,18 @@ function buildLocalOfferModel(
             'status' => 'generated',
         ],
     ];
+
+    // Lokalne fakty o produkcie z product_attributes.
+    // Klucz dodawany WYLACZNIE gdy wolajacy go dostarczyl, czyli dzis wylacznie
+    // dla kategorii 322024 (patrz loadProductAttributesForOffer).
+    // Dla pozostalych kategorii $productAttributes jest puste i ksztalt
+    // localOfferModel oraz alg_offers.raw_json pozostaje bez zmian.
+    // Blok jest addytywny i nie wchodzi do source_hash.
+    if ($productAttributes !== []) {
+        $localModel['product_attributes'] = [
+            'kind' => $productAttributes['kind'] ?? null,
+        ];
+    }
 
     if (!empty($runContext['build_payload'])) {
         $localModel['payload_draft_preview'] = buildMinimalPayloadDraftPreview($localModel);
@@ -1493,7 +1569,8 @@ function loadCategoryParameters(PDO $pdo, string $categoryId): array
             type,
             required,
             required_for_product,
-            describes_product
+            describes_product,
+            raw_json
         FROM alg_category_parameters
         WHERE category_id = :category_id
         ORDER BY parameter_id ASC
@@ -1691,7 +1768,7 @@ function buildCriticalPayloadParameter(string $key, array $paramRow, array $raw,
     $type = mb_strtolower(trim((string) ($paramRow['type'] ?? '')));
 
     if ($type === 'dictionary') {
-        $valueId = resolveCriticalDictionaryValueId($key, $categoryId, $raw, $fallbacks);
+        $valueId = resolveCriticalDictionaryValueId($key, $categoryId, $raw, $fallbacks, $paramRow);
         if ($valueId === null) {
             return null;
         }
@@ -1887,8 +1964,13 @@ function getHardcodedFallbackParameterDefinitions(string $categoryId): array
     return [];
 }
 
-function resolveCriticalDictionaryValueId(string $key, string $categoryId, array $raw, array $fallbacks): ?string
-{
+function resolveCriticalDictionaryValueId(
+    string $key,
+    string $categoryId,
+    array $raw,
+    array $fallbacks,
+    array $paramRow = []
+): ?string {
     if ($categoryId === '121600') {
         switch ($key) {
             case 'stan':
@@ -1918,7 +2000,22 @@ function resolveCriticalDictionaryValueId(string $key, string $categoryId, array
                 return '11323_1';
 
             case 'rodzaj':
-                return '218961_283429';
+                // 2026-08-21: koniec hardkodu '218961_283429' ("elektrownia solarna").
+                //
+                // Stara wartosc byla zwracana bezwarunkowo dla KAZDEGO produktu
+                // w tej kategorii, a nie odpowiadala ani jednemu z 509 produktow
+                // (zmierzone). Klema i uchwyt dachowy jechaly na Allegro
+                // jako elektrownie solarne - dowod w alg_offers id 11 i 12.
+                //
+                // Teraz: wylacznie DOSLOWNE dopasowanie product_attributes.kind
+                // do slownika parametru 218961. Brak dopasowania -> null ->
+                // missing_values. Bez fuzzy, bez substring, bez wartosci "inny".
+                //
+                // Swiadomie NIEROZSTRZYGNIETE: kind 'panel fotowoltaiczny' (33 produkty)
+                // nie ma odpowiednika doslownego - slownik ma 'panele fotowoltaiczne'
+                // oraz 'panel solarny'. Wybor miedzy nimi to decyzja operatora,
+                // nie zadanie kodu, wiec te produkty trafiaja do missing_values.
+                return resolveKindValueIdFromDictionary($paramRow, $raw);
 
             case 'marka':
                 $brandName = resolveBrandNameForParameter($raw, $fallbacks);
@@ -1953,6 +2050,60 @@ function resolveCriticalDictionaryValueId(string $key, string $categoryId, array
     }
 
     return null;
+}
+
+/**
+ * Doslowne dopasowanie product_attributes.kind do slownika parametru.
+ *
+ * Zwraca value_id WYLACZNIE gdy:
+ *   - kind istnieje i jest niepusty,
+ *   - slownik da sie odczytac z raw_json parametru,
+ *   - dokladnie JEDNA pozycja slownika ma value identyczne z kind.
+ *
+ * Kazdy inny przypadek -> null -> missing_values. Porownanie jest doslowne
+ * (===), bez normalizacji wielkosci liter i bialych znakow: normalizacja
+ * to osobna decyzja operatora, podjeta swiadomie dla Marki, a NIE dla Rodzaju.
+ */
+function resolveKindValueIdFromDictionary(array $paramRow, array $raw): ?string
+{
+    $kind = normalizeNullableString($raw['product_attributes']['kind'] ?? null);
+    if ($kind === null) {
+        return null;
+    }
+
+    $rawJson = $paramRow['raw_json'] ?? null;
+    if (!is_string($rawJson) || trim($rawJson) === '') {
+        return null;
+    }
+
+    $decoded = json_decode($rawJson, true);
+    if (!is_array($decoded) || !isset($decoded['dictionary']) || !is_array($decoded['dictionary'])) {
+        return null;
+    }
+
+    $matches = [];
+    foreach ($decoded['dictionary'] as $entry) {
+        if (!is_array($entry)) {
+            continue;
+        }
+
+        $value = $entry['value'] ?? null;
+        $id = $entry['id'] ?? null;
+
+        if (!is_string($value) || !is_string($id) || $id === '') {
+            continue;
+        }
+
+        if ($value === $kind) {
+            $matches[$id] = true;
+        }
+    }
+
+    if (count($matches) !== 1) {
+        return null;
+    }
+
+    return (string) array_key_first($matches);
 }
 
 function resolveBrandNameForParameter(array $raw, array $fallbacks): ?string
