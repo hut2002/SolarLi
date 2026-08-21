@@ -2018,19 +2018,19 @@ function resolveCriticalDictionaryValueId(
                 return resolveKindValueIdFromDictionary($paramRow, $raw);
 
             case 'marka':
-                $brandName = resolveBrandNameForParameter($raw, $fallbacks);
-                if ($brandName === null) {
-                    return null;
-                }
-
-                $brandMap = [
-                    'helukabel' => '248811_1098229',
-                    'jinko' => '248811_1146081',
-                    'solarli' => '248811_958954',
-                ];
-
-                $brandKey = mb_strtolower(trim($brandName));
-                return $brandMap[$brandKey] ?? $brandMap['solarli'] ?? null;
+                // 2026-08-21: koniec trzyelementowej mapy i fallbacku na 'solarli'.
+                //
+                // Stary kod konczyl sie wyrazeniem:
+                //     return $brandMap[$brandKey] ?? $brandMap['solarli'] ?? null;
+                // czyli KAZDA marka spoza mapy dostawala 248811_958954, ktore
+                // w slowniku Allegro znaczy doslownie "bez marki". Dotyczylo to
+                // 91 produktow o realnej, znanej marce (Dyness, LONGI, PYLONTECH,
+                // DB Invest Energy, Hyundai Solar, Heysolar, Leapton, PHONO, GOKIN).
+                //
+                // Teraz: dopasowanie do slownika 248811, najpierw doslowne, potem
+                // po bezpiecznej normalizacji. Brak jednoznacznego trafienia -> null
+                // -> missing_values. Bez fuzzy, bez substring, bez fallbacku.
+                return resolveBrandValueIdFromDictionary($paramRow, $raw);
         }
 
         return null;
@@ -2104,6 +2104,109 @@ function resolveKindValueIdFromDictionary(array $paramRow, array $raw): ?string
     }
 
     return (string) array_key_first($matches);
+}
+
+/**
+ * Bezpieczna normalizacja nazwy marki na potrzeby dopasowania do slownika.
+ *
+ * DOKLADNIE trzy operacje i ani jednej wiecej:
+ *   1. trim
+ *   2. wielokrotne biale znaki -> pojedyncza spacja
+ *   3. male litery
+ *
+ * NIE usuwa znakow, NIE transliteruje, NIE obcina, NIE porownuje podobienstwa.
+ * Kazde rozszerzenie tej listy zmienia klase problemu z "higiena danych"
+ * na "zgadywanie" i wymaga osobnej decyzji operatora.
+ */
+function normalizeBrandForMatching(string $value): string
+{
+    $value = trim($value);
+    $value = preg_replace('/\s+/u', ' ', $value);
+
+    return mb_strtolower((string) $value, 'UTF-8');
+}
+
+/**
+ * Dopasowanie brand_name do slownika parametru Marka (248811) dla 322024.
+ *
+ * Kolejnosc:
+ *   1. dopasowanie DOSLOWNE do label ze slownika,
+ *   2. dopasowanie po normalizeBrandForMatching() po obu stronach,
+ *   3. w kazdym innym przypadku null -> missing_values.
+ *
+ * Zwraca value_id WYLACZNIE gdy trafienie jest jednoznaczne. Dwie pozycje
+ * slownika o tym samym label (lub tym samym label po normalizacji) daja null,
+ * bo wybor miedzy nimi bylby zgadywaniem.
+ *
+ * Dwie rzeczy, ktorych ta funkcja swiadomie NIE robi:
+ *
+ *   - NIE korzysta z fallbacku 'brand' z konfiguracji. Dla 322024 wynosi on
+ *     'Solarli', wiec produkt bez marki dostawalby marke tylko dlatego,
+ *     ze konfiguracja tak mowi. Brak marki ma zostac brakiem marki.
+ *
+ *   - NIE mapuje 'Solarli' na 248811_958954 ("bez marki"). Audyt 2026-08-21
+ *     wykazal, ze zadne z 283 wystapien 'Solarli' w tej kategorii nie pochodzi
+ *     od producenta: 173 to fallback_solarli_no_producer (brak producenta
+ *     w zrodle), 110 to mapped_jelonek_to_solarli (producentem jest dystrybutor).
+ *     'Solarli' jest wiec znacznikiem "marki nie ustalono", a nie marka.
+ *     Uzycie tu "bez marki" utrwaliloby te utrate informacji w ofercie.
+ *     Naprawa nalezy do buildera - osobny task upstream.
+ */
+function resolveBrandValueIdFromDictionary(array $paramRow, array $raw): ?string
+{
+    // Jedno zrodlo kontraktu dla brand_name: ta sama funkcja i ta sama kolejnosc
+    // co reszta generatora. Pusta tablica fallbackow odcina WYLACZNIE ostatni
+    // element lancucha ($fallbacks['brand']), ktory dla 322024 wynosi 'Solarli'.
+    // Wlasna kopia listy zrodel rozjechalaby sie przy pierwszej zmianie tamtej.
+    $brandName = resolveBrandNameForParameter($raw, []);
+
+    if ($brandName === null) {
+        return null;
+    }
+
+    if (normalizeBrandForMatching($brandName) === 'solarli') {
+        return null;
+    }
+
+    $rawJson = $paramRow['raw_json'] ?? null;
+    if (!is_string($rawJson) || trim($rawJson) === '') {
+        return null;
+    }
+
+    $decoded = json_decode($rawJson, true);
+    if (!is_array($decoded) || !isset($decoded['dictionary']) || !is_array($decoded['dictionary'])) {
+        return null;
+    }
+
+    $exact = [];
+    $normalized = [];
+
+    foreach ($decoded['dictionary'] as $entry) {
+        if (!is_array($entry)) {
+            continue;
+        }
+
+        $value = $entry['value'] ?? null;
+        $id = $entry['id'] ?? null;
+
+        if (!is_string($value) || !is_string($id) || $id === '') {
+            continue;
+        }
+
+        $exact[$value][$id] = true;
+        $normalized[normalizeBrandForMatching($value)][$id] = true;
+    }
+
+    if (isset($exact[$brandName]) && count($exact[$brandName]) === 1) {
+        return (string) array_key_first($exact[$brandName]);
+    }
+
+    $key = normalizeBrandForMatching($brandName);
+    if (isset($normalized[$key]) && count($normalized[$key]) === 1) {
+        return (string) array_key_first($normalized[$key]);
+    }
+
+    return null;
 }
 
 function resolveBrandNameForParameter(array $raw, array $fallbacks): ?string
