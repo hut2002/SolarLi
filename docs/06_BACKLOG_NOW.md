@@ -9,10 +9,219 @@ Zadania zakończone nie są tu powtarzane — stan wykonany opisuje
 
 ## Ostatnia aktualizacja
 
-`2026-08-21`
+`2026-08-25`
 
 Statusy zgodnie ze słownikiem z `docs/00_CURRENT_STATE.md`:
 `DONE` / `LOCAL COMMITTED` / `MERGED` / `DEPLOYED` / `VERIFIED RUNTIME` / `PLANNED / POC`.
+
+---
+
+## MASTER: QUALITY RECOVERY — DO GOLDEN CHECKPOINT
+
+Nadrzędny ciąg prac. Kolejność jest kontrolowana i **nie wolno jej wyprzedzać**.
+
+> **Rozjazd odnotowany, nierozstrzygany tym wpisem:** sekcja `Cel` na górze tego
+> pliku mówi „Lista realnie otwartych zadań **w aktualnej kolejności**".
+> Od tego wpisu aktualną kolejnością jest kolejka `QR-` poniżej, a nie porządek
+> pozostałych sekcji. Zdanie w `Cel` pozostaje niezmienione.
+
+### DONE
+
+```
+Workflow Foundation / checkpoint CLAUDE.md
+Retro-audit okresu bez reviewerow
+  — wynik zyje dzis w artefakcie gitignored; przeniesienie listy CRITICAL/HIGH
+    do tego pliku jest pierwszym krokiem QR-F
+Technical Enforcement Layer 1
+  — zainstalowany lokalnie, NIEWERSJONOWANY (patrz QR-A)
+```
+
+`DONE` dotyczy **wykonanej pracy w danym kroku**. Nie oznacza, że findingi
+bezpieczeństwa zostały przez to zamknięte.
+
+### NEXT — w tej kolejności
+
+```
+QR-A  wersjonowane canonical source Layer 1 + procedura instalacji i weryfikacji
+QR-B  Global Task Registry
+QR-C  stale-base + collision control
+QR-D  One DB/API Writer
+QR-E  Review Enforcement / wykrywanie obejsc
+QR-F  FIX-FORWARD pozycji CRITICAL/HIGH z retro-audytu
+QR-G  odzyskanie read-only verification DB i SSH
+QR-H  pelna weryfikacja regresyjna i runtime
+QR-I  GOLDEN CHECKPOINT
+QR-J  kontrolowane wznowienie nightly automation
+```
+
+**`QR-G` jest jedyną pozycją tej kolejki, którą wolno uruchomić równolegle
+na etapie ZGŁOSZENIA** — ma zewnętrzny czas oczekiwania (dostawca hostingu).
+Samo zgłoszenie nie jest ani zapisem, ani zmianą kodu, ani deployem.
+Weryfikacja i użycie odzyskanego dostępu pozostają szeregowe.
+Warunkiem zamknięcia `QR-G` jest `SELECT CURRENT_USER()` oraz kontrola grantów
+z wynikiem PASS/FAIL i odtworzeniem **tego samego** modelu read-only,
+nie szerszego.
+
+**`QR-J` nie ma dziś horyzontu czasowego.** Pauza kumuluje dług: `source_state`
+degraduje się przez cały czas jej trwania. Jeżeli kolejka się przedłuży, należy
+rozważyć ręczne reconciliation pod HUMAN_GATE, zamiast pozwolić mitygacji
+narastać bez końca.
+
+### NIE PODLEGA tej kolejce
+
+```
+sekcja BEZPIECZENSTWO tego pliku
+pozycje RODO
+```
+
+**Te pozycje NIE są FROZEN i nie czekają na Golden Checkpoint.** Rotacja
+poświadczeń, identyfikacja i zablokowanie konta write-capable oraz decyzja
+o zgłoszeniu naruszenia są wykonalne **dziś**, bez dostępu Claude do bazy
+i do SSH. Biegną równolegle do `QR-A` .. `QR-J`.
+
+Jeden wyjątek jest **techniczny, nie kolejkowy**: repo-side dodanie
+`logs/.htaccess` jest dziś blokowane przez Layer 1 — patrz `QR-A` i dopisek
+przy tej pozycji w sekcji BEZPIECZEŃSTWO.
+
+### BLOCKED / FROZEN do Golden Checkpoint
+
+```
+dalsze prace nad sweepem STOCKS      mechanizm istniejacy dziala; zamrozone
+dalsze prace nad sweepem IMAGES      sa NOWE prace i nowe encje,
+                                     nie bieganie istniejacego kodu
+dalsze zmiany biznesowe generatora   fix-forward bezpieczenstwa NIE miesci sie
+                                     w tej pozycji i nie jest zamrozony
+MPN / product identity
+generator v3
+deploye niezwiazane z Quality Recovery
+```
+
+Sekcja `## TERAZ` poniżej **nie jest już kolejnością wykonania**. Jej pozycje
+pozostają otwarte, ale są podporządkowane tej kolejce; część z nich jest
+jednocześnie wymieniona we `FROZEN` powyżej.
+
+### QR-A. Wersjonowane canonical source Layer 1
+
+Status: **OTWARTE** — pierwszy krok kolejki
+
+Hook żyje wyłącznie jako aktywna kopia w katalogu hooków. Nie ma źródła,
+z którego da się go odtworzyć po utracie katalogu Gita, po świeżym klonie ani na
+innej stacji. Zreviewowana treść istnieje w jednym egzemplarzu, a jej zniknięcie
+nie zostawia śladu.
+
+- [ ] dodać canonical source do repo
+- [ ] procedura instalacji: **kopiowanie** do `common-dir/hooks/`; **NIE**
+      ustawiać `core.hooksPath` na katalog w drzewie roboczym — katalog w drzewie
+      jest zawartością gałęzi i powtórzy los `e643023`
+- [ ] procedura weryfikacji: jak sprawdzić, że kopia jest obecna i zgodna
+      ze źródłem; dopiero tutaj zapis sumy kontrolnej ma sens
+- [ ] dopiero po tym kroku statusy `LOCAL COMMITTED` / `MERGED` zaczynają
+      mieć desygnat
+- [ ] po dodaniu canonical source **skrócić** bloki „Co blokuje" i „Dowód"
+      w `docs/00` sekcja `E` do odsyłacza — dwie kopie tej samej reguły
+      rozjadą się, tak jak rozjechały się trzy kopie reconcilera
+- [ ] domknąć dwa drobiazgi z review: niespójne wyciszenie błędu przy odczycie
+      blobu oraz encje HTML w komentarzu opisującym format
+- [ ] powtórzyć na treści zainstalowanej dziewięć scenariuszy E2E wykonanych
+      na rewizji sprzed poprawek nieblokujących
+- [ ] wykonać E2E w worktree w **detached HEAD** — dziś pokrycie ma status
+      `EXPECTED — NOT VERIFIED`
+- [ ] weryfikacja `pre-merge-commit` realnym merge'em non-FF: gałąź jednorazowa,
+      oczekiwany blok, przerwanie merge'a
+- [ ] wybrać i udokumentować strategię integracji `feat/shoper-foundation`,
+      wraz ze sprawdzeniem, czy wybrany wariant uruchamia bramkę
+- [ ] **zaprojektować wyjątek albo poprawkę reguły dla katalogów logów** —
+      dziś Layer 1 blokuje dodanie `logs/.htaccess`, czyli otwartą pozycję
+      bezpieczeństwa z tego pliku
+- [ ] cleanup sześciu śledzonych artefaktów `HANDOFF_*` / `TO_COORDINATOR_*`
+      w roocie — Layer 1 celowo przepuszcza staged delete; zazębia się
+      z decyzją o integracji `feat/shoper-foundation`, bo dwa z tych plików
+      mają różne wersje na różnych gałęziach
+
+**Integracja `feat/shoper-foundation` — do rozstrzygnięcia PRZED scaleniem.**
+
+```
+merge tworzacy commit scalajacy (non-FF)   moze uruchomic pre-merge-commit
+merge fast-forward                         nie tworzy commita,
+                                           wiec tego hooka nie uruchamia
+```
+
+Strategię trzeba wybrać osobno przed scaleniem. **Nie przesądzamy dziś** wariantu
+squash, rebase, cherry-pick ani integracji ręcznej — każdy z nich ma własne
+zachowanie wobec bramki i **żadne z nich nie zostało dotąd sprawdzone**.
+
+### QR-B .. QR-E. Kolejne warstwy enforcementu — WYMAGANIA, nie rozwiązania
+
+Status: **PLANNED / POC**
+
+Poniżej zapisane są **wymagania**. Nośnik techniczny każdego z nich zostanie
+wybrany w osobnym projekcie i przejdzie własne review. **Nie przesądzamy dziś
+mechanizmu.**
+
+```
+QR-B  GLOBAL TASK / WORKTREE COORDINATION
+      rejestr zadan widoczny ze WSZYSTKICH worktree
+      sesja ma moc ustalic, co robia pozostale
+
+QR-C  STALE-BASE + COLLISION DETECTION
+      wykrycie, ze commit bazowy sie zmienil
+      albo ze inna sesja tyka ten sam zakres
+      dzis punkt 4 CLAUDE.md NIE wykrywa edycji tego samego pliku
+      w dwoch worktree
+
+QR-D  ONE DB/API WRITER
+      jeden writer naraz w calym projekcie
+      z uwzglednieniem nocnego writera BEZ sesji i BEZ repozytorium
+
+QR-E  REVIEW ENFORCEMENT / WYKRYWANIE OBEJSC
+      kontrola, czy obowiazkowe review faktycznie sie odbylo
+      wykrywanie uzycia --no-verify
+```
+
+**Ustalenie, które musi przetrwać do projektowania `QR-D`:** zapis do bazy
+i wywołanie API **nie przechodzą przez Gita**, a nocny writer nie ma ani sesji,
+ani repozytorium. Warstwa oparta wyłącznie na hookach Gita nie zadziała dokładnie
+w tych przypadkach, dla których powstaje.
+
+### QR-F. FIX-FORWARD pozycji CRITICAL/HIGH z retro-audytu
+
+Status: **OTWARTE**
+
+Layer 1 **nie naprawił żadnej** pozycji z retro-audytu — dołożył kontrolę na inne
+ryzyko. Wszystkie pozycje CRITICAL i HIGH pozostają otwarte.
+
+- [ ] **KROK PIERWSZY: przenieść listę CRITICAL/HIGH do tego pliku jako treść
+      canonical.** Dziś wynik retro-audytu żyje w artefakcie gitignored, który
+      wg `CLAUDE.md` 1b **nie jest źródłem prawdy i nie może być zależnością**.
+      Backlog odsyłający do pliku, który wolno skasować bez śladu, jest kolejką
+      bez treści.
+
+Podział findingów jest **obowiązkowy** i decyduje o tym, co wolno tknąć w `QR-F`,
+a co czeka na `QR-G`:
+
+- do FIX-FORWARD w `QR-F` wchodzi finding, dla którego **oba** warunki są
+  prawdziwe: **diagnoza rozstrzygalna wyłącznie z kodu** ORAZ **test wykonalny
+  bez bazy i bez hostingu** (lint, test funkcji czystej, kontrola deklaracji)
+- findingi wymagające **wartości z bazy, hostingu albo przebiegu runtime**
+  pozostają **BLOCKED** do `QR-G`
+- **w razie wątpliwości finding jest `runtime-blocked`** — kwalifikacja
+  jest fail-closed
+- **żadnych ID, mapowań, wartości ani założeń runtime nie wolno zgadywać** —
+  brakujący dowód oznacza pozycję zablokowaną, nie pozycję do oszacowania
+
+Kwalifikację findingu **CRITICAL/HIGH zatwierdza security-reviewer albo
+HUMAN_GATE.** Sesja, która chce naprawić finding, nie kwalifikuje go sama.
+
+Przy każdym findingu przenoszonym do `QR-F` należy zapisać, na jakiej podstawie
+uznano go za rozstrzygalny bez runtime.
+
+**Wynik `QR-F` zatrzymuje się na `LOCAL COMMITTED`.** Nie wolno mu nadać
+`DEPLOYED` ani `VERIFIED RUNTIME` przed `QR-G` i `QR-H`.
+
+**Część pozycji bezpieczeństwa nie należy ani do `QR-F`, ani do `QR-G`** —
+rotacja `client_secret`, rotacja lub zablokowanie konta write-capable oraz
+decyzja RODO są wykonalne bez dostępu Claude do bazy i SSH. `QR-G` nie może
+być uzasadnieniem ich odkładania.
 
 ---
 
@@ -353,11 +562,43 @@ Pozycja pozostaje otwarta dla `scripts/` i `tests/`.
 - [ ] bramka CLI w `scripts/` i `tests/`
 - [ ] zmierzyć `zend.exception_ignore_args` na hostingu — bez tego waga pozycji o `getTraceAsString()` pozostaje **nieznana**, a nie niska
 - [ ] usunąć artefakty zawierające tokeny — potwierdzony lokalnie `logs/allegro_auth.log`; rotacja bez usunięcia pliku zostawia artefakt, który znów się napełni
+
+      Layer 1 **nie blokuje** tego cleanupu: filtr zmian pomija status `D`,
+      więc staged delete przechodzi. Dowód: odczyt reguły oraz scenariusz
+      z rewizji sprzed poprawek nieblokujących; powtórzenie należy do `QR-A`.
+
 - [ ] naprawa sinków sekretów: `lib/allegro_auth_finish.php`, `scripts/auth/allegro_auth_finish.php`, `scripts/auth/allegro_auth_start.php`, `scripts/healthcheck/test_woo.php` — duplikat auth-finish w dwóch lokalizacjach trzeba rozstrzygnąć, inaczej naprawa jednej kopii nic nie daje
 - [ ] `mask()` ujawnia prefiks tokenu i jego długość przy każdym runie; deklaracja w `7` plikach. Wzorzec docelowy jest już w `cron/shoper_fetch_product_images.php` (boole `token_set` zamiast prefiksu)
 - [ ] redakcja wzorca `Bearer \S+` w podglądzie surowej odpowiedzi
 - [ ] opakować awaryjne logowanie w blokach `catch` w `try/catch` — 6 plików; wyjątek rzucony w `catch` daje uncaught fatal z kodem `255` zamiast `1`
 - [ ] katalog `logs/` jako zasób wrażliwy — fetchery zapisują tam pełne komunikaty `PDOException`; w repo nie ma ani jednego `.htaccess`
+
+      **UWAGA: enforcement Layer 1 blokuje dziś tę naprawę.** Reguła obejmująca
+      katalogi logów zatrzyma commit dodający do nich plik `.htaccess`, także
+      w wariancie zagnieżdżonym pod `scripts/`.
+
+      Docelowo: **zaprojektowany wyjątek albo poprawiona reguła**, przechodząca
+      przez normalne review — pozycja jest na checkliście `QR-A`.
+
+      Ścieżka natychmiastowa, legalna i NIE wymagająca obejścia bramki:
+      realna ekspozycja to katalog logów osiągalny po HTTP, a nie brak pliku
+      w repo. Deploy jest ręcznym uploadem, więc `.htaccess` można umieścić
+      **bezpośrednio na hostingu, bez commitowania go**. To operacja deploy,
+      czyli **HUMAN_GATE**, i **nie zamyka tej pozycji** — repo nadal nie ma
+      źródła pliku.
+
+      Po umieszczeniu pliku **potwierdzić żądaniem HTTP**, że znany plik
+      z katalogu logów zwraca `403`. Bez tego dowodu pozycja nie może zostać
+      uznana za zmitygowaną: `.htaccess` działa na Apache i LiteSpeed przy
+      `AllowOverride`, a na nginx nie robi nic — plik, który nic nie robi,
+      jest gorszy niż jego brak, bo zamyka temat w głowie operatora.
+
+      Rozwiązaniem docelowym pozostaje wyniesienie katalogu aplikacji poza
+      docroot — osobna, już otwarta pozycja tej sekcji.
+
+      **NIGDY `--no-verify`.** Obejście bramki przy naprawie bezpieczeństwa
+      nauczyłoby obchodzenia jej przy każdej następnej niewygodzie.
+
 - [ ] zidentyfikować write-capable konto bazy i je zrotować lub zablokować. „Zablokowany" to nie to samo co „zrotowany"
 - [ ] rotacja pozostałych poświadczeń: hasło konta Claude Code, `client_secret` Allegro, klucze API hostingu
 - [ ] przeskanować historię Git pod kątem sekretów

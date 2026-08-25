@@ -6,7 +6,7 @@ Solarli — system sprzedażowo-integracyjny dla dropshippingu w fotowoltaice.
 
 ## Ostatnia aktualizacja
 
-`2026-08-21`
+`2026-08-25`
 
 ---
 
@@ -26,9 +26,61 @@ PLANNED / POC      pomysl lub hipoteza; NIE zaimplementowane, NIE zrodlo prawdy
 Każdy blok danych ma datę weryfikacji. `zweryfikowano: RRRR-MM-DD` oznacza sprawdzenie
 zapytaniem do bazy albo odczytem kodu w tej dacie.
 
+### Statusy dla LOCAL TOOLING
+
+Narzędzia egzekwujące żyjące **poza drzewem roboczym** (hooki Gita, lokalne
+bramki) nie mieszczą się w słowniku wyżej. Statusy `LOCAL COMMITTED` / `MERGED`
+opisują **wersjonowane źródło**, a nie aktywną kopię w katalogu hooków.
+Dla takich narzędzi obowiązuje osobna oś:
+
+```
+SOURCE VERSIONED   czy istnieje wersjonowane, odtwarzalne zrodlo w repo
+INSTALLED LOCAL    czy kopia jest zainstalowana na tej stacji
+ACTIVE LOCAL       czy jest faktycznie wywolywana przez narzedzie
+TESTED             czy zachowanie potwierdzono testem
+FINAL REVIEW       wynik obowiazkowego review koncowego
+```
+
+Dopuszczalne wartości: `YES`, `NO`, `PARTIAL`, `NOT VERIFIED`, `PASS`, `FAIL`.
+Inne wartości wymagają rozszerzenia tej listy, nie improwizacji.
+
+Trzy zasady użycia:
+
+1. Dopóki `SOURCE VERSIONED` = `NO`, statusy `LOCAL COMMITTED` / `MERGED`
+   **nie mają desygnatu** i nie wolno ich stosować.
+2. Jeżeli narzędzie ma kilka punktów wejścia o różnym stopniu potwierdzenia,
+   **każdy dostaje własny wiersz**.
+3. **Status zbiorczy nie może być mocniejszy niż najsłabszy dowód**, który go
+   składa. Przy dwóch lukach dowodowych właściwą wartością jest `PARTIAL`,
+   nie `YES` z przypisem.
+
+> Ta oś NIE dodaje statusu `PUSHED` do słownika `docs/00`. `PUSHED` żyje dziś
+> wyłącznie w `CLAUDE.md` §9 i jego dopisanie tutaj pozostaje osobną pozycją.
+
 ---
 
 ## Gdzie jesteśmy dzisiaj
+
+> **STAN NA `2026-08-25` — PRZECZYTAJ PRZED RESZTĄ PLIKU**
+>
+> ```
+> NIGHTLY AUTOMATION   PAUSED BY OPERATOR od 2026-08-22
+>                      zrodlo: oswiadczenie operatora, NIE pomiar
+> DATABASE ACCESS      BLOCKED — przyczyna NIE USTALONA
+> SSH ACCESS           BLOCKED — przyczyna NIE USTALONA
+> ```
+>
+> **Sekcje poniżej opisują stan sprzed `2026-08-22` i NIE zostały tym wpisem
+> zaktualizowane.** Dotyczy to w szczególności akapitu otwierającego
+> („Fundament Shoper **działa automatycznie na hostingu**") oraz zdania
+> „Publikację `322024` blokuje dziś jedna rzecz" — od tego wpisu obowiązuje
+> także kolejka `MASTER: QUALITY RECOVERY` z `docs/06`, wraz z listą `FROZEN`.
+>
+> **Te rozjazdy są odnotowane świadomie i NIE są rozstrzygane tym wpisem.**
+> Nie wolno ich „posprzątać po cichu" przy najbliższej edycji.
+>
+> Szczegóły: sekcja `A` (pauza, dostępy), sekcja `E` (enforcement Layer 1),
+> `docs/06` sekcja `MASTER`.
 
 Fundament Shoper **działa automatycznie na hostingu**. `2026-08-21` wykonał się
 pierwszy pełny cykl bez udziału człowieka.
@@ -43,6 +95,68 @@ producenta (MPN)**. To nie jest problem kodu — to brak danych u źródła.
 ---
 
 ## A. Shoper foundation
+
+> **NIGHTLY AUTOMATION: PAUSED BY OPERATOR** — `2026-08-22`
+>
+> Operator ręcznie wyłączył w dPanel wszystkie 9 zadań cyklu `03:00`–`04:10`.
+> Źródło: **oświadczenie operatora**. NIE jest to `VERIFIED RUNTIME` — sesja nie
+> ma dostępu do dPanel ani SSH i nie potwierdziła tego pomiarem.
+>
+> **Pauza jest MITYGACJĄ, nie naprawą.** Żadna przyczyna nie została usunięta.
+> Przez cały czas jej trwania `source_state` degraduje się względem źródła.
+>
+> Opis cyklu poniżej pozostaje prawdziwy **historycznie** (przebieg `2026-08-21`),
+> ale **nie opisuje stanu bieżącego**. Dotyczy to również bloku `### Stan danych`
+> w tej samej sekcji — te liczby starzeją się od `2026-08-22` i są dziś
+> nieweryfikowalne.
+>
+> Przy wznawianiu: pierwsza porcja przejść stanu może przekroczyć
+> `SAFETY_LIMIT = 20` i zatrzymać reconciliation kodem `5`. To trzeba
+> zaplanować, a nie odkryć.
+>
+> **Znane rozjazdy, których ten wpis NIE rozstrzyga:**
+> sekcja `Następny krok` punkt `1` twierdzi, że reconciliation nie jest jeszcze
+> w cyklu automatycznym, co przeczy tej sekcji; punkt `5` tej samej listy
+> („Push / deploy prac `322024`") jest dziś `FROZEN` wg `docs/06`.
+> Obie sprzeczności są odnotowane i pozostają otwarte.
+
+**DATABASE ACCESS: BLOCKED**
+
+```
+OBSERVED     timeout TCP, MySQL Error 2003 (HY000), port 3306 bez odpowiedzi;
+             powtorzone z wielu sesji; port 22 tego samego dostawcy ODPOWIADA
+ROOT CAUSE   NOT VERIFIED
+HYPOTHESES   nierozstrzygniete, kolejnosc NIEUSTALONA:
+             - allowlista IP dla zdalnego MySQL
+             - odwolanie albo rotacja konta
+             - zmiana grantu host-based
+             - dzialanie hostingu po incydencie
+             - zmiana adresu wychodzacego po NASZEJ stronie
+               (allowlisty bywaja per-usluga, wiec dzialajacy port 22
+                tego NIE wyklucza)
+```
+
+**Poszerzenie allowlisty NIE JEST domyślną naprawą.** Rozszerzanie dostępu
+sieciowego przy nieustalonej przyczynie wymaga HUMAN_GATE. `HARD RULE`
+z `CLAUDE.md` nakazuje tu `BLOCKED`, nie fallback.
+
+**SSH ACCESS: BLOCKED**
+
+```
+OBSERVED     klucz jest oferowany, serwer odrzuca (Permission denied publickey);
+             host odpowiada, banner OpenSSH obecny
+ROOT CAUSE   NOT VERIFIED
+HYPOTHESES   nierozstrzygniete: klucz poza authorized_keys; niewlasciwy login;
+             usuniecie klucza przy sprzataniu po incydencie
+```
+
+Dopóki oba dostępy są zablokowane, **żadne twierdzenie o stanie danych ani
+o stanie hostingu nie może dostać stempla `zweryfikowano:`.**
+
+**Rotacja poświadczeń wykonana przed `QR-G` musi zostać odnotowana z datą** —
+inaczej `QR-G` będzie ścigać przyczynę, którą sami wywołaliśmy. Nie jest to
+powód do wstrzymywania rotacji: odkładanie rotacji potencjalnie
+skompromitowanego poświadczenia dla wygody diagnostyki jest gorszym wyborem.
 
 ### Status: DEPLOYED + VERIFIED RUNTIME
 
@@ -433,6 +547,210 @@ pozostałych kategorii ma niezmieniony zestaw kluczy.
 
 Fallback `248811_958954` **nadal obowiązuje w `121600`** — to zamierzone,
 poza zakresem prac nad `322024`.
+
+---
+
+## E. Enforcement lokalny — Layer 1
+
+`zweryfikowano: 2026-08-25` — stempel dotyczy **lokalnego narzędzia**,
+nie stanu bazy ani hostingu (te pozostają `BLOCKED`, patrz sekcja A).
+
+Techniczna bramka Gita blokująca **zestage'owaną** treść artefaktów roboczych
+i plików z sekretami. Pierwsza warstwa enforcementu z `CLAUDE.md` punkt 9a.
+
+> **Ta sekcja NIE zamyka retro-audytu.** Wszystkie pozycje CRITICAL i HIGH
+> pozostają otwarte — patrz `docs/06`, pozycja `QR-F`. Layer 1 nie naprawił
+> żadnej z nich; dołożył kontrolę na inne ryzyko.
+
+### Status
+
+```
+SOURCE VERSIONED       NO       zrodlo istnieje wylacznie jako aktywna kopia
+
+PRE-COMMIT
+  INSTALLED LOCAL      YES
+  ACTIVE LOCAL         YES      potwierdzone prawdziwym `git commit`,
+                                commit nie powstal, HEAD bez zmian
+  TESTED               PARTIAL  40 asercji jednostkowych na tresci zainstalowanej
+                                7 scenariuszy E2E na tresci zainstalowanej
+                                DWIE LUKI DOWODOWE:
+                                  - 9 scenariuszy E2E z rewizji sprzed poprawek
+                                    nieblokujacych, NIE powtorzonych
+                                  - brak E2E dla pliku o nazwie config.php
+
+PRE-MERGE-COMMIT
+  INSTALLED LOCAL      YES
+  ACTIVE LOCAL         NOT VERIFIED   nie uruchomiony realnym merge'em non-FF
+  TESTED               PARTIAL        wspoldzieli logike z pre-commit przez
+                                      wrapper exec; wlasna sciezka wywolania
+                                      nie zostala potwierdzona
+
+FINAL REVIEW           PASS     dotyczy TRESCI HOOKA, nie stanu bezpieczenstwa
+                                projektu ani zakresu jego ochrony
+```
+
+`SOURCE VERSIONED = NO` jest najważniejszym polem tej tabeli. Hook **nie istnieje
+w żadnym commicie**, nie propaguje się przez merge i **świeży klon startuje bez
+tej kontroli**. Nie ma dziś źródła, z którego można go odtworzyć — patrz
+`docs/06`, pozycja `QR-A`.
+
+### Właściwość konstrukcyjna
+
+```
+worktree jednego repozytorium dziela JEDEN git common-dir
+hook instalowany w  common-dir/hooks/  obowiazuje w kazdym z nich
+```
+
+Warunek: musi to być **worktree tego samego repozytorium, a nie osobny klon**.
+Osobny klon ma własny katalog Gita i własny katalog hooków.
+
+Z konstrukcji wynika, że zasięg powinien obejmować również worktree
+w **detached HEAD**, czyli takie, które nigdy nie dostanie reguły przez merge.
+Status tego pokrycia: **EXPECTED — NOT VERIFIED**. Potwierdzono empirycznie
+w dwóch worktree na gałęziach, kolejno; worktree w detached HEAD **nie został
+uruchomiony ani razu**. Weryfikacja należy do `QR-A`.
+
+`core.hooksPath` **celowo nie wskazuje katalogu w drzewie roboczym** — taki
+katalog jest zawartością gałęzi i powtórzyłby los commita `e643023`, który
+istnieje na jednej gałęzi i nie istnieje na drugiej.
+
+> **CURRENT WORKSTATION OBSERVATION** — nie jest właściwością architektury,
+> nie jest przenośne: `core.hooksPath` puste w zakresie repo, użytkownika
+> i systemu; wersja Gita spełnia wymóg konieczny dla `pre-merge-commit`.
+
+Sumy kontrolnej **nie zapisujemy** — nie chcemy utrzymywać w dokumentacji
+wartości aktualizowanej ręcznie, której nikt nie weryfikuje automatycznie
+i która zestarzeje się przy pierwszej poprawce. Zapis sumy staje się sensowny
+dopiero razem z canonical source i procedurą weryfikacji (`QR-A`).
+
+### Co blokuje
+
+```
+artefakty robocze   HANDOFF_*, TO_COORDINATOR_*, *_REPORT*
+                    oraz warianty z myslnikiem: HANDOFF-*, TO-COORDINATOR-*,
+                    *-REPORT*
+                    dopasowanie po nazwie bazowej w CALYM drzewie,
+                    BEZ WZGLEDU NA WIELKOSC LITER
+                    wyjatek: prefiks .claude/reports/
+
+pliki sekretow      config.php, config.env
+                    .env, .env.*, *.env
+                    *.log oraz katalogi logow (root i zagniezdzone)
+                    id_rsa*, id_dsa*, id_ecdsa*, id_ed25519*
+                    .netrc, .my.cnf, .pgpass, .htpasswd
+                    credentials, credentials.json
+                    *.pem, *.key, *.p12, *.pfx, *.jks, *.keystore, *.ppk
+
+tresc bloba         naglowki klucza prywatnego PEM / PGP / OpenSSH
+                    bez limitu rozmiaru, takze w plikach binarnych
+```
+
+Jawnie zwolnione: `config.example.php`, `config.example.env`, `.env.example`.
+
+**To jest skrót, nie specyfikacja.** Pełna reguła istnieje wyłącznie w treści
+zainstalowanego pliku — do czasu `QR-A` nie ma jej nigdzie indziej.
+
+**Usuwanie przechodzi.** Filtr zmian nie obejmuje statusu `D`, więc cleanup
+rootowych artefaktów oraz `logs/allegro_auth.log` jest wykonalny bez obchodzenia
+bramki.
+
+### Dowód
+
+```
+na tresci ZAINSTALOWANEJ — 7 scenariuszy
+  prawdziwy `git commit` na zestage'owanym artefakcie   commit NIE powstal
+  app.php -> HANDOFF_app.md            rename R100      BLOCK   ocena po CELU
+  HANDOFF_OLD.md -> docs/notatka.md    rename R100      PASS
+  HANDOFF_OLD.md -> .claude/reports/   rename R100      PASS
+  worktree roboczy:  artefakt BLOCK
+  worktree roboczy:  zwykly plik PASS
+  drugi worktree, inna galaz:  artefakt BLOCK
+
+na rewizji SPRZED poprawek nieblokujacych — 9 scenariuszy, NIE powtorzone
+  zwykly plik                                           PASS
+  trzy warianty artefaktow w roocie                     BLOCK  (3)
+  staged DELETE istniejacego HANDOFF                    PASS
+  plik binarny z naglowkiem klucza                      BLOCK
+  .gitattributes '* -diff' + naglowek klucza            BLOCK
+  pusty indeks                                          PASS
+  .claude/reports/..._REPORT.md                         PASS
+```
+
+Poprawki nieblokujące wyłącznie **rozszerzały** reguły, więc oczekiwany wynik
+tych dziewięciu scenariuszy jest niezmieniony — ale **oczekiwanie nie jest
+dowodem**. Powtórzenie ich na treści zainstalowanej należy do `QR-A`.
+
+**Druga luka dowodowa.** Scenariusza dla pliku o nazwie `config.php` nie wykonano
+end-to-end — środowisko blokuje utworzenie pliku o tej nazwie. Reguła sprawdzona
+jednostkowo w obie strony: `config.php` blokowany także w podkatalogu
+i niezależnie od wielkości liter, `config.example.php` przepuszczany.
+
+### Czego Layer 1 NIE chroni
+
+```
+deploy                    reczny rekurencyjny upload, hook nie dziala
+git push                  brak hooka pre-push; szesc sledzonych artefaktow
+                          w roocie wypchnie sie bez ostrzezenia
+tresc commit message      brak hooka commit-msg; sekret w opisie commita przechodzi
+historia Gita             sekrety juz scommitowane pozostaja
+merge FAST-FORWARD        NIE tworzy commita, wiec nie uruchamia tego hooka
+git commit --no-verify    omija kazdy hook, wlasciwosc Gita
+rebase, cherry-pick, revert, am, stash
+pliki niesledzone na dysku
+wlasna obecnosc           plik niewersjonowany, usuwalny bez sladu w repo
+```
+
+**Layer 1 nie jest DLP.** Nie wykrywa haseł, `client_secret`, tokenów, nagłówków
+`Authorization`, stringów połączeniowych ani danych osobowych w zwykłym tekście.
+
+**OBIE reguły są nazewnicze — także reguła sekretów.** Skan treści szuka
+wyłącznie nagłówków klucza prywatnego, a dopasowanie obejmuje wymienione nazwy
+bazowe i prefiksy ścieżek. Przechodzą więc bez blokady, z pełnymi hasłami
+w środku:
+
+```
+config.local.php   config.prod.php   settings.inc.php   db.php
+secrets.php        config.php.bak    cfg/params.php
+git mv config.php settings.php    ocena po sciezce DOCELOWEJ  ->  PASS
+```
+
+**Ta lista jest mapą luk, nie menu obejść.** Żadna z wymienionych ścieżek nie
+jest autoryzowana dla plików z sekretami; przemianowanie pliku sekretu, żeby
+przeszedł bramkę, jest naruszeniem, nie obejściem technicznym.
+
+Dla artefaktów rename na nazwę neutralną jest natomiast **zamierzony** — ta sama
+ścieżka jest potrzebna do cleanupu.
+
+**Wyjątek `.claude/reports/` jest świadomy i nie ma kontroli technicznej.**
+`git add -f` wprowadzi tam plik do repo bez blokady reguły artefaktów. Jedyną
+kontrolą tego katalogu jest **obowiązkowa redakcja** z `CLAUDE.md` 1b, czyli
+dyscyplina, nie mechanizm.
+
+> Ta sekcja podnosi wagę wykluczenia katalogu `docs/` przy deployu —
+> patrz `docs/06`, `Zasada przy przyszłym deployu`.
+
+### CLAUDE.md punkt 9a — NADAL OTWARTY
+
+```
+1. dziala w wielu worktree jednoczesnie
+   ZAMKNIETE (lokalnie; nieodtwarzalne do czasu QR-A;
+   dowod obejmuje dwa worktree sprawdzone KOLEJNO, nie jednoczesnie)
+2. nie zalezy wylacznie od pamieci ani od modelu
+   ZAMKNIETE (lokalnie; nieodtwarzalne do czasu QR-A)
+3. blokuje commit rootowych HANDOFF/TO_COORDINATOR/raportow
+   ZAMKNIETE dla `git commit` i merge non-FF;
+   NIE dla rebase / cherry-pick / revert / am / stash / --no-verify
+4. kontroluje wykonanie obowiazkowych review                 OTWARTE
+5. wspolny one-DB/API-writer widoczny ze WSZYSTKICH worktree OTWARTE
+6. uwzglednia nocnego writera 03:00 -> koniec buildera       OTWARTE
+7. stare worktree nie omija zasad po cichu                   CZESCIOWO
+```
+
+Punkt `7` jest częściowy z trzech powodów: pokrycie detached HEAD jest
+`EXPECTED — NOT VERIFIED`, świeży klon startuje bez hooka, a `--no-verify`
+nadal omija.
+
+**Punktu 9a nie wolno odhaczyć na podstawie Layer 1.**
 
 ---
 
