@@ -1,0 +1,30 @@
+# Solarli — zrodlo pliku odmowy dostepu dla katalogu logow.
+#
+# TEN PLIK NIE DZIALA W TYM MIEJSCU. Jest wylacznie WERSJONOWANYM ZRODLEM.
+# Docelowa lokalizacja to katalog logow aplikacji NA HOSTINGU, pod nazwa
+# .htaccess — czyli sciezka, ktorej enforcement Layer 1 celowo nie wpuszcza
+# do repo. Regula obejmujaca katalogi logow pozostala TOTALNA i nie zostala
+# dla tego pliku oslabiona (QR-A: wyjatek zaprojektowano i swiadomie odrzucono).
+#
+# INSTALACJA — operacja deployu, czyli HUMAN_GATE:
+#   1. wgrac ten plik na hosting jako  <katalog-aplikacji>/logs/.htaccess
+#   2. NIE wgrywac katalogu deploy/ rekurencyjnie — patrz docs/06,
+#      "Zasada przy przyszlym deployu"
+#
+# DOWOD WYMAGANY — bez niego pozycja bezpieczenstwa POZOSTAJE OTWARTA:
+#   zadanie HTTP na znany plik z katalogu logow musi zwrocic 403.
+#   Powod: .htaccess dziala na Apache i LiteSpeed przy AllowOverride,
+#   a na nginx nie robi NIC. Plik, ktory nic nie robi, jest gorszy niz jego
+#   brak, bo zamyka temat w glowie operatora.
+#
+# Rozwiazaniem docelowym pozostaje wyniesienie katalogu aplikacji poza docroot.
+
+<Files "*">
+    Require all denied
+</Files>
+
+# Apache 2.2 — zostawione swiadomie, hosting bywa starszy niz sie zaklada.
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+</IfModule>
