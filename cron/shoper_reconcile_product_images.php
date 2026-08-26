@@ -597,8 +597,7 @@ try {
     // co jest prawda dopoki lib/Db.php nie uzywa PDO::ATTR_PERSISTENT.
     //
     // To jest obejscie lokalne; wlasciwa naprawa lezy w lib/CronLock.php
-    // i dotyczy wszystkich cronow. Poza zakresem tego pliku —
-    // patrz TO_COORDINATOR_IMAGES_HARDENING.md.
+    // i dotyczy wszystkich cronow. Poza zakresem tego pliku.
     if ($lock !== null) {
         try {
             $lock->release();
