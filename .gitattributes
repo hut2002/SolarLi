@@ -9,3 +9,20 @@
 # scripts/cron/build_until_no_work.sh (2026-08-20) — Git ostrzegł o konwersji
 # przy git add.
 *.sh text eol=lf
+
+# QR-A. Reguła powyżej pokrywa źródła hooków, bo mają rozszerzenie `.sh`.
+# Poniższe wpisy są węższe celowo — NIE zastępuj ich wzorcem `*` ani
+# `text=auto`, bo to zmieniłoby normalizację każdego pliku w repo.
+#
+# `deploy/logs-deny.htaccess` nie ma rozszerzenia `.sh`, więc reguła powyżej
+# go NIE obejmuje — to jest właściwy adresat tego wpisu. Powód jest inny niż
+# dla hooków: tego pliku instalator hooków nigdy nie czyta. Chodzi o to, że
+# jedzie on ręcznym uploadem na Linuksa jako `logs/.htaccess`, a plik
+# konfiguracyjny serwera nie powinien tam trafić z CRLF.
+#
+# Wpis `scripts/githooks/**` jest obroną w głąb na przyszłe pliki bez
+# rozszerzenia w tym katalogu: instalator ODMAWIA przy CR w źródle, więc taki
+# plik po checkoucie na stacji z `core.autocrlf=true` zablokowałby instalację
+# po świeżym klonie — czyli w scenariuszu, dla którego QR-A powstało.
+scripts/githooks/** text eol=lf
+deploy/logs-deny.htaccess text eol=lf

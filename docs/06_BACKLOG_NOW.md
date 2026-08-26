@@ -33,7 +33,10 @@ Retro-audit okresu bez reviewerow
   — wynik zyje dzis w artefakcie gitignored; przeniesienie listy CRITICAL/HIGH
     do tego pliku jest pierwszym krokiem QR-F
 Technical Enforcement Layer 1
-  — zainstalowany lokalnie, NIEWERSJONOWANY (patrz QR-A)
+  — zainstalowany lokalnie i WERSJONOWANY od QR-A
+QR-A  canonical source Layer 1 + instalacja + weryfikacja
+  — WYKONANE LOKALNIE 2026-08-26, NIEZACOMMITOWANE
+  — galaz feat/qr-a-layer1-source; testy 118/0/1 SKIP; 4 reviewerow PASS
 ```
 
 `DONE` dotyczy **wykonanej pracy w danym kroku**. Nie oznacza, że findingi
@@ -43,6 +46,7 @@ bezpieczeństwa zostały przez to zamknięte.
 
 ```
 QR-A  wersjonowane canonical source Layer 1 + procedura instalacji i weryfikacji
+      WYKONANE LOKALNIE 2026-08-26 — czeka na commit, nastepny jest QR-B
 QR-B  Global Task Registry
 QR-C  stale-base + collision control
 QR-D  One DB/API Writer
@@ -79,9 +83,11 @@ poświadczeń, identyfikacja i zablokowanie konta write-capable oraz decyzja
 o zgłoszeniu naruszenia są wykonalne **dziś**, bez dostępu Claude do bazy
 i do SSH. Biegną równolegle do `QR-A` .. `QR-J`.
 
-Jeden wyjątek jest **techniczny, nie kolejkowy**: repo-side dodanie
-`logs/.htaccess` jest dziś blokowane przez Layer 1 — patrz `QR-A` i dopisek
-przy tej pozycji w sekcji BEZPIECZEŃSTWO.
+Jeden wyjątek był **techniczny, nie kolejkowy**: repo-side dodanie
+`logs/.htaccess` było blokowane przez Layer 1. `QR-A` rozstrzygnęło to
+**bez osłabiania reguły** — źródło pliku żyje w `deploy/logs-deny.htaccess`,
+poza katalogiem logów. Pozycja bezpieczeństwa pozostaje otwarta do czasu
+dowodu HTTP 403; patrz dopisek przy niej w sekcji BEZPIECZEŃSTWO.
 
 ### BLOCKED / FROZEN do Golden Checkpoint
 
@@ -102,53 +108,167 @@ jednocześnie wymieniona we `FROZEN` powyżej.
 
 ### QR-A. Wersjonowane canonical source Layer 1
 
-Status: **OTWARTE** — pierwszy krok kolejki
+Status: **WYKONANE LOKALNIE — NIEZACOMMITOWANE** (`2026-08-26`)
 
-Hook żyje wyłącznie jako aktywna kopia w katalogu hooków. Nie ma źródła,
-z którego da się go odtworzyć po utracie katalogu Gita, po świeżym klonie ani na
-innej stacji. Zreviewowana treść istnieje w jednym egzemplarzu, a jej zniknięcie
-nie zostawia śladu.
+Gałąź `feat/qr-a-layer1-source`, odbita z `3bbd81a`. Testy: `118` zaliczonych,
+`0` błędów, `1` jawny SKIP. Review: architecture, security, code i test — PASS.
 
-- [ ] dodać canonical source do repo
-- [ ] procedura instalacji: **kopiowanie** do `common-dir/hooks/`; **NIE**
-      ustawiać `core.hooksPath` na katalog w drzewie roboczym — katalog w drzewie
-      jest zawartością gałęzi i powtórzy los `e643023`
-- [ ] procedura weryfikacji: jak sprawdzić, że kopia jest obecna i zgodna
-      ze źródłem; dopiero tutaj zapis sumy kontrolnej ma sens
-- [ ] dopiero po tym kroku statusy `LOCAL COMMITTED` / `MERGED` zaczynają
-      mieć desygnat
-- [ ] po dodaniu canonical source **skrócić** bloki „Co blokuje" i „Dowód"
-      w `docs/00` sekcja `E` do odsyłacza — dwie kopie tej samej reguły
-      rozjadą się, tak jak rozjechały się trzy kopie reconcilera
-- [ ] domknąć dwa drobiazgi z review: niespójne wyciszenie błędu przy odczycie
-      blobu oraz encje HTML w komentarzu opisującym format
-- [ ] powtórzyć na treści zainstalowanej dziewięć scenariuszy E2E wykonanych
-      na rewizji sprzed poprawek nieblokujących
-- [ ] wykonać E2E w worktree w **detached HEAD** — dziś pokrycie ma status
-      `EXPECTED — NOT VERIFIED`
-- [ ] weryfikacja `pre-merge-commit` realnym merge'em non-FF: gałąź jednorazowa,
-      oczekiwany blok, przerwanie merge'a
-- [ ] wybrać i udokumentować strategię integracji `feat/shoper-foundation`,
-      wraz ze sprawdzeniem, czy wybrany wariant uruchamia bramkę
-- [ ] **zaprojektować wyjątek albo poprawkę reguły dla katalogów logów** —
-      dziś Layer 1 blokuje dodanie `logs/.htaccess`, czyli otwartą pozycję
-      bezpieczeństwa z tego pliku
-- [ ] cleanup sześciu śledzonych artefaktów `HANDOFF_*` / `TO_COORDINATOR_*`
-      w roocie — Layer 1 celowo przepuszcza staged delete; zazębia się
-      z decyzją o integracji `feat/shoper-foundation`, bo dwa z tych plików
-      mają różne wersje na różnych gałęziach
+- [x] dodać canonical source do repo — `scripts/githooks/pre-commit.sh`,
+      `scripts/githooks/pre-merge-commit.sh`
+- [x] procedura instalacji: **kopiowanie** do `common-dir/hooks/` przez
+      `scripts/githooks/install_hooks.sh`. `core.hooksPath` **nie jest
+      ustawiane**, a instalator **odmawia**, gdy ktoś je ustawił — inaczej
+      instalacja byłaby cichym no-opem
+- [x] procedura weryfikacji: `install_hooks.sh --verify` — porównanie bajtowe,
+      obie sumy kontrolne, kontrola bitu `x`, provenance źródła; rozróżnia
+      „brak pliku" / „inna treść" / „brak bitu x"
+- [x] statusy `LOCAL COMMITTED` / `MERGED` mają od teraz desygnat
+- [x] skrócić bloki „Co blokuje" i „Dowód" w `docs/00` sekcja `E` do odsyłacza
+- [x] domknąć dwa drobiazgi z review: niespójne wyciszenie błędu przy odczycie
+      blobu (usunięte `2>/dev/null`) oraz encje HTML w komentarzu
+- [x] powtórzyć na treści zainstalowanej dziewięć scenariuszy E2E
+- [x] wykonać E2E w worktree w **detached HEAD** — status zmieniony
+      z `EXPECTED — NOT VERIFIED` na zweryfikowany
+- [x] weryfikacja `pre-merge-commit` realnym merge'em non-FF: blokada, HEAD bez
+      zmian, liczba rodziców bez zmian, odzysk przez `git merge --abort`,
+      plus kontrola pozytywna merge'a bez artefaktu
+- [x] wybrać i udokumentować strategię integracji `feat/shoper-foundation` —
+      patrz tabela niżej
+- [x] **zaprojektować wyjątek albo poprawkę reguły dla katalogów logów** —
+      wyjątek zaprojektowany i **świadomie ODRZUCONY**. Reguła katalogu logów
+      pozostała totalna; źródło pliku mieszka poza nim, w
+      `deploy/logs-deny.htaccess`. Uzasadnienie niżej
+- [x] cleanup sześciu śledzonych artefaktów `HANDOFF_*` / `TO_COORDINATOR_*`
+      w roocie — wykonany przez staged delete, bez obchodzenia bramki.
+      Usunięty też jedyny komentarz w kodzie odsyłający do jednego z nich
+      (`cron/shoper_reconcile_product_images.php`)
 
-**Integracja `feat/shoper-foundation` — do rozstrzygnięcia PRZED scaleniem.**
+**Pozycje otwarte wyniesione z `QR-A` — do rozstrzygnięcia osobno:**
+
+- [x] dopisać procedurę instalacji hooków do `docs/07_OPERATOR_MANUAL.md` —
+      **wykonane `2026-08-26` po jawnym `HUMAN_GATE` operatora**, w zakresie
+      ograniczonym do: świeży klon, instalacja, `--verify`, oraz zastrzeżenie,
+      że samo źródło w repo nie oznacza aktywnej ochrony. Żadna inna zasada
+      w `docs/07` nie została zmieniona. `docs/07` jest plikiem sterującym AI
+      wg `CLAUDE.md` punkt 5, więc zmiana przeszła przez `security-reviewer`
+      i `architecture-reviewer`
+- [x] **domknięte `2026-08-26`**: warunek odmowy używa `--get-all`, nie `--get`.
+      Powód zapisany uczciwie: na Git `2.48.1` **zmierzono, że `--get` również
+      zwraca `0`** przy kluczu wielowartościowym, więc opisywany fail-open
+      na tej stacji **nie odtwarza się**. `--get-all` jest udokumentowanym
+      sposobem obsługi wielu wartości i usuwa zależność od zachowania
+      konkretnej wersji Gita. Regresja pokryta trzema parami scenariuszy:
+      klucz zwykły, pusty i wielowartościowy, każdy w obu trybach
+- [ ] asercja skutku wykonuje polecenie **zaszyte w teście**, a nie sparsowane
+      z treści komunikatu. Lukę domyka sprzężenie z `case` na literale — gdyby
+      komunikat się zmienił, `case` zawiedzie — ale ostrzejszy wariant istnieje
+      i został pokazany w review: wyciągnąć polecenie z wyjścia
+      (`sed -n 's/^  Rozwiazanie:  //p'`) i wykonać to, co instalator faktycznie
+      wypisał. Do rozważenia przy następnej edycji harnessu
+- [ ] po wykonaniu polecenia naprawczego harness sprawdza odblokowanie tylko
+      trybu `install`, nie `--verify`. Oba tryby dzielą ten sam blok kontrolny
+      przed rozgałęzieniem, więc ryzyko jest niskie, ale scena nie potwierdza
+      tego wprost
+- [ ] przy `core.hooksPath` ustawionym na pusty łańcuch komunikat drukuje samą
+      linię wcięcia jako „wartość". Fail-closed zachowany (kod `2`),
+      czytelność słaba — kosmetyka do sprzątnięcia przy okazji
+- [ ] **ograniczenie testu `--get-all`, nazwane wprost.** Nowe scenariusze
+      dowodzą poprawności bieżącego zachowania, ale **nie wykryją cofnięcia**
+      `--get-all` z powrotem na `--get` — na Git `2.48.1` oba warianty dają
+      identyczny wynik i kod wyjścia, więc podmiana przechodzi harness bez
+      ostrzeżenia. Regresyjna ochrona zadziałałaby dopiero na wersji Gita,
+      w której `--get` faktycznie zawodzi na kluczu wielowartościowym, a takiej
+      nie ma na tej stacji. Waga niska: komentarz w kodzie i wpis wyżej mówią
+      to samo, a scenariusz i tak dokumentuje poprawne zachowanie
+- [ ] **usunąć liczbę zaliczonych asercji ze stempla w `docs/00` §E**, zamiast
+      dokładać strażnika pilnującego jej zgodności. Rozstrzygnięcie z review:
+      strażnik kazałby harnessowi czytać prozę dokumentu i wywracać się na jego
+      formatowaniu, czyli wniósłby do `tests/` wiedzę o brzmieniu `docs/` — ta
+      sama klasa wycieku, przed którą broni się `install_hooks.sh`. Sama liczba
+      nie mówi nic o pokryciu, tylko ile razy wywołano asercję, więc przy
+      rozjeździe najtańszą reakcją jest podbicie stempla, nie analiza.
+      Kierunek: zostawić w `docs/00` §E polecenie uruchomienia, datę ostatniego
+      przebiegu i wynik `PASS`, bez liczby. To zmiana w `docs/00`, poza
+      zakresem tej delty — osobna decyzja
+- [ ] **`docs/07` nie wskazuje aktora instalacji.** Plik jest ładowany do każdej
+      sesji AI przez `CLAUDE.md`, a nowa sekcja podaje wykonywalne polecenie bez
+      zdania, kto je uruchamia. Sesja AI mogłaby uznać instalację za „bezpieczny
+      krok naprawczy", a instalacja zmienia egzekwowanie we **wszystkich**
+      worktree, także na starszych gałęziach. Ryzyko jest dziś ograniczone,
+      bo ścieżka szkodliwa jest fail-closed: zwykły `install` przy rozjeżdżonej
+      kopii **odmawia**, a `--force` świadomie nie jest w instrukcji.
+      Dopisanie „instalatora uruchamia operator" byłoby **nową regułą**
+      w pliku sterującym AI, więc wykracza poza udzielony `HUMAN_GATE`
+      i wymaga osobnej decyzji
+- [ ] `docs/07` mówi skrótowo o katalogu `.git/hooks`; instalator celuje
+      w `--git-common-dir`/hooks, a w podłączonym worktree `.git` jest plikiem,
+      nie katalogiem. Zdanie następne niesie właściwy sens, więc to nieścisłość
+      redakcyjna, nie błędna procedura
+- [ ] wyjście instalatora zawiera ścieżki absolutne (`cel:`, `zrodlo:`,
+      wartości `core.hooksPath`). Zachowanie zastane, nie nowe — przy wklejaniu
+      wyniku do artefaktu obowiązuje redakcja z `CLAUDE.md` 1b
+- [ ] kontrola `core.hooksPath` jest **per-worktree**: przy włączonym
+      `extensions.worktreeConfig` inny worktree może mieć własną wartość,
+      której to wywołanie nie zobaczy. Wąskie, wymaga celowego działania,
+      nie jest regresją tej zmiany
+- [ ] rozstrzygnąć konsekwencję wzorca `*_REPORT*`: reguła dopasowuje **nazwę
+      bazową w całym drzewie**, więc zablokuje także plik kodu w rodzaju
+      `cron/generate_report.php` czy `lib/ReportBuilder.php`. Dziś takich plików
+      w repo nie ma, ale od `QR-A` reguła jest **wersjonowana, czyli trwała**,
+      a jedynym wyjściem byłby rename albo `--no-verify`. To polityka
+      odziedziczona z Layer 1, nie regresja `QR-A`
+
+**Cleanup NIE zamyka wymiaru historii.** Pliki zniknęły z `HEAD`, ale zostają
+w każdym commicie, który je zawiera; świeży klon i `git push` nadal je niosą.
+Ten wymiar zamyka wyłącznie otwarta pozycja „przeskanować historię Git pod kątem
+sekretów" z sekcji BEZPIECZEŃSTWO.
+
+**Dlaczego wyjątek dla `logs/.htaccess` odrzucono.** Problemem zapisanym w tym
+pliku jest „repo nie ma źródła pliku", a nie „plik musi leżeć pod `logs/`".
+Wersjonowanie źródła poza katalogiem logów zamyka dokładnie ten problem przy
+**zerowej** zmianie jedynej reguły, która jest totalna. Wyjątek wymagałby
+dodatkowo allowlisty dyrektyw (bo reguła treści wykrywa tylko klucze prywatne,
+a `.htaccess` bywa nośnikiem poświadczeń), czyli nowego kodu do utrzymania
+i do review. Wariant z wyjątkiem pozostaje udokumentowany jako możliwy, gdyby
+operator chciał plik w repo pod `logs/`: dwa wzorce na znormalizowanej ścieżce
+przed blokiem `logs/*`, wyłącznie basename `.htaccess`, allowlista dyrektyw
+fail-closed, komunikat kierujący do rozwiązania a nie do `--no-verify`.
+
+**Integracja `feat/shoper-foundation` — ZMIERZONE (`2026-08-26`).**
+
+Pomiar w repozytoriach tymczasowych, na hooku-atrapie logującym każde wywołanie.
+Kolumna „artefakt w HEAD" mówi, czy plik `HANDOFF_*` z gałęzi bocznej wylądował
+w drzewie po operacji.
 
 ```
-merge tworzacy commit scalajacy (non-FF)   moze uruchomic pre-merge-commit
-merge fast-forward                         nie tworzy commita,
-                                           wiec tego hooka nie uruchamia
+wariant                     uruchomiony hook     artefakt w HEAD
+merge --no-ff               pre-merge-commit     NIE  (blokada)
+merge --squash + commit     pre-commit           NIE  (blokada)
+merge --ff-only             ZADEN                TAK
+rebase                      ZADEN                TAK
+cherry-pick                 ZADEN                TAK
 ```
 
-Strategię trzeba wybrać osobno przed scaleniem. **Nie przesądzamy dziś** wariantu
-squash, rebase, cherry-pick ani integracji ręcznej — każdy z nich ma własne
-zachowanie wobec bramki i **żadne z nich nie zostało dotąd sprawdzone**.
+**Zbiór dopuszczalnych wariantów jest ograniczony a priori do tych, które
+uruchamiają bramkę.** `rebase`, `cherry-pick` i `am` są zdyskwalifikowane
+z definicji (patrz „Czego Layer 1 NIE chroni" w `docs/00`), fast-forward również.
+Pomiar to potwierdza, a nie wybiera.
+
+**Rekomendacja: `git merge --no-ff`.** Alternatywa: `--squash` z osobnym
+`git commit`.
+
+Stan gałęzi zmierzony read-only tego samego dnia: `merge-base --is-ancestor`
+daje wynik negatywny w obie strony, rozjazd `6 / 1`, więc **fast-forward jest
+dziś niemożliwy** i bramka wystąpi niezależnie od intencji. To nie zastępuje
+kontroli — rozjazd może zniknąć przy każdym kolejnym commicie na gałęzi
+docelowej.
+
+**Po scaleniu, PRZED pushem, obowiązkowa kontrola niezależna od hooka:**
+`git ls-files` przefiltrowane wzorcami artefaktów i nazw sekretów. Layer 1
+ma udokumentowane dziury na wszystkich pozostałych ścieżkach, więc pojedyncza
+kontrola oparta wyłącznie na nim jest niewystarczająca.
+
+Sam merge pozostaje **HUMAN_GATE** i nie jest częścią `QR-A`.
 
 ### QR-B .. QR-E. Kolejne warstwy enforcementu — WYMAGANIA, nie rozwiązania
 
@@ -573,12 +693,17 @@ Pozycja pozostaje otwarta dla `scripts/` i `tests/`.
 - [ ] opakować awaryjne logowanie w blokach `catch` w `try/catch` — 6 plików; wyjątek rzucony w `catch` daje uncaught fatal z kodem `255` zamiast `1`
 - [ ] katalog `logs/` jako zasób wrażliwy — fetchery zapisują tam pełne komunikaty `PDOException`; w repo nie ma ani jednego `.htaccess`
 
-      **UWAGA: enforcement Layer 1 blokuje dziś tę naprawę.** Reguła obejmująca
-      katalogi logów zatrzyma commit dodający do nich plik `.htaccess`, także
-      w wariancie zagnieżdżonym pod `scripts/`.
+      **ROZSTRZYGNIĘTE w `QR-A` (`2026-08-26`) — bez osłabiania reguły.**
+      Reguła obejmująca katalogi logów **pozostała totalna**: `logs/.htaccess`
+      i `logs/sub/.htaccess` nadal są blokowane, co harness sprawdza jako
+      dowód nieosłabienia. Wyjątek zaprojektowano i świadomie odrzucono.
 
-      Docelowo: **zaprojektowany wyjątek albo poprawiona reguła**, przechodząca
-      przez normalne review — pozycja jest na checkliście `QR-A`.
+      Źródło pliku żyje w repo **poza** katalogiem logów:
+      `deploy/logs-deny.htaccess`. Instalacja to ręczny upload na hosting pod
+      nazwą `logs/.htaccess` — operacja deployu, czyli **HUMAN_GATE**.
+
+      **Ta pozycja NADAL JEST OTWARTA.** Zamyka ją dopiero dowód HTTP 403,
+      nie samo istnienie pliku w repo.
 
       Ścieżka natychmiastowa, legalna i NIE wymagająca obejścia bramki:
       realna ekspozycja to katalog logów osiągalny po HTTP, a nie brak pliku
@@ -619,11 +744,22 @@ Przed każdym deployem jawnie wykluczyć:
 - konfigurację z sekretami (`config.php`, `config.env`, `.env`)
 - pliki narzędziowe środowiska (`.claude/`)
 - **dokumentację projektu i instrukcje (`docs/`, `CLAUDE.md`)**
-- **pliki koordynacyjne w roocie (`HANDOFF_*.md`, `TO_COORDINATOR_*.md`)**
+- **pliki koordynacyjne w roocie (`HANDOFF_*.md`, `TO_COORDINATOR_*.md`)** —
+  od `QR-A` usunięte z `HEAD`, ale wykluczenie zostaje: wracają przy checkoucie
+  starszej rewizji
+- **`scripts/githooks/`** — narzędzia stacji roboczej, na hostingu bezużyteczne
+- **`tests/`**, w tym `tests/githooks_layer1_test.sh`
 
-Dwie ostatnie grupy bywają pomijane, a są wśród najwrażliwszych: zawierają opis
-otwartych podatności, ścieżki do artefaktów z tokenami oraz nazwy hosta, bazy
-i użytkowników. Nie ma tam wartości sekretów, ale jest gotowa mapa celów.
+Osobno **`deploy/`**: to katalog ŹRÓDEŁ, a nie treści do wgrania pod tą nazwą.
+`deploy/logs-deny.htaccess` instaluje się **jako `logs/.htaccess`**, nie jako
+`deploy/logs-deny.htaccess`. Rekurencyjny upload całego `deploy/` nie zrobi
+szkody (plik niesie same dyrektywy odmowy), ale **nie zamknie** pozycji
+bezpieczeństwa — ta wymaga dowodu HTTP 403 z katalogu logów.
+
+Grupy z dokumentacją i plikami koordynacyjnymi bywają pomijane, a są wśród
+najwrażliwszych: zawierają opis otwartych podatności, ścieżki do artefaktów
+z tokenami oraz nazwy hosta, bazy i użytkowników. Nie ma tam wartości sekretów,
+ale jest gotowa mapa celów.
 
 ---
 
