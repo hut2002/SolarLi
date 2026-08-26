@@ -565,34 +565,51 @@ i plików z sekretami. Pierwsza warstwa enforcementu z `CLAUDE.md` punkt 9a.
 ### Status
 
 ```
-SOURCE VERSIONED       NO       zrodlo istnieje wylacznie jako aktywna kopia
+SOURCE VERSIONED       YES      scripts/githooks/pre-commit.sh
+                                scripts/githooks/pre-merge-commit.sh
+                                instalator: scripts/githooks/install_hooks.sh
 
 PRE-COMMIT
   INSTALLED LOCAL      YES
   ACTIVE LOCAL         YES      potwierdzone prawdziwym `git commit`,
                                 commit nie powstal, HEAD bez zmian
-  TESTED               PARTIAL  40 asercji jednostkowych na tresci zainstalowanej
-                                7 scenariuszy E2E na tresci zainstalowanej
-                                DWIE LUKI DOWODOWE:
-                                  - 9 scenariuszy E2E z rewizji sprzed poprawek
-                                    nieblokujacych, NIE powtorzonych
-                                  - brak E2E dla pliku o nazwie config.php
+  TESTED               YES      tests/githooks_layer1_test.sh
+                                OBIE luki dowodowe ZAMKNIETE — patrz "Dowod"
 
 PRE-MERGE-COMMIT
   INSTALLED LOCAL      YES
-  ACTIVE LOCAL         NOT VERIFIED   nie uruchomiony realnym merge'em non-FF
-  TESTED               PARTIAL        wspoldzieli logike z pre-commit przez
-                                      wrapper exec; wlasna sciezka wywolania
-                                      nie zostala potwierdzona
+  ACTIVE LOCAL         YES      potwierdzone REALNYM merge'em non-FF: blokada,
+                                HEAD bez zmian, liczba rodzicow bez zmian,
+                                odzysk przez `git merge --abort`
+  TESTED               YES      wlasna sciezka wywolania potwierdzona
 
 FINAL REVIEW           PASS     dotyczy TRESCI HOOKA, nie stanu bezpieczenstwa
                                 projektu ani zakresu jego ochrony
 ```
 
-`SOURCE VERSIONED = NO` jest najważniejszym polem tej tabeli. Hook **nie istnieje
-w żadnym commicie**, nie propaguje się przez merge i **świeży klon startuje bez
-tej kontroli**. Nie ma dziś źródła, z którego można go odtworzyć — patrz
-`docs/06`, pozycja `QR-A`.
+Stan zapisu QR-A: **LOCAL, NIEZACOMMITOWANE** na dzień `2026-08-26`, gałąź
+`feat/qr-a-layer1-source` odbita z `3bbd81a`. Tabela opisuje stan, który utrwala
+commit niosący ten wpis.
+
+### Co się przez QR-A NIE zmienia
+
+`SOURCE VERSIONED = YES` **NIE ZNACZY „CHRONIONE"**. Źródło w repo nie instaluje
+się samo: świeży klon startuje **bez** hooka do czasu ręcznego uruchomienia
+`scripts/githooks/install_hooks.sh`. Zmieniło się to, że hook **da się odtworzyć**
+i że rozjazd kopii wykonawczej wobec źródła jest **wykrywalny** — a nie to,
+że cokolwiek pilnuje instalacji.
+
+`--verify` wykrywa rozjazd, **nie zapobiega mu**, i nie działa nieuruchomiony.
+
+Bez zmian pozostają **wszystkie** pozycje z „Czego Layer 1 NIE chroni" niżej:
+merge fast-forward, `--no-verify`, rebase / cherry-pick / revert / am / stash,
+deploy, historia Gita, brak hooka `commit-msg`, brak hooka `pre-push`.
+QR-A nie dotknęło żadnej z nich.
+
+Reguła obejmująca **katalogi logów pozostała totalna**. Wyjątek dla
+`logs/.htaccess` został zaprojektowany i **świadomie odrzucony** — źródło pliku
+mieszka poza katalogiem logów, w `deploy/logs-deny.htaccess`. Pozycja
+bezpieczeństwa o katalogu `logs/` **pozostaje otwarta** do czasu dowodu HTTP 403.
 
 ### Właściwość konstrukcyjna
 
@@ -604,11 +621,15 @@ hook instalowany w  common-dir/hooks/  obowiazuje w kazdym z nich
 Warunek: musi to być **worktree tego samego repozytorium, a nie osobny klon**.
 Osobny klon ma własny katalog Gita i własny katalog hooków.
 
-Z konstrukcji wynika, że zasięg powinien obejmować również worktree
-w **detached HEAD**, czyli takie, które nigdy nie dostanie reguły przez merge.
-Status tego pokrycia: **EXPECTED — NOT VERIFIED**. Potwierdzono empirycznie
-w dwóch worktree na gałęziach, kolejno; worktree w detached HEAD **nie został
-uruchomiony ani razu**. Weryfikacja należy do `QR-A`.
+Z konstrukcji wynika, że zasięg obejmuje również worktree w **detached HEAD**,
+czyli takie, które nigdy nie dostanie reguły przez merge.
+Status tego pokrycia: **ZWERYFIKOWANY** (`QR-A`, `2026-08-26`) — w repozytorium
+tymczasowym utworzono worktree przez `git worktree add --detach`, potwierdzono
+że jest faktycznie w detached HEAD, i wykonano w nim scenę blokującą oraz
+przepuszczającą. Wcześniejszy status brzmiał `EXPECTED — NOT VERIFIED`.
+
+Harness sprawdza dodatkowo **read-only**, że wszystkie worktree prawdziwego repo
+(`5` na dzień `2026-08-26`) dzielą ten sam common-dir.
 
 `core.hooksPath` **celowo nie wskazuje katalogu w drzewie roboczym** — taki
 katalog jest zawartością gałęzi i powtórzyłby los commita `e643023`, który
@@ -618,37 +639,34 @@ istnieje na jednej gałęzi i nie istnieje na drugiej.
 > nie jest przenośne: `core.hooksPath` puste w zakresie repo, użytkownika
 > i systemu; wersja Gita spełnia wymóg konieczny dla `pre-merge-commit`.
 
-Sumy kontrolnej **nie zapisujemy** — nie chcemy utrzymywać w dokumentacji
-wartości aktualizowanej ręcznie, której nikt nie weryfikuje automatycznie
-i która zestarzeje się przy pierwszej poprawce. Zapis sumy staje się sensowny
-dopiero razem z canonical source i procedurą weryfikacji (`QR-A`).
+Sumy kontrolnej **nadal nie zapisujemy w dokumentacji** — wartość aktualizowana
+ręcznie zestarzeje się przy pierwszej poprawce i nikt tego nie zauważy.
+Zastępuje ją `install_hooks.sh --verify`, które liczy i wypisuje **obie** sumy
+w chwili sprawdzenia, więc wynik da się powtórzyć bez ufania instalatorowi.
+
+Osobnego pliku z sumami (manifestu) świadomie **nie tworzymy**: leżałby w tym
+samym commicie co źródło i byłby edytowalny przez tego samego autora w tej samej
+zmianie, więc nie dawałby integralności — dokładałby tylko piąty plik
+i pułapkę utrzymaniową. Kotwicą dla treści źródła pozostaje historia Gita
+i review diffu.
 
 ### Co blokuje
 
 ```
-artefakty robocze   HANDOFF_*, TO_COORDINATOR_*, *_REPORT*
-                    oraz warianty z myslnikiem: HANDOFF-*, TO-COORDINATOR-*,
-                    *-REPORT*
-                    dopasowanie po nazwie bazowej w CALYM drzewie,
-                    BEZ WZGLEDU NA WIELKOSC LITER
-                    wyjatek: prefiks .claude/reports/
-
-pliki sekretow      config.php, config.env
-                    .env, .env.*, *.env
-                    *.log oraz katalogi logow (root i zagniezdzone)
-                    id_rsa*, id_dsa*, id_ecdsa*, id_ed25519*
-                    .netrc, .my.cnf, .pgpass, .htpasswd
-                    credentials, credentials.json
-                    *.pem, *.key, *.p12, *.pfx, *.jks, *.keystore, *.ppk
-
+artefakty robocze   dopasowanie po nazwie bazowej w calym drzewie
+pliki sekretow      dopasowanie po nazwie bazowej i po prefiksie sciezki
 tresc bloba         naglowki klucza prywatnego PEM / PGP / OpenSSH
-                    bez limitu rozmiaru, takze w plikach binarnych
 ```
 
-Jawnie zwolnione: `config.example.php`, `config.example.env`, `.env.example`.
+**Pełna lista wzorców celowo NIE jest tu powtórzona.** Jedynym źródłem jest
+`scripts/githooks/pre-commit.sh` — funkcje `czy_artefakt`,
+`czy_sekret_po_nazwie` i `czy_sekret_w_tresci`. Dwie kopie tej samej reguły
+rozjechałyby się, tak jak rozjechały się trzy kopie reconcilera; skrót w docs
+zestarzałby się przy pierwszej zmianie wzorca, a nikt by tego nie zauważył.
 
-**To jest skrót, nie specyfikacja.** Pełna reguła istnieje wyłącznie w treści
-zainstalowanego pliku — do czasu `QR-A` nie ma jej nigdzie indziej.
+Do `QR-A` ten skrót był jedynym zapisem reguły poza plikiem niewersjonowanym
+i dlatego musiał tu stać. Przestał być potrzebny w chwili, w której źródło
+trafiło do repo.
 
 **Usuwanie przechodzi.** Filtr zmian nie obejmuje statusu `D`, więc cleanup
 rootowych artefaktów oraz `logs/allegro_auth.log` jest wykonalny bez obchodzenia
@@ -656,41 +674,48 @@ bramki.
 
 ### Dowód
 
-```
-na tresci ZAINSTALOWANEJ — 7 scenariuszy
-  prawdziwy `git commit` na zestage'owanym artefakcie   commit NIE powstal
-  app.php -> HANDOFF_app.md            rename R100      BLOCK   ocena po CELU
-  HANDOFF_OLD.md -> docs/notatka.md    rename R100      PASS
-  HANDOFF_OLD.md -> .claude/reports/   rename R100      PASS
-  worktree roboczy:  artefakt BLOCK
-  worktree roboczy:  zwykly plik PASS
-  drugi worktree, inna galaz:  artefakt BLOCK
+Dowód jest **wykonywalny i wersjonowany**: `tests/githooks_layer1_test.sh`.
+Uruchomienie: `sh tests/githooks_layer1_test.sh`.
 
-na rewizji SPRZED poprawek nieblokujacych — 9 scenariuszy, NIE powtorzone
-  zwykly plik                                           PASS
-  trzy warianty artefaktow w roocie                     BLOCK  (3)
-  staged DELETE istniejacego HANDOFF                    PASS
-  plik binarny z naglowkiem klucza                      BLOCK
-  .gitattributes '* -diff' + naglowek klucza            BLOCK
-  pusty indeks                                          PASS
-  .claude/reports/..._REPORT.md                         PASS
+Stempel ostatniego przebiegu (`zweryfikowano: 2026-08-26`):
+
+```
+ZALICZONE 118   BLEDY 0   POMINIETE 1
+SKIP: test negatywny bitu wykonywalnosci — chmod -x nie ma efektu na tej
+      stacji (Windows, core.filemode=false), wiec kontrola test -x jest tu
+      strukturalnie zawsze prawdziwa i nie da sie jej sprawdzic negatywnie
 ```
 
-Poprawki nieblokujące wyłącznie **rozszerzały** reguły, więc oczekiwany wynik
-tych dziewięciu scenariuszy jest niezmieniony — ale **oczekiwanie nie jest
-dowodem**. Powtórzenie ich na treści zainstalowanej należy do `QR-A`.
+**Obie luki dowodowe zamknięte.** Dziewięć scenariuszy z rewizji sprzed poprawek
+nieblokujących zostało powtórzonych na treści zainstalowanej. Scenariusz dla
+`config.php` wykonano bez tworzenia pliku o tej nazwie — przez
+`git hash-object -w` i `git update-index --cacheinfo`, bo hook czyta wyłącznie
+indeks. Świadome założenie: `hash-object` pomija filtry `.gitattributes`,
+których użyłby `git add`; przy `core.autocrlf=false` i braku filtrów na tej
+ścieżce różnica jest zerowa.
 
-**Druga luka dowodowa.** Scenariusza dla pliku o nazwie `config.php` nie wykonano
-end-to-end — środowisko blokuje utworzenie pliku o tej nazwie. Reguła sprawdzona
-jednostkowo w obie strony: `config.php` blokowany także w podkatalogu
-i niezależnie od wielkości liter, `config.example.php` przepuszczany.
+Zamknięte też dwa statusy `NOT VERIFIED`: pokrycie **detached HEAD** oraz własna
+ścieżka wywołania **`pre-merge-commit`** na realnym merge non-FF.
+
+Blok parsera `awk` jest testowany **wycięty ze źródła po markerach**
+`PARSER START` / `PARSER END`, a nie z kopii — dzięki temu test i źródło nie mają
+jak się rozjechać. To ta sama technika co jednorazowy test walidatora sweepu
+stocków, ale bez jego wady: tamten skończył jako artefakt poza repo,
+nieodtwarzalny. Markerów nie wolno usuwać ani przenosić.
+
+**Świadomie niepokryte testem** dwie gałęzie fail-closed: nieudane wyznaczenie
+identyfikatora pustego drzewa oraz awaria `git diff --cached --raw`. Obie
+wymagają uszkodzenia samego repozytorium Gita, czego nie da się skonstruować
+legalnym plumbingiem. Pokryte wyłącznie przez review — harness wypisuje to
+w podsumowaniu, żeby nie stały się cichymi białymi plamami.
 
 ### Czego Layer 1 NIE chroni
 
 ```
 deploy                    reczny rekurencyjny upload, hook nie dziala
-git push                  brak hooka pre-push; szesc sledzonych artefaktow
-                          w roocie wypchnie sie bez ostrzezenia
+git push                  brak hooka pre-push. Szesc artefaktow z roota jest
+                          od QR-A USUNIETYCH Z HEAD, ale NADAL SA W HISTORII —
+                          push niesie kazdy commit, ktory je zawiera
 tresc commit message      brak hooka commit-msg; sekret w opisie commita przechodzi
 historia Gita             sekrety juz scommitowane pozostaja
 merge FAST-FORWARD        NIE tworzy commita, wiec nie uruchamia tego hooka
@@ -733,10 +758,10 @@ dyscyplina, nie mechanizm.
 
 ```
 1. dziala w wielu worktree jednoczesnie
-   ZAMKNIETE (lokalnie; nieodtwarzalne do czasu QR-A;
-   dowod obejmuje dwa worktree sprawdzone KOLEJNO, nie jednoczesnie)
+   ZAMKNIETE (lokalnie; ODTWARZALNE od QR-A — zrodlo w repo + instalator;
+   dowod obejmuje takze worktree w detached HEAD)
 2. nie zalezy wylacznie od pamieci ani od modelu
-   ZAMKNIETE (lokalnie; nieodtwarzalne do czasu QR-A)
+   ZAMKNIETE (lokalnie; ODTWARZALNE od QR-A)
 3. blokuje commit rootowych HANDOFF/TO_COORDINATOR/raportow
    ZAMKNIETE dla `git commit` i merge non-FF;
    NIE dla rebase / cherry-pick / revert / am / stash / --no-verify
@@ -746,9 +771,15 @@ dyscyplina, nie mechanizm.
 7. stare worktree nie omija zasad po cichu                   CZESCIOWO
 ```
 
-Punkt `7` jest częściowy z trzech powodów: pokrycie detached HEAD jest
-`EXPECTED — NOT VERIFIED`, świeży klon startuje bez hooka, a `--no-verify`
-nadal omija.
+Punkty `1` i `2` zmieniły status wyłącznie w wymiarze **odtwarzalności** —
+`QR-A` dało źródło, z którego da się hook odtworzyć, i sposób sprawdzenia
+zgodności. Nie dało automatycznej instalacji.
+
+Punkt `7` **pozostaje częściowy**, mimo zamknięcia pokrycia detached HEAD:
+świeży klon nadal startuje bez hooka do czasu ręcznego uruchomienia instalatora,
+a `--no-verify` nadal omija.
+
+Punkty `4`, `5` i `6` należą do `QR-B`..`QR-E` i `QR-A` ich nie dotknęło.
 
 **Punktu 9a nie wolno odhaczyć na podstawie Layer 1.**
 

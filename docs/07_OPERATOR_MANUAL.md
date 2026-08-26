@@ -26,6 +26,34 @@ najpierw wyjaśniamy różnicę.
 
 ---
 
+## Enforcement Layer 1 — instalacja po świeżym klonie
+
+Hooki Gita **nie instalują się same**. Źródło jest w repo, ale kopia
+wykonawcza żyje w katalogu `.git/hooks`, którego Git nie wersjonuje.
+
+Po świeżym klonie oraz po utracie katalogu Gita:
+
+```
+sh scripts/githooks/install_hooks.sh
+sh scripts/githooks/install_hooks.sh --verify
+```
+
+Pierwsze polecenie kopiuje hooki do wspólnego katalogu `.git/hooks`, drugie
+sprawdza bajt w bajt, że kopia wykonawcza zgadza się ze źródłem. Kod wyjścia
+`0` oznacza zgodność, `1` rozjazd albo odmowę, `2` błąd techniczny.
+
+Jedna instalacja obowiązuje we **wszystkich worktree** tego repozytorium,
+bo dzielą jeden katalog Gita.
+
+**Samo istnienie źródła w repo NIE oznacza aktywnej ochrony.** Dopóki nikt nie
+uruchomi instalatora, świeży klon pracuje bez tej bramki, a `--verify` niczego
+nie pilnuje — wykrywa rozjazd tylko wtedy, gdy zostanie wywołany.
+
+Zakres ochrony i jej granice: `docs/00_CURRENT_STATE.md`, sekcja
+`E. Enforcement lokalny — Layer 1`.
+
+---
+
 ## Główne role
 
 ### ChatGPT
