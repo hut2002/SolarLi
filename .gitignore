@@ -17,3 +17,4 @@ vendor/
 *.bak
 .claude/council-cache/
 .claude/reports/
+**/.claude/settings.local.json
