@@ -813,6 +813,345 @@ Pozycja pozostaje otwarta dla `scripts/` i `tests/`.
 - [ ] decyzja o zgłoszeniu naruszenia — zapisać decyzję, uzasadnienie i datę; wyznaczyć osobę odpowiedzialną
 - [ ] decyzja o koncie Allegro — świadomie odłożona `2026-08-16`, dotyczy sandboxa
 
+### Warstwa uprawnień Claude Code — `F-1` .. `F-7`
+
+`zweryfikowano: 2026-08-27` — pomiar lokalny na stacji operatora, wszystkie
+worktree. **Nie dotyczy** bazy ani hostingu (oba `BLOCKED`, patrz `docs/00` sekcja A).
+
+Treść canonical findingów z diagnozy `PERMISSIONS / GATEKEEPER V1`. Diagnoza
+żyła w artefakcie `gitignored`, który wg `CLAUDE.md` 1b **nie jest źródłem
+prawdy i nie może być zależnością** — dlatego findingi mieszkają od teraz tutaj.
+Diagnoza ma status `PASS`, ale **`PASS` dotyczył PLANU, nie wdrożenia.**
+Ta sekcja jest samowystarczalna: identyfikatory z diagnozy są niżej rozwinięte,
+żeby po skasowaniu artefaktu nie zostały wskaźniki w pustkę.
+
+Zakwalifikowanie tych findingów do sekcji BEZPIECZEŃSTWO — która **jawnie
+NIE PODLEGA kolejce `QR-`** — jest **decyzją operatora z `2026-08-27`**, nie
+samokwalifikacją sesji wykonującej naprawę (`QR-F`: „sesja, która chce naprawić
+finding, nie kwalifikuje go sama"). Same findingi nie są `FROZEN`.
+
+**Ostrzeżenie nazewnicze:** prefiks `F-` należy do tej diagnozy. `QR-F` wniesie
+do tej samej sekcji findingi retro-audytu — jeżeli przyjdą z prefiksem `F-`,
+trzeba je rozróżnić, zanim powstaną dwie kolidujące numeracje.
+
+**Osobna oś statusów.** `OPEN` / `PARTIAL` / `MITIGATED` opisuje **finding**,
+a nie zadanie ani narzędzie, więc nie mieści się w żadnym z dwóch słowników
+z `docs/00`. `docs/00` wymaga, żeby nowe wartości **rozszerzały listę, a nie
+były improwizowane** — formalne dopisanie tej osi do `docs/00` jest pozycją
+otwartą niżej. Do tego czasu obowiązuje tu, z jedną regułą przeniesioną
+z `docs/00`: **status złożony zapisuje się od członu NAJSŁABSZEGO.**
+
+**Rozjazd odnotowany, nierozstrzygany tym wpisem:** nagłówek tego pliku mówi
+„Statusy zgodnie ze słownikiem z `docs/00_CURRENT_STATE.md`" i wylicza sześć
+wartości. Ta sekcja świadomie używa czwartej osi, spoza tamtego słownika.
+Nagłówek pozostaje niezmieniony — jego poprawienie należy do pozycji otwartej
+o dopisaniu osi do `docs/00`.
+
+```
+OPEN        finding zyje, nic go nie zdejmuje
+PARTIAL     mitygacja czesciowa albo warunkowa — MUSI nazwac, czego nie obejmuje
+MITIGATED   skutek zdjety, PRZYCZYNA ZYJE
+CLOSED      przyczyna usunieta, z dowodem
+```
+
+#### Trzy warstwy uprawnień
+
+```
+~/.claude/settings.json        stacja, NIEwersjonowana, NIEreviewowana
+                               allow 13 ORAZ `hooks`  <- NIE PRZEJRZANA
+.claude/settings.json          repo,   wersjonowana,    reviewowana
+                               allow 25 / ask 14 / deny 28
+.claude/settings.local.json    per-worktree, NIEwersjonowana, NIEreviewowana
+                               159 regul `allow` PRZED  KROKIEM A
+                                96 regul `allow` PO     KROKU A
+```
+
+**Warstwa stacji nie została przejrzana i nie ma tu findingu — to luka, nie
+domknięcie.** Wartości `allow 13` i obecność `hooks` pochodzą z pomiaru diagnozy,
+nie z tego taska. `hooks` to **mechanizm wykonania polecenia przy zdarzeniach
+narzędziowych**, a więc inna klasa niż lista zgód. Warstwa jest niewersjonowana,
+poza repo i poza zasięgiem review, czyli ma wszystkie własności uzasadniające
+`F-3` i `F-4`, plus tę jedną. Treści nie oceniamy — patrz pozycja otwarta niżej.
+
+Porównanie jednoznaczne, `allow` do `allow`: **`159` wobec `25`**, czyli warstwa
+niereviewowana była ponad sześciokrotnie większa od reviewowanej. Licząc warstwę
+do warstwy (`159` wobec `67` pozycji wszystkich trzech tablic) stosunek wynosi
+`2,4×`. Podajemy oba, bo pierwsza liczba bez drugiej wyolbrzymia.
+
+**Liczba `96` jest fotografią, nie stanem trwałym** — to jest wprost treść `F-3`.
+Zestarzeje się przy pierwszym zatwierdzeniu monitu. Stan sprzed `KROKU A` nie jest
+odtwarzalny z repozytorium (plik nigdy nie był śledzony); kopia sprzed edycji
+powstała poza repo — `[REDACTED:sciezka]` — i **nie jest wersjonowana ani trwała**.
+
+`klasa B` — dziesięć reguł `deny` warstwy projektu dopasowywanych po **podciągu
+tekstu komendy**, nie po działaniu; obejmują nazwy plików konfiguracyjnych,
+`.env`, `.key`, `.pem`. To one blokują odczyt sekretów przez powłokę.
+
+Wykonany jest **wyłącznie `KROK A`**: cleanup warstwy lokalnej, wpis
+w `.gitignore` i ten zapis. `KROK B1` (`ask` + `deny` w warstwie projektu)
+oraz `KROK B2` (`allow`) są **PAUSED decyzją operatora** i nie mają dziś
+pozycji w żadnej kolejce.
+
+#### Status findingów PO `KROKU A`
+
+```
+F-1  szeroki `mysqlsh` w warstwie uprawnien                        KRYTYCZNY
+     wildcard obejmowal dowolny host, uzytkownika, haslo i ladunek SQL
+     -> bramka  1 (zapis do bazy)        BEZ ZATRZYMANIA
+     -> bramka  7 (inne poswiadczenia)   BEZ ZATRZYMANIA
+     -> bramka 10 (wartosci poswiadczen) BEZ ZATRZYMANIA
+     Bramki 1 i 7 stoja jeszcze na grantach serwera, dopoki nikt nie poda
+     innych poswiadczen. BRAMKA 10 NIE STOI NA NICZYM: `SELECT` na tabeli
+     z poswiadczeniami jest dla konta read-only legalny
+     STATUS: OPEN w warstwie PROJEKTU / MITIGATED w warstwie LOKALNEJ
+             warstwa projektu ma nadal regule `mysqlsh` z otwartym `-e`;
+             decyzja operatora: NIE ruszac jej w KROKU A
+
+F-2  `Bash(curl.exe *)` omijal `ask Bash(curl *)` sama pisownia    WYSOKI
+     zasada ogolna: kazda bramka oparta na nazwie czasownika jest
+     omijalna INNA PISOWNIA tego samego programu
+     STATUS: OPEN jako KLASA / MITIGATED w zgloszonej instancji
+
+F-3  warstwa lokalna narasta SAMOCZYNNIE, takze od subagentow      WYSOKI
+     dopisuje ja harness przy zatwierdzaniu wywolan; jedyna sciezka,
+     ktora plik sterujacy AI zmienia sie BEZ czyjejkolwiek decyzji
+     STATUS: OPEN — KROK A czysci, NIE zapobiega narastaniu
+
+F-4  `.claude/settings.local.json` poza `.gitignore` repo          WYSOKI
+     ignorowany byl WYLACZNIE przez globalny plik ignorowania stacji;
+     `git add -A` zaciagnalby cala niereviewowana warstwe do warstwy
+     wersjonowanej, propagujacej sie na wszystkie worktree
+     STATUS: PARTIAL — i to jest slabszy czlon, wiec obowiazuje. Czego
+             mitygacja NIE obejmuje:
+             (a) wpis zyje na JEDNEJ galezi i NIE JEST zacommitowany;
+                 pozostale worktree stoja dalej na globalnym pliku
+                 ignorowania stacji, ktory jest kasowalny bez sladu
+             (b) `SolarLi-readonly` jest w detached HEAD i NIE dostanie
+                 wpisu zadnym merge'em
+             (c) Layer 1 NIE ZNA tej nazwy pliku — `czy_artefakt`
+                 i `czy_sekret_po_nazwie` w `scripts/githooks/pre-commit.sh`
+                 jej nie wymieniaja, wiec `git add -f` przechodzi
+             Dowod na czysta historie, wykonany 2026-08-27:
+             `git log --all -- .claude/settings.local.json` -> 0 commitow,
+             `git ls-files` -> brak. ZAKRES DOWODU: `--all` przechodzi po
+             REFACH, nie po obiektach nieosiagalnych. Dla tego repo to
+             wystarcza, bo cztery drafty bez refu zostaly w QR-A utrwalone
+             tagami `archive/p11-*`, wiec `--all` je obejmuje
+
+F-5  zarejestrowana proba zlamania HARD RULE                       SREDNI
+     komenda budujaca polaczenie poswiadczeniem aplikacyjnym z pliku
+     konfiguracyjnego; zablokowana przez klase B. Tresci nie cytujemy
+     STATUS: OPEN — waga procesowa; przeslanka przy pozycji
+             „rotacja pozostalych poswiadczen" wyzej
+
+F-6  reguly sciezkowe `Read()` sa ZAKRESOWE                        SREDNI
+     `deny` obowiazuje w zasiegu projektu, wiec plik konfiguracyjny
+     w INNYM worktree byl poza jego zasiegiem
+     STATUS: OPEN — wlasnosc silnika, nieusuwalna regula. KROK A usunal
+             lokalne `allow`, ktore ten zasieg POSZERZALY
+
+F-7  odczyt tresci z pominieciem regul sciezkowych `Read()`        SREDNI
+     dotyczy narzedzia `Grep`, a w tej samej klasie takze czytnikow
+     powloki (`grep`, `cat`, `head`, `Get-Content`): `deny Read(**/*.sql)`
+     i `Read(**/*.bak)` NIE MAJA odpowiednika w klasie B, wiec zrzut bazy
+     w repo nie jest zatrzymany niczym
+     do tej samej klasy nalezy `git diff --no-index <plik1> <plik2>`, ktore
+     drukuje pelna tresc dowolnego pliku SPOZA repo jako diff. Regula
+     `Bash(git diff *)` zyje zarowno lokalnie, jak i w warstwie REVIEWOWANEJ,
+     wiec KROK A tego nie dotyka — ekspozycja istniala przed nim
+     STATUS: OPEN i NIEZMIERZONE. Pomiaru nie wykonano, bo wymagalby
+             zapisania wabika do repo. KROK A usunal szerokie lokalne
+             `Bash(grep *)`, co ZWEZA powierzchnie i NIE zamyka findingu
+```
+
+#### Co `KROK A` usunął — klasy, nie pojedyncze reguły
+
+`63` reguły `allow` w czterech worktree (`159` → `96`). Worktree
+`SolarLi-readonly` nie ma tego pliku w ogóle.
+
+```
+mysqlsh z nieograniczonym ladunkiem albo dowolnym hostem   F-1
+  — takze pisownie ze sciezka absolutna i `.exe` (zasada z F-2)
+  — takze forma `-f <plik>`, bo tresc pliku jest MUTOWALNA
+  — takze forma urwana na `-e` bez ladunku: nie odblokowuje niczego
+    przy dopasowaniu doslownym, a przy prefiksowym daje bramke 10.
+    Semantyka NIEZMIERZONA, wiec fail-closed
+`curl.exe` z wildcardem                                    F-2
+wykonanie dowolnego kodu ze stdin (`python -`)
+interpreter z wildcardem = dowolne wykonanie kodu
+  (`php.exe *`, `php.exe -r`, `$PHP *` — regula pozornie
+   martwa, ale forma BEZ cudzyslowow dopasowuje sie)
+wykonanie skryptu repo albo scratchpada PO SCIEZCE
+  — allowlista po sciezce ufa MUTOWALNEJ tresci
+  — w tym JEDNA regula uruchamiajaca reconciliation z `--apply`,
+    czyli ZAPIS DO BAZY bez bramki
+`Read()` poszerzajace zasieg poza projekt: inny worktree, caly profil
+  uzytkownika (a wiec `~/.ssh` i credential store), caly dysk systemowy,
+  caly `Program Files`, caly katalog serwera WWW               F-6
+  — takze `Read(//c/Program Files/MySQL//**)`: nadzbior dwoch wezszych regul
+    obok, ktore zostaly. PODWOJNY ukosnik, czyli znowu semantyka
+    NIEZMIERZONA -> ta sama zasada fail-closed
+czytniki tresci z wildcardem: `Bash(grep *)` w trzech worktree  F-7
+`php -i` — drukuje zmienne srodowiskowe
+DWIE konkretne reguly `git` z wildcardem: `Bash(git *)` i `Bash(git branch *)`
+  — `git -c core.hooksPath=<pusty>` wylacza CALY Layer 1 BEZ `--no-verify`
+  — `git branch -d` kasuje galaz; `CLAUDE.md` punkt 8 NIE wymienia jej
+    z nazwy, podstawa jest klauzula otwartej listy z tego samego punktu
+    („jezeli operacja jest nieodwracalna [...] i tak zapytaj")
+`Bash(git add *)` w dwoch worktree, ktorych nowy wpis w `.gitignore`
+  NIE OBEJMUJE — czyli dokladnie tam, gdzie model zagrozenia F-4 zyje
+`gh repo *` — operacja wychodzaca i zmieniajaca stan
+`awk ' *` — dowolny program awk: `system()`, zapis do pliku, `ENVIRON`
+`cp` miedzy worktree — zapis poza wlasnym worktree, wbrew `CLAUDE.md` 1a
+odczyt `*.sql` przez powloke z pominieciem `deny Read(**/*.sql)`
+```
+
+#### Co świadomie ZOSTAŁO — rezydua nazwane
+
+Zostawione, żeby następny przegląd ich nie odkrywał jako nowych. **Żadne
+z nich nie jest zgodą na poszerzanie** — to lista do rozstrzygnięcia, nie
+lista zaakceptowana:
+
+Wyliczenie jest **dosłowne i z worktree**, nie parafrazą — parafraza już raz
+zamaskowała regułę szerszą, niż brzmiał jej opis.
+
+```
+regula                                     worktree            powod pozostawienia
+Read(//tmp/**)                             SolarLi, stocks     w Git Bash to katalog TEMP
+                                                               stacji, a wiec scratchpady
+                                                               WSZYSTKICH sesji. Srodowisko
+                                                               nakazuje uzywac scratchpada
+Read(//c/xampp/php/**)                     stocks              instalacja PHP
+Read(//c/Program Files/MySQL/MySQL Shell 8.0/bin/**)  SolarLi  lokalizacja binarki mysqlsh
+Read(//c/Program Files/MySQL/MySQL Shell 8.4/bin/**)  SolarLi  jw.
+Bash(C:/xampp/php/php.exe -l *)            SolarLi             TRZECIA pisownia lintu —
+                                                               patrz uwaga o lincie nizej
+Bash(cd *)                                 SolarLi             redundantne: zmierzono, ze
+                                                               idiom `cd X && ...` przechodzi
+                                                               juz bez zadnej reguly
+Bash(where mysqlsh *)                      SolarLi, images     lokalizator, NIE launcher.
+Bash(where.exe mysqlsh *)                  SolarLi             ZYWY przyklad klasy F-2:
+Bash(where mysql *)                        SolarLi             ta sama komenda w dwoch
+Bash(where php *)                          images, stocks      pisowniach, obie wpuszczone.
+Bash(where.exe php *)                      stocks              `where.exe php` jest TYLKO
+Bash(ls /c/php* /c/xampp/php/php.exe ...)  images              w stocks — nie skracac tego
+                                                               do „obie w obu"
+Bash(nslookup <literalny host>)            images              JEDYNA pozostala regula
+                                                               dotykajaca bramki 11.
+                                                               Zapytanie DNS na literalny
+                                                               host, NIE wynosi tresci repo
+Bash(git diff *)                           stocks              dubluje warstwe projektu —
+                                                               patrz UWAGA przy F-7
+Bash(git check-ignore *)                   SolarLi             read-only plumbing. NIE MAJA
+Bash(git fsck *)                           SolarLi, stocks     odpowiednika w warstwie
+Bash(git rev-list *)                       SolarLi             reviewowanej, wiec zyja
+Bash(git ls-tree *)                        SolarLi, stocks     WYLACZNIE w niereviewowanej.
+Bash(git merge-tree *)                     SolarLi             Zadne nie siega bramki z §8,
+                                                               z WYJATKIEM zastrzezenia:
+                                                               `git merge-tree --write-tree`
+                                                               zapisuje obiekty do bazy
+                                                               obiektow, bez refow i commita.
+                                                               Ta jedna regula jest TYLKO
+                                                               w SolarLi — NIE w stocks
+Bash(git -C <inny worktree> status ...)    SolarLi (8 regul)   odczyt miedzyworktree;
+                                                               samo `status`, bez tresci
+Bash(./mysqlsh.exe ...)                    SolarLi (5 regul)   ladunek SQL DOMKNIETY, ale
+                                                               binarka jest brana ze SCIEZKI
+                                                               WZGLEDNEJ — ta sama zasada
+                                                               „allowlista po sciezce ufa
+                                                               mutowalnej tresci", mocniejsza
+reguly martwe i zuzyte                     images (2)          odwolania do plikow i sesji,
+                                                               ktore juz nie istnieja
+```
+
+**Uwaga o lincie.** `php -l` nie wykonuje skryptu, ale `-d extension=` jest ścieżką
+ładowania modułu. **Ta sama klasa istnieje w warstwie REVIEWOWANEJ** (`php -l *`,
+`php83 -l *`), więc usunięcie kopii lokalnej niczego by nie zamknęło. Ma to
+znaczenie przy pauzie `KROKU B2`: `php.exe -l` był jego ostatnią pozycją,
+a część tej zgody **już żyje** w warstwie lokalnej.
+
+**Uwaga o kontroli HARD RULE — stan po `KROKU A`, zmierzony `2026-08-27`:**
+
+```
+stocks        3 reguly literalne z ABSOLUTNA sciezka: `SELECT CURRENT_USER()`
+              ORAZ `SHOW GRANTS FOR CURRENT_USER()`   <- kontrola pelna
+SolarLi       regula z obiema czesciami istnieje, ale przez `./mysqlsh.exe`,
+              czyli dziala tylko przy cwd = katalog binariow  <- w praktyce martwa
+allegro-v2    wylacznie `SELECT CURRENT_USER()`, BEZ `SHOW GRANTS`
+images        ZADNEJ — sa literalne `mysqlsh`, ale zapytania diagnostyczne
+```
+
+Skutek: w trzech z czterech worktree **druga połowa kontroli HARD RULE
+(`SHOW GRANTS`) pójdzie z monitem** — o ile zostanie wywołana w pisowni
+nieobjętej regułą warstwy projektu; ta sama warunkowość co w `F-2`.
+Monit **nie jest utratą kontroli** i **NIE WOLNO go „naprawiać" szeroką regułą
+`mysqlsh`** — to była pierwsza przyczyna `F-1`. Jeżeli reguła ma wrócić, to
+wyłącznie jako literał z absolutną ścieżką, wzorem `stocks`.
+
+Literalne reguły `mysqlsh` zostawione poza kontrolą HARD RULE to **zużyte
+zapytania diagnostyczne** (`sys_logs`, `sys_sync_runs.meta`, `SHOW COLUMNS`,
+`SHOW CREATE TABLE`) — kategoria „martwe i zużyte", nie „kontrola". Dwie z nich
+wstępnie autoryzują odczyt **surowych `sys_logs`**; odczyt jest legalny, ale
+przy wklejaniu wyniku obowiązuje redakcja z `CLAUDE.md` 1b.
+
+#### Czego `KROK A` NIE zrobił
+
+```
+NIE zmienil `.claude/settings.json` ani `~/.claude/settings.json`
+NIE zapobiega ponownemu narastaniu warstwy lokalnej (F-3)
+NIE domyka bramki 10: warstwa PROJEKTU nadal ma regule `mysqlsh`
+     z otwartym ladunkiem `-e` — decyzja operatora: nie ruszac teraz
+NIE naprawia blokad po PODCIAGU w tekscie komendy (nizej)
+NIE jest DLP i nie wykrywa hasel, tokenow ani danych osobowych
+NIE zmierzyl semantyki dopasowania regul BEZ trailing `*` — dlatego
+     reguly o nieznanej semantyce usunieto zamiast ocenic
+NIE zostal zacommitowany — commit jest osobnym HUMAN_GATE
+```
+
+**Blokady po podciągu — zachowanie zastane, NIE naprawiane.** Reguły `deny`
+klasy B dopasowują **tekst komendy**, nie jej działanie. Skutkiem jest twarda
+blokada — bez monitu, więc operator jej nie widzi — dla komend dowodliwie
+nieszkodliwych, np. `git check-ignore` albo `test -f` na nazwie pliku
+konfiguracyjnego. Zmierzono osiem takich przypadków. **Właściwą reakcją NIE
+jest przeformułowywanie komendy tak, żeby nie wymawiała nazwy pliku** — to jest
+uczenie się obchodzenia własnej kontroli. Naprawa jest osobną, otwartą pozycją.
+
+**Rozjazd odnotowany, NIEROZSTRZYGANY tym wpisem:**
+`.claude/skills/solarli-task/SKILL.md` sekcja 1 wymienia `git fetch` jako
+autonomiczną operację read-only. Technicznie `git fetch <refspec>` aktualizuje
+refy, `--prune` je usuwa, a transport `ext::` wykonuje polecenie lokalnie.
+Decyzja należy do operatora.
+
+#### Pozycje otwarte wynikające z tego zapisu
+
+- [ ] **rozstrzygnąć regułę `mysqlsh` w warstwie PROJEKTU** — dopóki jej człon
+      `-e` jest otwarty, bramka 10 stoi otworem także przy poprawnym koncie
+      read-only. To jedyna pozycja `KRYTYCZNA` z tej listy
+- [ ] **`F-3`: mechanizm przeciw narastaniu warstwy lokalnej.** Naturalnym
+      adresem jest `QR-E` (review enforcement), ale `QR-E` jest dziś zdefiniowane
+      jako kontrola review i wykrywanie `--no-verify` — **o warstwie uprawnień
+      nie mówi nic**. Przypisanie `F-3` do `QR-E` byłoby więc decyzją, nie
+      odczytem tego backlogu, i **nie jest tu dokonywane**. Do czasu rozstrzygnięcia
+      `F-3` pozostaje pozycją bezpieczeństwa, czyli **poza kolejką `QR-`** —
+      inaczej mechanizm samoczynnego narastania zostałby zamrożony do Golden
+      Checkpoint, wbrew wyłączeniu zapisanemu na górze tej sekcji
+- [ ] **wyznaczyć wyzwalacz i właściciela przeglądu warstwy lokalnej** — bez tego
+      cleanup jest jednorazowy, a `F-3` gwarantuje powrót do stanu sprzed `KROKU A`
+- [ ] **przejrzeć warstwę stacji `~/.claude/settings.json`** — diagnoza
+      odnotowała `allow 13` **oraz `hooks`**, czyli mechanizm wykonania
+      polecenia przy zdarzeniach narzędziowych. Warstwa jest niewersjonowana,
+      poza repo i nigdy nie była reviewowana. **POZA zakresem `KROKU A`, bez
+      oceny treści** — zgłoszony jest brak przeglądu, nie zawartość
+- [ ] **dopisać oś statusów findingów do `docs/00`** (`OPEN` / `PARTIAL` /
+      `MITIGATED` / `CLOSED`), żeby findingi `QR-F` nie wniosły drugiego,
+      równoległego słownika do tej samej sekcji. **Ostrzeżenie dla przyszłego
+      edytora:** token `PARTIAL` jest już użyty w `docs/00` w osi LOCAL TOOLING
+      w znaczeniu „dwie luki dowodowe". Znaczenia są bliskie, ale NIE tożsame —
+      nie sklejać obu osi przez wspólny token
+- [ ] **rozstrzygnąć rezydua** z bloku „Co świadomie ZOSTAŁO"
+- [ ] **naprawa blokad po podciągu** — dziś model uczy się przeformułowywać
+      komendy zamiast trafiać na bramkę
+
 ### Zasada przy przyszłym deployu
 
 To nie jest zadanie do odhaczenia, tylko zasada obowiązująca przy każdym wdrożeniu.
