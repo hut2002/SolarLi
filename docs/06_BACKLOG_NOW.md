@@ -858,17 +858,23 @@ CLOSED      przyczyna usunieta, z dowodem
 
 ```
 ~/.claude/settings.json        stacja, NIEwersjonowana, NIEreviewowana
-                               allow 13 ORAZ `hooks`  <- NIE PRZEJRZANA
+                               allow 13 PRZED F-1 / allow 12 PO F-1
+                               ORAZ `hooks`  <- NADAL NIE PRZEJRZANA
 .claude/settings.json          repo,   wersjonowana,    reviewowana
-                               allow 25 / ask 14 / deny 28
+                               allow 25 / ask 14 / deny 28   PRZED F-1
+                               allow 24 / ask 14 / deny 28   PO F-1
 .claude/settings.local.json    per-worktree, NIEwersjonowana, NIEreviewowana
                                159 regul `allow` PRZED  KROKIEM A
                                 96 regul `allow` PO     KROKU A
+                               NIETKNIETA przez F-1
 ```
 
+Liczności `PO F-1` zmierzone `2026-08-28` na obu plikach (`allow` / `ask` / `deny`
+policzone programowo po sparsowaniu JSON). Dotyczą stanu po commicie `58c8a0a`.
+
 **Warstwa stacji nie została przejrzana i nie ma tu findingu — to luka, nie
-domknięcie.** Wartości `allow 13` i obecność `hooks` pochodzą z pomiaru diagnozy,
-nie z tego taska. `hooks` to **mechanizm wykonania polecenia przy zdarzeniach
+domknięcie.** Wartość `allow 13` (stan sprzed `F-1`) i obecność `hooks` pochodzą
+z pomiaru diagnozy, nie z tego taska. `hooks` to **mechanizm wykonania polecenia przy zdarzeniach
 narzędziowych**, a więc inna klasa niż lista zgód. Warstwa jest niewersjonowana,
 poza repo i poza zasięgiem review, czyli ma wszystkie własności uzasadniające
 `F-3` i `F-4`, plus tę jedną. Treści nie oceniamy — patrz pozycja otwarta niżej.
@@ -903,9 +909,27 @@ F-1  szeroki `mysqlsh` w warstwie uprawnien                        KRYTYCZNY
      Bramki 1 i 7 stoja jeszcze na grantach serwera, dopoki nikt nie poda
      innych poswiadczen. BRAMKA 10 NIE STOI NA NICZYM: `SELECT` na tabeli
      z poswiadczeniami jest dla konta read-only legalny
-     STATUS: OPEN w warstwie PROJEKTU / MITIGATED w warstwie LOKALNEJ
-             warstwa projektu ma nadal regule `mysqlsh` z otwartym `-e`;
-             decyzja operatora: NIE ruszac jej w KROKU A
+     STATUS: MITIGATED w warstwie PROJEKTU i STACJI / MITIGATED w LOKALNEJ
+             NIE jest CLOSED — skutek zdjety, PRZYCZYNA ZYJE
+             2026-08-28, WARIANT A, commit 58c8a0a: szeroka regula `mysqlsh`
+             z otwartym ladunkiem `-e` USUNIETA z warstwy PROJEKTU
+             oraz z warstwy STACJI. Zmierzone tego dnia: w warstwie projektu
+             0 wpisow `mysqlsh`, w warstwie stacji 1 — lokalizator
+             `command -v mysqlsh`, bez pozycji na ladunek. Warstwa LOKALNA
+             tego worktree ma 1 wpis literalny z ladunkiem DOMKNIETYM
+             (kontrola HARD RULE) — nietknieta, bo poza autoryzacja
+             PRZYCZYNA, ktora zyje: F-3. Warstwa lokalna narasta samoczynnie,
+             wiec pierwsze zatwierdzenie monitu w formie prefiksowej odtworzy
+             te sama zgode w pliku niewersjonowanym. Usunieto INSTANCJE,
+             nie MECHANIZM
+             SKUTEK UBOCZNY, zamierzony: wywolania `mysqlsh` inne niz literaly
+             juz obecne w warstwie lokalnej ida teraz Z MONITEM. Monit NIE JEST
+             utrata kontroli i NIE WOLNO go „naprawiac" szeroka regula
+             RUNTIME: NIEZWERYFIKOWANE i dzis NIEWERYFIKOWALNE — dostep do bazy
+             ma status BLOCKED (docs/00 sekcja A). Brak monitow w najblizszych
+             sesjach NIE jest dowodem. Najwczesniejszy moment: QR-G
+             ZAKRES POMIARU: tylko worktree feat/allegro-v2-322024.
+             Warstwy lokalne pozostalych czterech worktree NIEZMIERZONE
 
 F-2  `Bash(curl.exe *)` omijal `ask Bash(curl *)` sama pisownia    WYSOKI
      zasada ogolna: kazda bramka oparta na nazwie czasownika jest
@@ -1108,6 +1132,15 @@ NIE zmierzyl semantyki dopasowania regul BEZ trailing `*` — dlatego
 NIE zostal zacommitowany — commit jest osobnym HUMAN_GATE
 ```
 
+**Ta lista opisuje `KROK A` i pozostaje prawdziwa HISTORYCZNIE.** Dwa jej wiersze
+przestały opisywać stan bieżący po `F-1` z `2026-08-28` (commit `58c8a0a`):
+warstwy `.claude/settings.json` i `~/.claude/settings.json` **zostały** zmienione,
+a bramka 10 **jest** domknięta w obu — szeroka reguła `mysqlsh` z otwartym `-e`
+już w nich nie istnieje. Pozostałe wiersze listy są nadal aktualne; w szczególności
+`F-3` (narastanie warstwy lokalnej) jest nietknięty i to on trzyma `F-1`
+na `MITIGATED` zamiast `CLOSED`. Wierszy nie usuwamy — `KROK A` i `F-1` to dwie
+różne zmiany i historia jednej nie jest opisem drugiej.
+
 **Blokady po podciągu — zachowanie zastane, NIE naprawiane.** Reguły `deny`
 klasy B dopasowują **tekst komendy**, nie jej działanie. Skutkiem jest twarda
 blokada — bez monitu, więc operator jej nie widzi — dla komend dowodliwie
@@ -1124,9 +1157,24 @@ Decyzja należy do operatora.
 
 #### Pozycje otwarte wynikające z tego zapisu
 
-- [ ] **rozstrzygnąć regułę `mysqlsh` w warstwie PROJEKTU** — dopóki jej człon
-      `-e` jest otwarty, bramka 10 stoi otworem także przy poprawnym koncie
-      read-only. To jedyna pozycja `KRYTYCZNA` z tej listy
+- [x] ~~**rozstrzygnąć regułę `mysqlsh` w warstwie PROJEKTU**~~ — **ROZSTRZYGNIĘTE
+      `2026-08-28`, WARIANT A**, commit `58c8a0a` (`PUSHED`, NIE `DEPLOYED` —
+      `.claude/` jest na liście wykluczeń deployu). Reguła usunięta z warstwy
+      projektu **i** z warstwy stacji; nie zastąpiono jej żadną nową regułą,
+      w szczególności żadnym `deny` — `deny` blokowałoby ścieżkę HARD RULE twardo
+      i bez monitu, czyli powielałoby patologię „blokad po podciągu".
+      Bramka 10 stoi teraz na **uwadze operatora czytającego treść monitu**, a nie
+      na mechanizmie. To świadome ograniczenie WARIANTU A, nie przeoczenie.
+      **Pozycja `KRYTYCZNA` zamknięta; finding `F-1` pozostaje `MITIGATED`,
+      nie `CLOSED`** — przyczyną nadal żyjącą jest `F-3` (pozycja niżej)
+- [ ] **`.claude/agents/db-data-reviewer.md` wymaga synchronizacji z aktualną
+      polityką uprawnień PRZED przywróceniem dostępu do bazy w `QR-G`.** Plik
+      deklaruje, że zapytania diagnostyczne wolno wykonywać **bez pytania**,
+      i podaje dosłownie komendę, której `allow` usunięto w `F-1` — po zmianie
+      ta ścieżka idzie z monitem. Plik nigdy nie nadawał uprawnień, tylko je
+      opisywał, więc **nie jest to regresja `F-1`**, tylko rozjazd docs↔stan.
+      Nie poprawiono go przy okazji: to **plik sterujący AI** wg `CLAUDE.md`
+      punkt 5, więc wymaga własnej bramki i obu reviewerów
 - [ ] **`F-3`: mechanizm przeciw narastaniu warstwy lokalnej.** Naturalnym
       adresem jest `QR-E` (review enforcement), ale `QR-E` jest dziś zdefiniowane
       jako kontrola review i wykrywanie `--no-verify` — **o warstwie uprawnień
