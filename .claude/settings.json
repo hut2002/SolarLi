@@ -27,8 +27,7 @@
             "PowerShell(git show)",
             "PowerShell(git show *)",
             "PowerShell(git branch --show-current)",
-            "PowerShell(git rev-parse *)",
-            "Bash(mysqlsh --sql --uri \"xeto7t_cloude@solarlishop.mysql.dhosting.pl:3306/yu7ru4_integrator\" -e *)"
+            "PowerShell(git rev-parse *)"
         ],
         "ask": [
             "Bash(git commit *)",
