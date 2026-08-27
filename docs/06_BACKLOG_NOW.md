@@ -35,8 +35,9 @@ Retro-audit okresu bez reviewerow
 Technical Enforcement Layer 1
   — zainstalowany lokalnie i WERSJONOWANY od QR-A
 QR-A  canonical source Layer 1 + instalacja + weryfikacja
-  — WYKONANE LOKALNIE 2026-08-26, NIEZACOMMITOWANE
-  — galaz feat/qr-a-layer1-source; testy 118/0/1 SKIP; 4 reviewerow PASS
+  — WYKONANE 2026-08-26, ZACOMMITOWANE I WYPCHNIETE (korekta 2026-08-27)
+  — galaz feat/qr-a-layer1-source scalona jako 294ad54, przodek
+    origin/feat/allegro-v2-322024; testy 118/0/1 SKIP; 4 reviewerow PASS
 ```
 
 `DONE` dotyczy **wykonanej pracy w danym kroku**. Nie oznacza, że findingi
@@ -46,7 +47,8 @@ bezpieczeństwa zostały przez to zamknięte.
 
 ```
 QR-A  wersjonowane canonical source Layer 1 + procedura instalacji i weryfikacji
-      WYKONANE LOKALNIE 2026-08-26 — czeka na commit, nastepny jest QR-B
+      WYKONANE 2026-08-26, zacommitowane i wypchniete — nastepny jest QR-B
+      (korekta 2026-08-27: warunek wejscia do QR-B jest spelniony)
 QR-B  Global Task Registry
 QR-C  stale-base + collision control
 QR-D  One DB/API Writer
@@ -57,6 +59,52 @@ QR-H  pelna weryfikacja regresyjna i runtime
 QR-I  GOLDEN CHECKPOINT
 QR-J  kontrolowane wznowienie nightly automation
 ```
+
+### `QR-I` — treść canonical przeniesiona `2026-08-27`
+
+Zapisane **teraz**, nie „gdy dojdziemy do `QR-I`". Powód: te decyzje żyły dotąd
+wyłącznie w pliku roboczym poza repo, który wolno skasować bez śladu — czyli
+w antywzorcu opisanym w kroku pierwszym `QR-F`.
+
+```
+baza kanoniczna    feat/allegro-v2-322024
+```
+
+Nazwa gałęzi jest **świadomie myląca** — zakotwicza jeden kanał i jedną kategorię
+jako domyślny kontekst całego projektu. Rename gałęzi **oraz** awans `main`
+do roli bazy kanonicznej to **jedna odłożona bramka `G-13`**, należąca do `QR-I`.
+
+**Przypisanie `G-13` do `QR-I` jest decyzją planu konsolidacji, nie odczytem
+tego backlogu** — `QR-I` nigdzie nie ma zdefiniowanej zawartości. Zapisane jawnie,
+żeby nie udawało ustalenia.
+
+**Linia wdrożona** — `deployed/2026-08-21`, tag anotowany na `e643023`, wypchnięty
+na `origin`. Znaczy stan wrapperów `scripts/cron/reconcile_*_apply.sh` potwierdzony
+przebiegiem nocnym `2026-08-21`; **dokładna rewizja plików na hostingu nie została
+zweryfikowana**. Odtwarzalne również bez tagu: drugi rodzic commita `17f6cc3`.
+
+**Cztery drafty bez refu** — `0b1bc44`, `106d024`, `ac30b2e`, `c1e09e1`.
+Utrwalone tagami `archive/p11-*`, wypchniętymi na `origin`. Bez tego przepadłyby
+samoistnie około `2026-09-17`. Dwa z nich niosą blob-y `cron/*.php` w wersjach
+roboczych, nieobecne w żadnym innym obiekcie.
+
+**Reguła procesu do rozstrzygnięcia osobno:** „w worktree bazy kanonicznej się
+nie implementuje — wchodzą tam wyłącznie merge, push i edycje docs przez
+koordynatora". Jej miejscem jest `docs/07` albo `CLAUDE.md`, a oba są plikami
+sterującymi AI. **Sygnalizowane, nierozstrzygane tym wpisem.**
+
+**`R14` — do sekcji `BEZPIECZEŃSTWO — POZOSTAJE OTWARTE`:** lista wykluczeń deployu
+musi zostać wyprowadzona **od nowa**. Katalog `E:\Programowanie\SolarLi` jest
+źródłem ręcznego uploadu i zawiera pełny zrzut danych bazy, dwa pliki konfiguracji
+z sekretami, 11 plików `.bak` nadpisujących pliki sterujące AI, 14 raportów
+i 67 logów. Do wykluczeń dochodzi `.claude/reports/20260822-233814-retro-audit-etap-2b.md`.
+Pełny inwentarz w planie konsolidacji.
+
+**Termin backupu konsolidacji:** przegląd `2026-09-30`, odpowiedzialny —
+**koordynator** (rola, nie osoba). Termin uruchamia **przegląd, nie kasację**.
+Ścieżki katalogu backupu świadomie tu nie zapisujemy.
+
+---
 
 **`QR-G` jest jedyną pozycją tej kolejki, którą wolno uruchomić równolegle
 na etapie ZGŁOSZENIA** — ma zewnętrzny czas oczekiwania (dostawca hostingu).
@@ -108,10 +156,15 @@ jednocześnie wymieniona we `FROZEN` powyżej.
 
 ### QR-A. Wersjonowane canonical source Layer 1
 
-Status: **WYKONANE LOKALNIE — NIEZACOMMITOWANE** (`2026-08-26`)
+Status: **WYKONANE `2026-08-26`, ZACOMMITOWANE I WYPCHNIĘTE** (korekta `2026-08-27`)
 
-Gałąź `feat/qr-a-layer1-source`, odbita z `3bbd81a`. Testy: `118` zaliczonych,
-`0` błędów, `1` jawny SKIP. Review: architecture, security, code i test — PASS.
+Gałąź `feat/qr-a-layer1-source`, odbita z `3bbd81a`, scalona jako `294ad54` —
+przodek `origin/feat/allegro-v2-322024`. Testy: `118` zaliczonych, `0` błędów,
+`1` jawny SKIP. Review: architecture, security, code i test — PASS.
+
+Wcześniejszy zapis „WYKONANE LOKALNIE — NIEZACOMMITOWANE" był nieaktualny.
+To było **trzecie** wystąpienie tego statusu w tym pliku; dwa pozostałe
+(sekcja `MASTER`) poprawiono tą samą korektą.
 
 - [x] dodać canonical source do repo — `scripts/githooks/pre-commit.sh`,
       `scripts/githooks/pre-merge-commit.sh`
@@ -257,11 +310,17 @@ Pomiar to potwierdza, a nie wybiera.
 **Rekomendacja: `git merge --no-ff`.** Alternatywa: `--squash` z osobnym
 `git commit`.
 
-Stan gałęzi zmierzony read-only tego samego dnia: `merge-base --is-ancestor`
-daje wynik negatywny w obie strony, rozjazd `6 / 1`, więc **fast-forward jest
-dziś niemożliwy** i bramka wystąpi niezależnie od intencji. To nie zastępuje
-kontroli — rozjazd może zniknąć przy każdym kolejnym commicie na gałęzi
-docelowej.
+Stan gałęzi zmierzony read-only `2026-08-26`: `merge-base --is-ancestor` dawał
+wynik negatywny w obie strony, rozjazd `6 / 1`, więc fast-forward był niemożliwy
+i bramka wystąpiła niezależnie od intencji.
+
+**ZAPIS HISTORYCZNY — scalenie wykonane `2026-08-27`.** Rozjazd urósł w międzyczasie
+do `11 / 1` (QR-A dołożyło pięć commitów po stronie docelowej) i został scalony
+commitem `17f6cc3` (`merge --no-ff`, drugi rodzic `e643023`). Delta: 5 plików,
+`+347`, `-0`, zero konfliktów. Rozjazd wynosi dziś `0`.
+
+To ilustruje ostrzeżenie zapisane wyżej: liczba `6 / 1` zestarzała się dokładnie
+tak, jak przewidywał ten akapit. Liczby rozjazdu nie są stanem trwałym.
 
 **Po scaleniu, PRZED pushem, obowiązkowa kontrola niezależna od hooka:**
 `git ls-files` przefiltrowane wzorcami artefaktów i nazw sekretów. Layer 1
@@ -269,6 +328,13 @@ ma udokumentowane dziury na wszystkich pozostałych ścieżkach, więc pojedyncz
 kontrola oparta wyłącznie na nim jest niewystarczająca.
 
 Sam merge pozostaje **HUMAN_GATE** i nie jest częścią `QR-A`.
+
+**HUMAN_GATE WYKONANY `2026-08-27`.** Operator zatwierdził scalenie po
+zweryfikowaniu obu warunków wejścia: `install_hooks.sh --verify` PASS
+(`pre-commit 37a2b52`, `pre-merge-commit 002fb06`) oraz czyste drzewo w worktree
+docelowym. Wykonano `git merge --no-ff`, bez `--no-verify`. Weryfikacja po scaleniu:
+`tests/reconcile_wrappers_test.sh` **52/52 PASS**, `tests/githooks_layer1_test.sh`
+**PASS**, kontrola `git ls-files` wzorcami artefaktów i sekretów — **0 trafień**.
 
 ### QR-B .. QR-E. Kolejne warstwy enforcementu — WYMAGANIA, nie rozwiązania
 
@@ -478,13 +544,29 @@ Status: **OTWARTE** — brak danych, nie brak mapowania
 
 ### 5. Push i deploy prac 322024
 
-Status: **OTWARTE — osobna bramka**
+Status: **PUSH — STAN FAKTYCZNY DOKONANY, DECYZJA NIEODNOTOWANA. DEPLOY — OTWARTE**
 
-Trzy commity (`9084635`, `9a65cfc`, `24c623c`) istnieją **wyłącznie lokalnie**.
-Gałąź `feat/allegro-v2-322024` nie ma upstreamu.
+**Korekta `2026-08-27`.** Zapis „trzy commity istnieją **wyłącznie lokalnie**,
+gałąź nie ma upstreamu" był nieprawdziwy w chwili pomiaru. `9084635`, `9a65cfc`
+i `24c623c` są przodkami `origin/feat/allegro-v2-322024`; upstream istnieje.
 
-- [ ] decyzja o push
-- [ ] decyzja o deploy; obowiązuje `Zasada przy przyszłym deployu` niżej
+**Kiedy i przez kogo nastąpił ten push — nie da się ustalić z repozytorium.**
+Git tego nie zapisuje. Dwa możliwe odczyty, nierozstrzygalne pomiarem:
+push `QR-A` pociągnął te commity jako przodków (skutek uboczny), albo bramkę
+przekroczono świadomie bez aktualizacji tego wpisu.
+
+- [x] ~~decyzja o push~~ — **stan faktyczny dokonany przed `2026-08-27`,
+      bez zapisu decyzji.** Pozycja domknięta faktem, nie decyzją
+- [ ] **rozstrzygnąć, czy brak zapisu decyzji o pushu wymaga działania
+      naprawczego** — pozycja nowa, wynikła z tej korekty
+- [ ] decyzja o deploy; obowiązuje `Zasada przy przyszłym deployu` niżej —
+      **NADAL OTWARTE, nietknięte**
+
+**Zastrzeżenie do konsolidacji Gita z `2026-08-27`:** wykonany wtedy push
+(`b3925b1..17f6cc3`) niósł **wyłącznie** `e643023` i commit scalający.
+**Nie dodał ani jednego commita `322024`** — te były na `origin` wcześniej.
+Nie zmienił też ekspozycji z `Zasady przy przyszłym deployu`: sześć artefaktów
+`HANDOFF_*` / `TO_COORDINATOR_*` było w historii `origin` już przedtem.
 
 ---
 

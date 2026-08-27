@@ -85,9 +85,16 @@ Trzy zasady użycia:
 Fundament Shoper **działa automatycznie na hostingu**. `2026-08-21` wykonał się
 pierwszy pełny cykl bez udziału człowieka.
 
-Warstwa Allegro dla kategorii `322024` ma trzy commity lokalne: tryb diagnostyczny
-`--check-params`, mapowanie `Rodzaj` i mapowanie `Marka`. **Nic z tego nie jest
-wypchnięte ani wdrożone.**
+Warstwa Allegro dla kategorii `322024` ma trzy commity: tryb diagnostyczny
+`--check-params`, mapowanie `Rodzaj` i mapowanie `Marka`. **Są wypchnięte
+na `origin`, NIE są wdrożone.**
+
+`zweryfikowano: 2026-08-27` — `9084635`, `9a65cfc` i `24c623c` są przodkami
+`origin/feat/allegro-v2-322024`. Wcześniejszy zapis „nic z tego nie jest wypchnięte"
+pochodził z `2026-08-21` i przestał być prawdziwy. Kiedy i przez kogo nastąpił push,
+**nie da się ustalić z repozytorium** — Git tego nie zapisuje. Pozycja `5` backlogu
+(„Push i deploy prac `322024`") pozostaje z nieodhaczoną decyzją o pushu, mimo że
+praca jest na zdalnym repo; ta sprzeczność jest odnotowana, nie rozstrzygnięta.
 
 Publikację `322024` blokuje dziś jedna rzecz: **brak wiarygodnego źródła kodu
 producenta (MPN)**. To nie jest problem kodu — to brak danych u źródła.
@@ -288,7 +295,7 @@ Trzy warstwy RAW pochodzą z tego samego cyklu. `option_values` odstaje o dziesi
 ### Znane otwarte problemy fundamentu
 
 - **`option_values` poza cyklem** — dane z `2026-08-11`; encja nie ma sweepu ani `source_state`, a jej `data_json` **nie wchodzi do `source_hash`** buildera; szczegóły i ryzyko w backlogu
-- **wrappery reconcile poza gałęzią roboczą** — `scripts/cron/reconcile_*_apply.sh` istnieją na `feat/shoper-foundation` (`e643023`), ale nie na `feat/allegro-v2-322024`; przy scalaniu trzeba o nich pamiętać
+- ~~**wrappery reconcile poza gałęzią roboczą**~~ — **ZAMKNIĘTE `2026-08-27`**. `scripts/cron/reconcile_*_apply.sh` oraz `tests/reconcile_wrappers_test.sh` są na `feat/allegro-v2-322024` od merge'a `17f6cc3` (`--no-ff`, drugi rodzic `e643023`, 5 plików / +347 / -0, zero konfliktów). Test `52/52 PASS`. Linię wdrożoną znaczy tag `deployed/2026-08-21`
 - **tabele wysyłkowe** (`src_shoper_shippings`, `src_shoper_shipping_ranges`, `src_shoper_shipping_gauges`) — puste, bez sweepu i bez oceny
 - **`6544` zamrożony** — żyje w RAW, ale jego jedyny stock jest `missing`, więc builder pomija go w każdym przebiegu; brak eskalacji po N przebiegach
 - **trzy kopie logiki sync-run i trzy kopie reconcilera** — ekstrakcja wspólnej warstwy do `lib/` nadal otwarta
@@ -297,18 +304,18 @@ Trzy warstwy RAW pochodzą z tego samego cyklu. `option_values` odstaje o dziesi
 
 ## B. Allegro v2
 
-### Status: LOCAL COMMITTED — NIE wypchnięte, NIE wdrożone
+### Status: WYPCHNIĘTE — NIE wdrożone, nieprzepuszczone przez `QR-H`
 
-`zweryfikowano: 2026-08-21`
+`zweryfikowano: 2026-08-27`
 
 ```
 branch   feat/allegro-v2-322024
-HEAD     24c623c
-upstream BRAK (fatal: no upstream configured)
+HEAD     17f6cc3   (merge --no-ff, drugi rodzic e643023)
+upstream origin/feat/allegro-v2-322024 — ISTNIEJE, == HEAD
 drzewo   czyste
 ```
 
-Trzy commity tej sesji, wszystkie lokalne:
+Trzy commity prac `322024`, wszystkie na `origin`:
 
 ```
 24c623c  fix: resolve Allegro 322024 brand from dictionary
@@ -316,8 +323,17 @@ Trzy commity tej sesji, wszystkie lokalne:
 9084635  feat: add safe Allegro parameter check mode
 ```
 
-`origin/feat/v3-product-attributes-1b2` nadal wskazuje stary stan. Nic z prac
-`322024` nie trafiło na zdalne repo ani na hosting.
+**Korekta wobec zapisu z `2026-08-21`.** Poprzednia wersja tej sekcji podawała
+`HEAD 24c623c`, `upstream BRAK` i „Nic z prac `322024` nie trafiło na zdalne repo".
+Pomiar z `2026-08-27` obala wszystkie trzy zdania. Nie wiadomo, kiedy nastąpił push —
+Git nie zapisuje tej informacji, więc rozbieżność jest **odnotowana, nie wyjaśniona**.
+
+Etykieta `LOCAL COMMITTED` została usunięta celowo: słownik w sekcji „Jak czytać
+statusy" definiuje ją jako „commit istnieje w lokalnym repo, **NIE wypchnięty**",
+co jest sprzeczne z pomiarem. Słownik nie ma statusu `PUSHED` — to znana otwarta
+pozycja, nierozstrzygana tym wpisem.
+
+`origin/feat/v3-product-attributes-1b2` nadal wskazuje stary stan (`10c814a`).
 
 ### Tryb `--check-params`
 
