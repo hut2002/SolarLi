@@ -242,6 +242,22 @@ STOP condition
 
 Bez tego nie zaczynaj większej zmiany. Dla drobnego read-only wystarczy jedno zdanie.
 
+**Rejestr tasków — obowiązek deklaracji.** Pre-flight zaczyna się od odczytu
+`sh scripts/registry/task_registry.sh list`, a kończy **rejestracją własnego
+taska** (`register`) rzeczywistymi wartościami pól `task_id`, `owner`,
+`approved_base`, `worktree`, `branch`, `mode`, `scope`, `shared_files`,
+`status`, `dependencies`. Wartości nie wolno zmyślać.
+
+Stan roszczenia prowadź zgodnie z kontraktem rejestru:
+`CLAIMED` -> `RUNNING` -> `PAUSED` / `RELEASED`.
+
+**Przed rozpoczęciem pracy w trybie WRITE wykonaj `list` ponownie** — żeby
+zobaczyć taski zadeklarowane po Twojej rejestracji.
+
+**Pusty rejestr NIE jest dowodem, że nikt nie pracuje.** Rejestr zbiera
+deklaracje, nie fakty, i nie zastępuje ani punktu 3 (dwa osobne pytania
+do operatora), ani punktu 4, ani żadnej bramki z punktu 8.
+
 ### 3. Praca równoległa
 
 Dozwolona wyłącznie dla tasków **rozłącznych**. Preferowane osobne worktree.
