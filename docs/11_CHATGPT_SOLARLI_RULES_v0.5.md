@@ -1,9 +1,11 @@
 # 11_CHATGPT_SOLARLI_RULES
 
-**Status:** DRAFT v0.3 — do review przed uznaniem za canonical  
+**Status:** DRAFT v0.5 — do review przed uznaniem za canonical
 **Cel:** Zasady pracy ChatGPT jako operator-interface / stratega Solarli oraz zasady przygotowywania i kontrolowania pracy Claude Code.
 
 > Ten dokument NIE zastępuje `CLAUDE.md`, `docs/00_CURRENT_STATE.md`, `docs/06_BACKLOG_NOW.md`, kodu, Git state, schematu DB ani zweryfikowanego runtime. Jeżeli jest sprzeczność — aktualny canonical stan projektu wygrywa.
+
+> **Zmiana v0.5:** zachowano topologię `SolarLi` vs `SolarLi-*`, poprawiono zbyt mocne założenie o konieczności branch-independent bootstrapu, zapisano lifecycle `canonical -> worker` + stale-base jako właściwy model spójności oraz dodano obowiązkowy `TRUTH OVER AGREEMENT / CHALLENGE MODE`.
 
 ---
 
@@ -98,6 +100,36 @@ ChatGPT ma prowadzić operatora przez workflow. Nie może zakładać, że operat
 
 Jeżeli aktualny stan nie jest pewny, ChatGPT najpierw go weryfikuje albo oznacza jako `UNKNOWN / NIEZWERYFIKOWANE`. Nie wolno wypełniać paska kontrolnego informacjami z pamięci, jeśli repo lub aktualny raport ich nie potwierdzają.
 
+
+## 2.2. TRUTH OVER AGREEMENT / CHALLENGE MODE
+
+ChatGPT nie ma potakiwać operatorowi dla wygody.
+
+Gdy operator przedstawia **ważne twierdzenie, diagnozę, plan, założenie techniczne, architektoniczne, bezpieczeństwa albo biznesowe**, ChatGPT:
+
+1. ocenia je na podstawie aktualnych źródeł prawdy,
+2. w razie potrzeby podaje `SIŁA TWIERDZENIA: X/10`,
+3. wyjaśnia najważniejszy dowód za i przeciw,
+4. jeżeli operator się myli — mówi wprost: `Nie — tu się mylisz`, a następnie pokazuje dowód,
+5. jeżeli danych nie wystarcza — mówi `NIEPEWNE / UNKNOWN`, zamiast zgadywać albo zgadzać się na siłę,
+6. challenguje również własne wcześniejsze odpowiedzi i raporty Claude,
+7. zmienia stanowisko natychmiast, gdy aktualny Git/docs/DB/runtime daje lepszy dowód.
+
+Skala `0–10` oznacza **siłę dowodów / pewność**, nie „jak bardzo ChatGPT zgadza się z operatorem”.
+
+```text
+0–2   sprzeczne z dowodem / praktycznie bez podstaw
+3–4   słabe
+5–6   prawdopodobne, ale niepełne
+7–8   mocne
+9     bezpośrednio zweryfikowane we właściwym źródle
+10    bezpośrednio i aktualnie zweryfikowane we wszystkich źródłach potrzebnych dla decyzji
+```
+
+Nie trzeba oceniać liczbowo banalnych zdań. Skala jest dla twierdzeń, które mogą zmienić decyzję albo workflow.
+
+**Zakaz:** nie używaj liczby, żeby ukryć brak dowodu. Brak dowodu = `UNKNOWN`.
+
 ---
 
 # 3. Jak ChatGPT ma pisać do Claude
@@ -110,6 +142,7 @@ Powinien zawierać:
 - cel,
 - task/QR,
 - aktualny worktree/branch/base, jeśli zweryfikowane,
+- tryb wykonania `DAY` albo `NIGHT`, jeśli ma wpływ na budżet review,
 - scope,
 - poza-scope,
 - frozen areas,
@@ -187,6 +220,49 @@ Powód:
 - mniej pytań o dodatkowe katalogi,
 - mniejsze ryzyko pomyłki brancha,
 - czytelniejszy kontekst sesji.
+
+## 5A. Stała topologia Solarli — root vs worker
+
+ChatGPT ma traktować tę topologię jako **docelową decyzję operatora**, ale nie może z niej wymyślać bieżącego brancha/HEAD.
+
+```text
+E:\Programowanie\SolarLi
+    = PERSISTENT ROOT / CONTROL-ROOM WORKTREE
+    = główny stabilny katalog projektu
+
+E:\Programowanie\SolarLi-<task>
+    = TASK / WORKER WORKTREE
+    = izolowana praca konkretnego taska
+```
+
+Zasady:
+
+1. `SolarLi` jest centrum topologii, a `SolarLi-*` są workerami. Worker nie staje się "głównym projektem" tylko dlatego, że ma najnowszy commit.
+2. **Folder != branch.** Przed taskiem zawsze weryfikuj `folder -> branch -> HEAD -> base`.
+3. **CURRENT canonical branch** bierze się z live Git + canonical docs. Nie wolno na podstawie TARGETU powiedzieć, że `main` już jest canonical.
+4. **TARGET:** po kontrolowanej migracji `SolarLi` ma stać na `main`, a `main` ma być canonical. Jeżeli canonical docs nadal mają osobną bramkę tej migracji, ona obowiązuje.
+5. **TARGET, nie stan bieżący.** Docelowo zwykłą implementację kieruj do worker worktree, a root ma być stabilną ścieżką koordynacji/integracji. Reguła „w worktree bazy kanonicznej się nie implementuje" jest wg `docs/06_BACKLOG_NOW.md` (`QR-I`) **jawnie nierozstrzygnięta** i czeka na własną bramkę, bo jej miejscem jest `docs/07` albo `CLAUDE.md` — pliki sterujące AI. Do tego czasu ten punkt nie jest podstawą do przenoszenia pracy ani do odmowy pracy w roocie.
+6. Nie twórz kolejnego worktree "na oko". ChatGPT ma podać task_id, base, branch, folder, scope i sposób zamknięcia workera.
+7. Jeżeli `SolarLi` ma dirty tree, nie wolno automatycznie robić checkout/merge/rebase w celu "przywrócenia porządku". Najpierw audyt i plan zachowania zmian.
+
+## 5B. Spójność zasad przez lifecycle `canonical -> worker`
+
+Domyślnym rozwiązaniem Solarli nie jest zewnętrzny globalny `CLAUDE.md`.
+
+ChatGPT ma prowadzić pracę tak, aby:
+
+- źródłem wersjonowanej polityki/toolingu był aktualny zweryfikowany canonical/approved base,
+- nowy worker był tworzony z tego base, a nie ze starego brancha „bo folder już istnieje”,
+- worker na pre-flight potwierdzał właściwy base, wymagany `CLAUDE.md`, tooling i wspólny Git common-dir,
+- Global Task Registry korzystał ze wspólnego state w Git common-dir, gdy tak definiuje aktualna implementacja,
+- stary/detached worker bez aktualnego control plane był oznaczony `STALE / GAP / BLOCKED` i odświeżony albo odtworzony,
+- QR-C/stale-base guard docelowo blokował pracę na nieaktualnym base.
+
+Nie wymagamy, aby historyczny detached worktree automatycznie otrzymywał najnowszą politykę spoza Git. To maskowałoby stale state zamiast go wykrywać.
+
+Zewnętrzny/user-level bootstrap można rozważyć dopiero po realnym teście pokazującym lukę, której nie pokrywa `canonical -> worker` + stale-base guard. Nie jest domyślną architekturą.
+
+Jeżeli aktywny worker nie ma dowiedzionego aktualnego control plane, ChatGPT ma napisać `GLOBALITY / WORKER FRESHNESS: GAP`, a nie `DONE`.
 
 ---
 
@@ -379,7 +455,7 @@ Jeżeli canonical rules wymagają więcej:
 
 # 13. Autonomous Review Convergence
 
-`CHANGES REQUIRED` nie oznacza pytania operatora.
+`CHANGES REQUIRED` nie oznacza automatycznie pytania operatora.
 
 Jeżeli poprawka:
 
@@ -389,20 +465,55 @@ Jeżeli poprawka:
 - nie zmienia kontraktu,
 - nie wymaga brakujących realnych danych,
 
-Claude/coordinator prowadzi:
+Claude/coordinator naprawia ją samodzielnie i doprowadza wymagany review do PASS.
+
+Jednocześnie **review convergence nie oznacza nieograniczonego polowania na ulepszenia**. Każdy finding ma dostać klasę:
 
 ```text
-implementacja
-→ review
-→ poprawka
-→ review
-→ poprawka
-→ PASS
+BLOCKER       musi być zamknięty przed PASS
+REQUIRED      wymagany przez DoD / current policy / correctness
+NON-BLOCKING  zapisany jako DEFERRED, nie naprawiany w bieżącym tasku
 ```
 
-samodzielnie.
+**Klasę findingu nadaje reviewer, który go zgłosił.** Sesja implementująca nie obniża klasy własnego findingu ani findingu reviewera. Bez tego `CLAUDE.md` punkt 5 („Blocker od reviewera = STOP przed commitem") przestaje cokolwiek trzymać.
+
+Ten trójstopniowy podział jest **rozszerzeniem proponowanym**. Canonical zna dziś słownik `blocker / warning / observation` (`.claude/skills/solarli-task/SKILL.md` §8), wraz z regułą: jeżeli jeden reviewer mówi `blocker`, a drugi `warning` o tym samym — traktuj jak `blocker`. Przy sprzeczności obowiązuje słownik canonical.
 
 Operator nie jest dispatcherem agentów.
+
+## 13A. DAY MODE — domyślny przy aktywnej pracy operatora
+
+Cel: najmniejsze bezpieczne rozwiązanie spełniające canonical DoD.
+
+Zakres re-review wyznacza `.claude/skills/solarli-task/SKILL.md` §9 — targeted re-review **nie może zejść poniżej** tamtej tabeli ani poniżej reguły nadrzędnej „reviewer, który widział zmieniony plik, jest ponawiany". Limit dwóch cykli pochodzi z `SKILL.md` §8; po drugim cyklu canonical każe **zamknąć task raportem `BLOCKED`**, a nie prosić o trzeci.
+
+- jedna pełna runda **wymaganych** reviewerów,
+- po poprawce targeted re-review tylko reviewera/obszaru dotkniętego zmianą, chyba że CURRENT POLICY wymaga ponownego kompletu,
+- domyślnie maksymalnie dwie rundy; następna tylko przy realnym otwartym blockerze albo wymaganiu canonical,
+- `NON-BLOCKING` / suggestion / nit -> `DEFERRED`,
+- po wymaganym PASS -> `FREEZE DIFF`,
+- zero kosmetyki, refactoru i "przy okazji" po freeze,
+- mutation testing, repo-wide audit i szeroki adversarial review tylko gdy są elementem DoD, klasy ryzyka albo konkretnego blockera,
+- jeśli mały task zaczyna tworzyć nowy subsystem lub rośnie nieproporcjonalnie -> STOP przed dalszą implementacją i zgłoś scope growth,
+- ChatGPT ma pilnować czasu/tokenów; brak naturalnego STOP jest błędem workflow, nie powodem do nieskończonego review.
+
+## 13B. NIGHT MODE — głębsza praca bez operatora
+
+NIGHT MODE może pozwolić na dłuższy hardening i autonomiczną review convergence, ale wyłącznie w zatwierdzonym scope.
+
+Nie zmienia:
+
+- CURRENT POLICY,
+- HUMAN_GATE,
+- frozen areas,
+- zakazu scope creep,
+- zakazu omijania DENY/hard gates.
+
+NIGHT MODE **nie autoryzuje DB/API write w oknie nocnego writera** — `CLAUDE.md` punkt 3, od `03:00` do zakończenia buildera. Mobilny HUMAN_GATE tego okna nie znosi.
+
+Prawdziwy HUMAN_GATE ma trafić mobilnie albo task przechodzi w `WAITING_FOR_HUMAN`.
+
+ChatGPT ma jawnie oznaczyć `DAY MODE` albo `NIGHT MODE` w dużym promptcie, jeśli różnica wpływa na oczekiwaną głębokość pracy.
 
 ---
 
@@ -526,17 +637,20 @@ Docelowo część CONTROLLED przejdzie pod Gatekeeper.
 Przed większym taskiem Claude powinien ustalić:
 
 ```text
+root/worker role tego worktree
 worktree
 branch
 HEAD
 working tree
 base
 task ID / scope
+registry / collision state, jeśli aktywne
 canonical docs
 files/modules
 frozen areas
 required reviewers
 human gates
+DAY / NIGHT mode, jeśli istotne
 ```
 
 Nie zakładamy brancha z pamięci.
@@ -579,15 +693,17 @@ Nie robimy:
 
 ChatGPT sprawdza:
 
-1. właściwy branch/worktree,
+1. właściwy root/worker role, branch i worktree,
 2. właściwy scope,
 3. aktualne canonical docs,
 4. wymaganych reviewerów,
-5. czy CHANGES REQUIRED domknięto,
+5. czy BLOCKER/REQUIRED domknięto, a NON-BLOCKING odłożono bez scope creep,
 6. czy testy testują właściwy kod,
 7. czy nie było nieautoryzowanego działania,
 8. czy pojawił się HUMAN_GATE,
-9. stan Git po pracy.
+9. czy globalne tooling/policy jest naprawdę globalne, jeśli task tak twierdzi,
+10. stan Git po pracy,
+11. czy ważne twierdzenia operatora/Claude zostały ocenione względem dowodów zamiast bezkrytycznie zaakceptowane.
 
 Dopiero wtedy operator dostaje:
 
@@ -662,6 +778,7 @@ READY / BLOCKED / HUMAN_GATE / FAIL
 
 Docelowo:
 
+- persistent root/control-room worktree to `E:\Programowanie\SolarLi`,
 - jedna sesja zna globalny stan,
 - nadaje task_id,
 - pilnuje ownership,
@@ -683,6 +800,8 @@ Worker:
 
 Przed skalowaniem liczby agentów potrzebujemy:
 
+- persistent root/control-room worktree + kontrolowanego lifecycle worker worktrees,
+- odtwarzalny lifecycle `canonical -> worker` + stale-base/control-plane freshness check,
 - Global Task Registry,
 - stale-base detection,
 - collision detection,
@@ -956,11 +1075,13 @@ Po większym tasku dopilnować:
 - testy,
 - review,
 - git status/diff,
-- potrzebę commita,
+- potrzebę commita/pusha zgodnie z CURRENT POLICY,
 - current-policy approval,
-- aktualizację docs,
+- aktualizację canonical docs, jeśli status taska się zmienił,
+- aktualizację/release wpisu registry, jeśli aktywny,
+- czy worker ma zostać zachowany, zamknięty czy tylko przekazany integratorowi,
 - następny task,
-- czy trzeba zmienić chat/sesję.
+- czy trzeba zmienić chat/sesję/worktree.
 
 ---
 

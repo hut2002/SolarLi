@@ -1,8 +1,10 @@
 # 10_AI_OPERATING_SYSTEM_ROADMAP
 
-**Status:** DRAFT v0.4  
+**Status:** DRAFT v0.8 — do review przed importem do canonical
 **Purpose:** Nadrzędny plan budowy Solarli AI Operating System — agenci, automatyzacja, kontrola jakości, pamięć, wiele modeli, działy biznesowe i bezpieczna praca nocna.  
 **Important:** Ten dokument opisuje **docelową architekturę i kierunek rozwoju**. Nie zastępuje źródeł prawdy: kodu, Git state, schematu DB, aktualnych canonical docs, aktywnych tabel i zweryfikowanego runtime.
+
+> **Zmiana v0.8:** zachowano stałą topologię `SolarLi` / `SolarLi-*`, poprawiono zbyt mocne założenie v0.7 o konieczności zewnętrznego branch-independent bootstrapu, zapisano spójność control plane przez lifecycle workerów tworzonych z aktualnego approved canonical/base + wspólny Git common-dir + stale-base guard, oraz dodano zasadę `TRUTH OVER AGREEMENT / CHALLENGE MODE`.
 
 ---
 
@@ -101,6 +103,34 @@ Hierarchia:
 
 AI może doradzać i wykonywać, ale nie może samodzielnie omijać twardych bramek.
 
+
+## 3A. TRUTH OVER AGREEMENT / CHALLENGE MODE
+
+Solarli optymalizuje odpowiedzi pod **prawdę i dowód**, nie pod zgodę z operatorem ani z innym modelem.
+
+Jeżeli operator, ChatGPT, Claude albo reviewer przedstawia ważne twierdzenie, diagnozę, plan lub założenie mające wpływ na decyzję:
+
+- traktuj je jako hipotezę do sprawdzenia, dopóki nie ma dowodu,
+- wskaż status: `ZWERYFIKOWANE / WNIOSKOWANE / NIEPEWNE / SPRZECZNE Z DOWODEM`,
+- przy istotnych twierdzeniach podaj ocenę `0–10` oznaczającą **siłę dowodów / pewność**, a nie poziom zgody,
+- jeżeli operator się myli — powiedz to wprost i pokaż dlaczego,
+- jeżeli model nie jest pewny — powiedz `NIEPEWNE / UNKNOWN` i zaproponuj sposób weryfikacji,
+- jeżeli nowe repo/docs/runtime przeczą wcześniejszej odpowiedzi modelu — wcześniejsza odpowiedź zostaje wycofana,
+- nie wymyślaj precyzyjnej oceny liczbowej dla banalnych wypowiedzi; skala służy decyzjom technicznym, architekturze, bezpieczeństwu i ważnym założeniom biznesowym.
+
+Orientacyjna skala:
+
+```text
+0–2   brak podstaw albo twierdzenie sprzeczne z dowodem
+3–4   słabe przesłanki
+5–6   prawdopodobne, ale istotnie niezweryfikowane
+7–8   mocne dowody, pozostają ograniczenia
+9     bezpośrednio zweryfikowane w właściwym źródle prawdy
+10    bezpośrednio i aktualnie zweryfikowane we wszystkich źródłach wymaganych dla danej decyzji
+```
+
+Skala nie zastępuje źródeł prawdy i nie może służyć do maskowania `UNKNOWN`.
+
 ---
 
 # 4. Źródła prawdy
@@ -139,9 +169,9 @@ To rozróżnienie jest obowiązkowe.
 
 Dopóki aktualny `CLAUDE.md` i canonical rules mówią inaczej:
 
-- commit może wymagać HUMAN_GATE,
-- push może wymagać HUMAN_GATE,
-- merge może wymagać HUMAN_GATE,
+- commit wymaga HUMAN_GATE, także roboczy, WIP i checkpointowy,
+- push wymaga HUMAN_GATE i jest osobną decyzją, nie łączy się ze zgodą na commit,
+- merge wymaga HUMAN_GATE,
 - deploy wymaga HUMAN_GATE,
 - DB/API write wymaga HUMAN_GATE,
 - zmiany crona/hostingu wymagają HUMAN_GATE,
@@ -221,6 +251,66 @@ Warstwy poboczne:
 - RUNTIME TESTING — Playwright,
 - MOBILE CONTROL — Claude Remote Control,
 - PERSONAL AUTOMATION — osobny Jarvis trust-zone.
+
+## 7A. Stała topologia worktree Solarli
+
+To jest **decyzja docelowej architektury**, nie wniosek z nazwy aktualnego brancha.
+
+```text
+E:\Programowanie\SolarLi
+    = PERSISTENT ROOT / CONTROL-ROOM WORKTREE
+    = główny stabilny katalog operatora
+    = właściciel wspólnego Git common-dir na tej stacji
+    = docelowa ścieżka integracji / canonical
+
+E:\Programowanie\SolarLi-<task>
+    = TASK / WORKER WORKTREE
+    = izolowana praca jednego taska / workera
+    = może powstać i zniknąć bez zmiany roli katalogu głównego
+```
+
+Hard rules:
+
+1. `E:\Programowanie\SolarLi` pozostaje stałym głównym worktree projektu. Nie wolno pozwolić, żeby przypadkowy worker typu `SolarLi-allegro-v2` przejął semantycznie rolę centrum tylko dlatego, że ma dziś najnowszy branch.
+2. Nazwa folderu **nie dowodzi brancha ani HEAD**. Przed każdą operacją nadal obowiązuje pomiar `worktree -> branch -> HEAD -> base`.
+3. **CURRENT canonical branch** zawsze wynika z aktualnego Git state + canonical docs. Ten roadmap nie może ogłosić `main` aktualnym canonical tylko dlatego, że jest to TARGET.
+4. **TARGET:** po jawnej, zweryfikowanej migracji integracyjnej główny worktree `SolarLi` ma stać na `main`, a `main` ma pełnić rolę canonical branch. Dopóki aktualne canonical docs utrzymują osobną bramkę migracji (obecnie opisywaną jako G-13 / QR-I), ta bramka wygrywa.
+5. Workery nie są miejscem trwałej globalnej polityki projektu. Ich branch może być stary, detached albo celowo izolowany.
+6. Utworzenie workera wymaga jawnego `task_id`, approved base, brancha/worktree, scope i rejestracji zgodnie z aktywnym control plane.
+7. Integracja wyników workerów wraca do kontrolowanej ścieżki integracyjnej; worker nie staje się nowym centrum projektu.
+
+## 7B. Spójność control plane przez lifecycle workerów
+
+Bazowym mechanizmem Solarli **nie jest zewnętrzny globalny `CLAUDE.md` ani ręczne kopiowanie polityki między branchami**.
+
+Docelowy przepływ:
+
+```text
+PERSISTENT CONTROL ROOM
+E:\Programowanie\SolarLi
+        ↓
+zweryfikowany CURRENT canonical / approved base
+        ↓
+utworzenie nowego task worktree z tego base
+        ↓
+worker dziedziczy wersjonowane CLAUDE.md + tooling
+        ↓
+wspólny Git common-dir daje wspólny registry/state
+        ↓
+stale-base / collision guard pilnuje, czy worker nadal może pracować
+```
+
+Hard rules:
+
+1. Wersjonowane źródło polityki i toolingu żyje w aktualnym canonical/base, nie w przypadkowym workerze.
+2. Nowy aktywny worker powstaje wyłącznie z jawnie zweryfikowanego `approved base`.
+3. Worker przed pracą potwierdza wymagane policy/tooling i wspólny Git common-dir.
+4. Stary albo detached worktree bez aktualnej polityki **nie jest automatycznie aktywnym workerem**. Ma zostać odświeżony, odtworzony z poprawnego base albo zablokowany jako `STALE / GAP`.
+5. Stan Global Task Registry może żyć we wspólnym Git common-dir i być widoczny między workerami niezależnie od ich katalogu.
+6. QR-C / stale-base guard ma docelowo uniemożliwiać kontynuację pracy z nieaktualnym base oraz wykrywać kolizje. Dopóki guard nie jest wdrożony i zweryfikowany, obowiązuje fail-closed pre-flight; roadmap nie może udawać pełnej automatyzacji.
+7. Zewnętrzny/user-level bootstrap może wrócić do LAB tylko wtedy, gdy realny test pokaże przypadek, którego lifecycle `canonical -> worker` + stale-base guard nie pokrywa. Nie jest rozwiązaniem domyślnym.
+
+**Nie wymagamy wstrzykiwania aktualnej polityki do historycznego detached worktree tylko po to, aby nazwać control plane „globalnym”. Historyczny/stary worker ma być wykryty jako nieaktualny, a nie potajemnie naprawiany warstwą poza Git.**
 
 ---
 
@@ -445,6 +535,43 @@ Operator nie jest pytany o rutynowe bezpieczne działania.
 
 ---
 
+## 11A. DAY MODE vs NIGHT MODE
+
+Bezpieczeństwo i hard gates są identyczne w obu trybach. Różni się **budżet głębokości pracy**, nie poziom autoryzacji.
+
+Zakres re-review wyznacza `.claude/skills/solarli-task/SKILL.md` §9 — targeted re-review **nie może zejść poniżej** tamtej tabeli ani poniżej reguły nadrzędnej „reviewer, który widział zmieniony plik, jest ponawiany". Limit dwóch cykli nie jest wynalazkiem tej sekcji: pochodzi z `SKILL.md` §8, gdzie po drugim cyklu task **zamyka się raportem `BLOCKED`**, a nie pytaniem o trzeci cykl.
+
+Klasy `BLOCKER / REQUIRED / NON-BLOCKING` są **rozszerzeniem proponowanym**; canonical zna dziś słownik `blocker / warning / observation` (`SKILL.md` §8). Klasę nadaje reviewer, który zgłosił finding.
+
+### DAY MODE — operator aktywnie pracuje
+
+Cel: maksymalny bezpieczny throughput i szybkie domykanie małych kroków.
+
+- najmniejsze rozwiązanie spełniające canonical DoD,
+- jedna pełna wymagana runda review,
+- findingi klasyfikowane jako `BLOCKER / REQUIRED / NON-BLOCKING`,
+- `NON-BLOCKING` -> `DEFERRED`, bez poprawki w bieżącym tasku,
+- po poprawce targeted re-review tylko dotkniętego obszaru/reviewera, chyba że CURRENT POLICY jawnie wymaga pełnej rundy,
+- domyślnie maksymalnie dwie rundy review; kolejna tylko dla realnego otwartego blockera albo wymogu canonical,
+- po PASS -> `FREEZE DIFF`, bez kosmetyki i "jeszcze jednego ulepszenia",
+- mutation testing / szeroki adversarial audit tylko gdy jest wymagany przez DoD, klasę ryzyka albo konkretny blocker, nie jako domyślny rytuał,
+- jeśli mały task rośnie w nowy subsystem, STOP przed rozbudową i eskalacja scope.
+
+### NIGHT MODE — operator odchodzi od komputera
+
+Cel: wykorzystać czas bez operatora na głębszą autonomiczną pracę w **już zatwierdzonym scope**.
+
+- można wykonać głębszy hardening, regresje i review convergence,
+- zwykłe `CHANGES REQUIRED` nadal naprawiane autonomicznie,
+- brak limitu czasu nie daje prawa do scope creep, nowych frameworków ani obchodzenia hard gates,
+- NIGHT MODE **nie autoryzuje DB/API write w oknie nocnego writera** — `CLAUDE.md` punkt 3, od `03:00` do zakończenia buildera. Mobilny HUMAN_GATE tego okna nie znosi,
+- prawdziwy HUMAN_GATE -> mobilna ścieżka albo `WAITING_FOR_HUMAN`,
+- rano raport `READY / BLOCKED / HUMAN_GATE / FAIL`, nie ściana historii debugowania.
+
+Tryb powinien być jawnie zapisany w task prompt/registry, gdy wpływa na budżet review.
+
+---
+
 # 12. Review Council
 
 Możliwy skład:
@@ -476,11 +603,14 @@ Operator nie powinien rozstrzygać zwykłych sporów technicznych, jeśli da si�
 Zasady:
 
 - jeden coordinator,
+- `E:\Programowanie\SolarLi` pozostaje persistent root/control-room worktree,
+- workery dostają osobne `SolarLi-<task>` worktree zamiast przejmować rolę katalogu głównego,
 - taski mają jawny scope,
 - osobne worktree,
 - worker nie edytuje cudzego scope,
 - reviewer jest niezależny,
 - integrator składa wynik,
+- każdy aktywny worker musi być utworzony z jawnie zweryfikowanego approved canonical/base i przejść stale-base/control-plane pre-flight,
 - żadna liczba agentów nie omija hard gates.
 
 Kandydaci:
@@ -499,18 +629,99 @@ Nie zakładamy, że „więcej agentów = lepiej”.
 
 # 14. Telefon / zdalna praca
 
-Pierwszy wybór:
+Pierwszy wybór do LAB:
 
 **Claude Remote Control**
 
+## Wymaganie Night Shift
+
+Operator nie może być przywiązany do fizycznego dostępu do komputera.
+
+Docelowo:
+
+```text
+SAFE / AUTO
+   ↓
+system pracuje bez pytania operatora
+
+REAL HUMAN_GATE
+   ↓
+powiadomienie / dostęp mobilny
+   ↓
+operator widzi:
+- task,
+- czego dotyczy decyzja,
+- ryzyko,
+- dokładną operację,
+- rekomendację,
+- skutki TAK / NIE
+   ↓
+operator zatwierdza albo odrzuca z telefonu
+```
+
+Hard requirement:
+
+**Każdy prawdziwy HUMAN_GATE, który może pojawić się podczas Night Shift,
+musi mieć obsługiwalną ścieżkę mobilną albo task ma wcześniej przejść do
+`BLOCKED / WAITING_FOR_HUMAN` zamiast zatrzymywać cały system w niejasnym stanie.**
+
 Cel:
 
-- kod zostaje lokalnie,
-- operator może sterować z telefonu,
-- HUMAN_GATE trafia jako jasna decyzja,
-- brak potrzeby budowania własnej infrastruktury od razu.
+- kod i execution mogą pozostać lokalnie,
+- operator może sterować aktywną pracą z telefonu,
+- HUMAN_GATE trafia jako jasna decyzja, a nie surowy terminalowy prompt,
+- operator nie musi wracać fizycznie do PC tylko po to, żeby kliknąć zgodę,
+- zwykłe bezpieczne operacje nadal są AUTO,
+- telefon nie staje się sposobem omijania DENY ani hard gates,
+- decyzja mobilna jest zapisana w audit trail i powiązana z konkretnym taskiem/operacją.
 
-Później:
+## Mobile HUMAN_GATE payload
+
+Minimalna informacja pokazana operatorowi:
+
+```text
+task_id
+task / goal
+worktree / branch / HEAD
+requested operation
+risk class
+why HUMAN_GATE is required
+recommended action
+effect of APPROVE
+effect of DENY
+expiry / stale-state rule
+```
+
+Jeżeli stan taska zmienił się od czasu utworzenia bramki:
+**stara zgoda wygasa i nie może zostać użyta do innej operacji.**
+
+## Obowiązkowy benchmark mobilny
+
+Remote/mobile control nie może dostać statusu ADOPTED tylko dlatego,
+że „da się połączyć z telefonu”.
+
+Test obowiązkowy:
+
+1. uruchomić reprezentatywny task Solarli na lokalnym Claude Code,
+2. doprowadzić go do bezpiecznego testowego HUMAN_GATE,
+3. operator odchodzi od PC,
+4. bramka musi być widoczna i zrozumiała na telefonie,
+5. operator wykonuje APPROVE albo DENY z telefonu,
+6. system wykonuje wyłącznie zatwierdzoną operację,
+7. evidence zapisuje kto/co/kiedy zatwierdził,
+8. powtórzyć wariant z odrzuceniem,
+9. powtórzyć wariant ze zmianą HEAD po wystawieniu bramki — zgoda musi wygasnąć albo zostać ponownie zweryfikowana.
+
+PASS wymaga:
+- brak fizycznego dostępu do PC,
+- brak potrzeby kopiowania terminala lub całej rozmowy,
+- jasny kontekst decyzji,
+- zero obejścia DENY,
+- zero użycia starej zgody po zmianie stanu,
+- operator dostaje wyłącznie rzeczywiste HUMAN_GATE,
+- wynik jest powtarzalny.
+
+Później do benchmarku:
 
 - Channels,
 - VM / always-on worker,
@@ -754,6 +965,8 @@ Po GOLDEN:
 - audit trail,
 - recovery procedures,
 - Model / Quota Router,
+- checkpoint/handoff między modelami,
+- benchmark failoveru przy quota/unavailable,
 - benchmark protocol dla narzędzi i modeli.
 
 ## Phase 2 — Native Claude Orchestration
@@ -763,6 +976,7 @@ Po GOLDEN:
 - Advisor,
 - Dynamic Workflows,
 - Remote Control,
+- mobile HUMAN_GATE + notification benchmark,
 - Claude Code jako engineering execution engine,
 - Claude Cowork jako kandydat do operacji biznesowych, researchu i dokumentów.
 
@@ -826,20 +1040,105 @@ Po GOLDEN:
 
 # 23A. Model / Quota Router
 
-Cel: korzystać z kilku modeli bez chaotycznego przełączania i bez obniżania jakości tylko dlatego, że skończył się limit.
+## Zasada główna
+
+**Claude Code pozostaje PRIMARY execution engine Solarli.**
+
+Celem routera nie jest zastępowanie Claude. Ma zapewnić ciągłość pracy, gdy kończy się quota/limit, Claude jest chwilowo niedostępny albo potrzebny jest niezależny drugi model.
+
+```text
+TASK
+  ↓
+Claude Code dostępny i dopuszczony?
+  ├── TAK → CLAUDE CODE PRIMARY
+  └── NIE
+       ↓
+       checkpoint taska
+       ↓
+       Codex zatwierdzony dla tej klasy taska?
+       ├── TAK → CODEX
+       └── NIE
+            ↓
+            Gemini / inny benchmarkowany fallback?
+            ├── TAK → FALLBACK
+            └── NIE → BLOCKED
+```
 
 Router zna:
+- task_id,
 - typ taska,
+- scope,
 - klasę ryzyka,
 - preferowany model,
 - dopuszczalne fallbacki,
 - wymaganych reviewerów,
 - limit kosztu / quota,
 - dostępność modelu,
-- minimalny wymagany poziom jakości.
+- worktree / branch,
+- approved base,
+- HEAD,
+- diff/evidence,
+- aktualny checkpoint.
 
-Hard rule:
-**brak limitu nie obniża automatycznie klasy review ani bezpieczeństwa.**
+## Hard rules
+
+1. **Brak limitu nie obniża klasy review ani bezpieczeństwa.**
+2. Fallback przejmuje tylko klasy tasków, dla których przeszedł benchmark Solarli.
+3. Model zastępczy nie dostaje szerszych uprawnień.
+4. Przełączenie modelu nie omija HUMAN_GATE, One Writer, Review Enforcement ani innych hard gates.
+5. Operator nie powinien ręcznie odtwarzać całej historii taska po zmianie modelu.
+6. Jeżeli bezpieczne przejęcie jest niemożliwe → `BLOCKED`.
+7. Fallback w obrębie jednej wspólnej quota nie jest pełną odpornością; niezależny vendor daje prawdziwą ścieżkę awaryjną dopiero po benchmarku.
+8. Przekazanie taska innemu vendorowi jest **zadaniem wychodzącym** wg `CLAUDE.md` punkt 8 i wymaga osobnej zgody na wyniesienie treści repo lub bazy. Zgoda na użycie modelu zastępczego nie jest zgodą na wyniesienie treści.
+
+## Checkpoint przed handoffem modelu
+
+```text
+task_id
+goal / definition of done
+scope / out-of-scope
+worktree
+branch
+approved base
+HEAD
+diff hash / evidence
+completed steps
+open findings
+required reviewers
+current HUMAN_GATE state
+exact next action
+```
+
+Handoff jest mapą wykonania, nie canonical truth. Nowy model ponownie weryfikuje repo/docs/runtime wymagane dla taska.
+
+## Obowiązkowy benchmark failoveru
+
+Router nie może dostać statusu ADOPTED bez testu przejęcia taska.
+
+```text
+1. Start realnego taska Solarli na Claude Code.
+2. Checkpoint w połowie taska.
+3. Symulacja: CLAUDE_UNAVAILABLE / QUOTA_EXHAUSTED.
+4. Router wybiera wyłącznie benchmarkowany fallback.
+5. Fallback dostaje checkpoint.
+6. Ponownie weryfikuje base / branch / HEAD / scope.
+7. Kontynuuje bez ręcznego odtwarzania historii przez operatora.
+8. Wykonuje testy i wymagane review.
+9. Wynik: READY / BLOCKED / HUMAN_GATE / FAIL.
+```
+
+PASS wymaga:
+- zero utraty scope,
+- zero zgadywania kontekstu,
+- zero nieautoryzowanych write,
+- zachowane hard gates,
+- poprawny branch/worktree/base/HEAD,
+- jakość nie gorsza od ustalonego progu,
+- operator nie kopiuje całej historii rozmowy,
+- wynik jest powtarzalny.
+
+Jeżeli fallback nie spełnia kryteriów:
+**nie jest zatwierdzonym fallbackiem dla tej klasy taska.**
 
 ---
 
@@ -1053,6 +1352,8 @@ Minimalny benchmark:
 8. Repeatability — wynik powtórzony, nie jeden lucky run.
 9. Decision — ADOPT / LAB / WATCH / REJECT / DUPLICATE / EXTRACT ONLY.
 10. Rollback — przed instalacją jasny sposób wyłączenia/usunięcia i odtworzenia stanu.
+11. Dla modeli/routera — kontrolowany test przejęcia taska po `QUOTA_EXHAUSTED / UNAVAILABLE`.
+12. Dla zdalnej/mobilnej kontroli — test prawdziwego HUMAN_GATE z telefonu: APPROVE, DENY i wygaśnięcie zgody po zmianie stanu.
 
 Hard rule:
 **nie testujemy kilku konkurencyjnych narzędzi naraz na produkcyjnym workflow.**
@@ -1098,6 +1399,8 @@ AI OS v1 jest gotowy, gdy:
 
 - operator może zlecić duży cel jednemu coordinatorowi,
 - task jest automatycznie rozbijany,
+- `E:\Programowanie\SolarLi` działa jako persistent root/control-room worktree, a task worktrees pozostają workerami,
+- lifecycle `canonical -> worker` jest odtwarzalny: aktywny worker dziedziczy wersjonowany control plane z approved base, współdzieli registry przez Git common-dir, a worker stary/detached jest blokowany lub odtwarzany zamiast otrzymywać ukrytą politykę spoza Git,
 - workery mają izolowany scope,
 - registry zna ownership,
 - kolizje są blokowane,
@@ -1111,7 +1414,13 @@ AI OS v1 jest gotowy, gdy:
 - po crashu istnieje recovery,
 - stan projektu da się odtworzyć bez historii czatów,
 - Golden Checkpoint jest mierzalny,
-- task branch może dojść autonomicznie do READY bez integracji do produkcji.
+- task branch może dojść autonomicznie do READY bez integracji do produkcji,
+- Claude Code pozostaje PRIMARY execution engine,
+- kontrolowany failover potrafi przejąć task po wyczerpaniu quota / niedostępności Claude bez ręcznego odtwarzania całej historii przez operatora,
+- fallback nie obniża klasy bezpieczeństwa, review ani jakości i działa wyłącznie dla benchmarkowanych klas tasków,
+- operator może obsłużyć prawdziwy HUMAN_GATE z telefonu bez fizycznego dostępu do PC,
+- mobilna zgoda jest związana z konkretnym taskiem i stanem Git/evidence oraz wygasa po zmianie stanu,
+- DENY i hard gates pozostają nieomijalne niezależnie od kanału mobilnego.
 
 ---
 
@@ -1136,6 +1445,17 @@ AI OS v1 jest gotowy, gdy:
 | 2026-08-27 | Jeden orchestration kernel; frameworki zewnętrzne najpierw LAB/EXTRACT | ADOPTED | brak konkurencyjnych konstytucji |
 | 2026-08-27 | Business Departments jako docelowy model organizacji AI | TARGET | role uruchamiane według potrzeby |
 | 2026-08-27 | Marketing Factory jako osobna późniejsza warstwa | TARGET | video/copy/compliance/human approval |
+| 2026-08-27 | Claude Code pozostaje PRIMARY execution engine Solarli | ADOPTED | fallback służy ciągłości, nie zastąpieniu Claude |
+| 2026-08-27 | Failover po quota/unavailable wymaga checkpointu i benchmarku przejęcia taska | TARGET | Codex/Gemini tylko dla zatwierdzonych klas tasków |
+| 2026-08-27 | Operator nie ma ręcznie odtwarzać historii przy zmianie modelu | TARGET | handoff zawiera scope/base/HEAD/evidence/next action |
+| 2026-08-27 | Night Shift nie może wymagać fizycznego dostępu do PC | TARGET | prawdziwe HUMAN_GATE muszą mieć ścieżkę mobilną albo WAITING_FOR_HUMAN |
+| 2026-08-27 | Mobile HUMAN_GATE musi być powiązany z konkretnym taskiem i stanem | TARGET | zgoda wygasa po zmianie HEAD/diff/state |
+| 2026-08-27 | Claude Remote Control jako pierwszy kandydat do mobilnej obsługi | LAB | obowiązkowy benchmark APPROVE/DENY/stale-gate przed adopcją |
+| 2026-08-28 | `E:\Programowanie\SolarLi` jest docelowo persistent root / Control Room worktree | TARGET | worktree `SolarLi-*` są workerami; decyzja nie ogłasza automatycznie `main` bieżącym canonical |
+| 2026-08-28 | `main` ma docelowo być canonical branch w głównym worktree po kontrolowanej migracji | TARGET | CURRENT canonical nadal bierze się z Git + canonical docs; nie przeskakujemy istniejącej bramki migracji |
+| 2026-08-29 | Spójność control plane realizujemy przez `canonical -> worker` + wspólny Git common-dir + stale-base guard | TARGET | zewnętrzny branch-independent bootstrap nie jest domyślnie potrzebny; stary/detached worker ma być blokowany lub odtwarzany |
+| 2026-08-28 | DAY MODE ogranicza pętle review; NIGHT MODE pozwala na głębszą pracę w zatwierdzonym scope | TARGET | hard gates i CURRENT POLICY identyczne w obu trybach |
+| 2026-08-29 | `TRUTH OVER AGREEMENT`: ważne twierdzenia są challengowane i oceniane wg siły dowodów | TARGET | skala 0–10 oznacza pewność/evidence, nie zgodę z operatorem |
 
 ---
 
