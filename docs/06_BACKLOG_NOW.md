@@ -9,7 +9,7 @@ Zadania zakończone nie są tu powtarzane — stan wykonany opisuje
 
 ## Ostatnia aktualizacja
 
-`2026-08-25`
+`2026-08-29`
 
 Statusy zgodnie ze słownikiem z `docs/00_CURRENT_STATE.md`:
 `DONE` / `LOCAL COMMITTED` / `MERGED` / `DEPLOYED` / `VERIFIED RUNTIME` / `PLANNED / POC`.
@@ -38,6 +38,21 @@ QR-A  canonical source Layer 1 + instalacja + weryfikacja
   — WYKONANE 2026-08-26, ZACOMMITOWANE I WYPCHNIETE (korekta 2026-08-27)
   — galaz feat/qr-a-layer1-source scalona jako 294ad54, przodek
     origin/feat/allegro-v2-322024; testy 118/0/1 SKIP; 4 reviewerow PASS
+QR-B  Global Task Registry
+  — WYKONANE 2026-08-28 commitem 6a6763a (scripts/registry/task_registry.sh,
+    tests/task_registry_test.sh oraz obowiazek deklaracji w CLAUDE.md punkt 2);
+    6a6763a jest przodkiem origin/feat/allegro-v2-322024
+  — status canonical zapisany 2026-08-29; test PASS; 4 reviewerow
+  — DoD z sekcji "QR-B .. QR-E" spelnione W ZAKRESIE DEKLARACJI: `list` zwraca
+    to, co inne sesje ZADEKLAROWALY, a nie co faktycznie robia. Nic nie wymusza
+    rejestracji — sesja niezarejestrowana jest niewidzialna
+  — TO JEST JEDYNE MIEJSCE z PELNYM statusem QR-B (data, hash, dowod, granice)
+    w tym pliku. Pozostale DWA — kolejka NEXT oraz naglowek sekcji
+    "QR-B .. QR-E" — niosa sam fakt wykonania i odsylaja tutaj, celowo BEZ daty
+    i hasha. Przy korekcie statusu trzeba ruszyc TO miejsce; tamte dwa tylko
+    wtedy, gdy zmienia sie sam fakt wykonania. Powtorzony status z data i hashem
+    juz raz wymusil korekte przy QR-A
+  — granice, poziomy dowodu i otwarta polowa: docs/00 sekcja F
 ```
 
 `DONE` dotyczy **wykonanej pracy w danym kroku**. Nie oznacza, że findingi
@@ -50,6 +65,7 @@ QR-A  wersjonowane canonical source Layer 1 + procedura instalacji i weryfikacji
       WYKONANE 2026-08-26, zacommitowane i wypchniete — nastepny jest QR-B
       (korekta 2026-08-27: warunek wejscia do QR-B jest spelniony)
 QR-B  Global Task Registry
+      WYKONANE — status i granice w bloku DONE wyzej; nastepny jest QR-C
 QR-C  stale-base + collision control
 QR-D  One DB/API Writer
 QR-E  Review Enforcement / wykrywanie obejsc
@@ -338,11 +354,34 @@ docelowym. Wykonano `git merge --no-ff`, bez `--no-verify`. Weryfikacja po scale
 
 ### QR-B .. QR-E. Kolejne warstwy enforcementu — WYMAGANIA, nie rozwiązania
 
-Status: **PLANNED / POC**
+Status: **`QR-B` WYKONANE — patrz blok `DONE`. `QR-C`, `QR-D`, `QR-E` pozostają
+`PLANNED / POC`**
 
 Poniżej zapisane są **wymagania**. Nośnik techniczny każdego z nich zostanie
 wybrany w osobnym projekcie i przejdzie własne review. **Nie przesądzamy dziś
-mechanizmu.**
+mechanizmu** — poza `QR-B`, którego nośnik jest już wybrany; status w bloku `DONE`.
+
+**Wymaganie `QR-B` poniżej pozostaje niezmienione celowo** — jest źródłem DoD,
+z którym porównano implementację, a nie opisem tego, co powstało. Opis stanu
+i granic mieszka w `docs/00_CURRENT_STATE.md`, sekcja `F`.
+
+**Otwarta połowa `QR-B` — pozycja do zaplanowania:**
+
+- [ ] **`.claude/skills/solarli-task/SKILL.md` nie niesie obowiązku rejestracji.**
+      Zero trafień na `rejestr|registry|register` w **całym** pliku. `CLAUDE.md`
+      punkt 2 obowiązek ma, więc formalnie obejmuje każdą sesję — ale sesja idąca
+      checklistą z sekcji `3` skillu rejestru nie zobaczy.
+      **Zamknięcie tej pozycji podnosi wyłącznie człon `SKILL.md` z `NO`.
+      NIE podnosi statusu zbiorczego `ACTIVE LOCAL` na `YES`** — oś definiuje ten
+      wiersz jako „czy jest faktycznie wywoływana przez narzędzie", a rejestru
+      nie wywołuje żadne narzędzie i **nikt nie mierzy**, czy sesje go wołają.
+      `YES` oparty na tym, że dwa dokumenty tak każą, byłby dokładnie tym
+      przeszacowaniem, przed którym broni się §F.
+      `SKILL.md` jest plikiem sterującym AI wg `CLAUDE.md` punkt 5 — własna
+      bramka przed zapisem treści i **obaj** reviewerzy.
+      Świadomie **nie** proponujemy strażnika w teście: test czytający prozę
+      `SKILL.md` wniósłby do `tests/` wiedzę o brzmieniu pliku sterującego —
+      ta sama klasa sprzężenia, którą projekt odrzucił przy liczbie asercji w §E.
 
 ```
 QR-B  GLOBAL TASK / WORKTREE COORDINATION
@@ -1217,7 +1256,15 @@ Przed każdym deployem jawnie wykluczyć:
   od `QR-A` usunięte z `HEAD`, ale wykluczenie zostaje: wracają przy checkoucie
   starszej rewizji
 - **`scripts/githooks/`** — narzędzia stacji roboczej, na hostingu bezużyteczne
-- **`tests/`**, w tym `tests/githooks_layer1_test.sh`
+- **`scripts/registry/`** — jw.; narzędzie stacji roboczej. Dodane `2026-08-29`
+  wraz z `QR-B`. `scripts/` jest katalogiem wdrażanym **selektywnie**
+  (`scripts/cron/reconcile_*_apply.sh` są na hostingu), więc bez tego wpisu
+  domyślnym skutkiem rekurencyjnego uploadu jest wgranie `task_registry.sh`.
+  Waga nie bierze się z tego, że skrypt „coś zrobi" — na hostingu nie ma repo,
+  więc padnie na `git rev-parse`. Bierze się stąd, że dowodem po incydencie
+  `2026-08-16` było **zero plików `.php`/`.sh`/`.phar` w katalogu domowym**,
+  a ten katalog cicho dokłada `.sh` do zbioru domyślnie wysyłanego
+- **`tests/`**, w tym `tests/githooks_layer1_test.sh` i `tests/task_registry_test.sh`
 
 Osobno **`deploy/`**: to katalog ŹRÓDEŁ, a nie treści do wgrania pod tą nazwą.
 `deploy/logs-deny.htaccess` instaluje się **jako `logs/.htaccess`**, nie jako

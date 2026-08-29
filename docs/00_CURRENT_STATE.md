@@ -6,7 +6,7 @@ Solarli — system sprzedażowo-integracyjny dla dropshippingu w fotowoltaice.
 
 ## Ostatnia aktualizacja
 
-`2026-08-25`
+`2026-08-29`
 
 ---
 
@@ -797,7 +797,154 @@ a `--no-verify` nadal omija.
 
 Punkty `4`, `5` i `6` należą do `QR-B`..`QR-E` i `QR-A` ich nie dotknęło.
 
+> **Doprecyzowane `2026-08-29` po zamknięciu `QR-B`:** zdanie wyżej opisuje
+> przedział kolejki, nie przypisanie. Właściwym adresem punktów `4`, `5` i `6`
+> są `QR-D` i `QR-E` — **`QR-B` nie dotknęło żadnego z nich** i samo również
+> nie odhacza niczego z punktu 9a. Patrz sekcja `F`.
+
 **Punktu 9a nie wolno odhaczyć na podstawie Layer 1.**
+
+---
+
+## F. Global Task Registry — QR-B
+
+`zweryfikowano: 2026-08-29` — stempel dotyczy **lokalnego narzędzia i repo**,
+nie bazy ani hostingu (oba `BLOCKED`, patrz sekcja A).
+
+Rejestr deklaracji tasków, wspólny dla wszystkich worktree jednego repozytorium.
+Źródło: `scripts/registry/task_registry.sh` (commit `6a6763a`, `2026-08-28`).
+Dane: `$GIT_COMMON_DIR/solarli-task-registry/` — **niewersjonowane celowo**,
+to stan stacji, nie treść repo.
+
+### Status
+
+```
+SOURCE VERSIONED       YES      scripts/registry/task_registry.sh
+                                tests/task_registry_test.sh
+
+INSTALLED LOCAL        YES      katalog rejestru istnieje w common-dir;
+                                powstaje sam przy pierwszym zapisie —
+                                nie ma osobnego instalatora
+
+ACTIVE LOCAL — UWAGA: os definiuje ten wiersz jako "czy jest faktycznie
+wywolywana przez narzedzie". Rejestru NIE WYWOLUJE zadne narzedzie — jest
+tylko obowiazek tekstowy. Dlatego wiersz opisuje ZAPIS obowiazku, a nie
+pomiar wywolan, i ma dwa punkty wejscia o ROZNYM dowodzie:
+  CLAUDE.md punkt 2    YES      obowiazek `list` + `register` ZAPISANY
+                                w pre-flight. NIE zmierzono, czy sesje
+                                go wykonuja
+  SKILL.md             NO       ZERO trafien na `rejestr|registry|register`
+                                w CALYM pliku, nie tylko w sekcji 3; sesja
+                                prowadzona samym skillem go nie dotknie
+  status zbiorczy      PARTIAL  os LOCAL TOOLING, regula 3: przy DWOCH lukach
+                                dowodowych wlasciwa wartoscia jest PARTIAL,
+                                a status zbiorczy nie moze byc mocniejszy niz
+                                najslabszy czlon. Luki: SKILL.md = NO oraz
+                                BRAK POMIARU wywolan po stronie CLAUDE.md
+
+TESTED                 YES      sh tests/task_registry_test.sh -> PASS
+                                (`zweryfikowano: 2026-08-29`)
+                                Liczby asercji swiadomie NIE zapisujemy —
+                                ta sama decyzja co otwarta pozycja QR-A
+                                dla sekcji E: liczba nie mowi nic
+                                o pokryciu i starzeje sie niezauwazona
+
+FINAL REVIEW           PASS     4 reviewerow, 2026-08-29: code, test,
+                                architecture, security.
+                                Dotyczy TRESCI narzedzia i zapisu statusu,
+                                NIE stanu koordynacji miedzy sesjami.
+                                Przebieg rund NIE jest tu zapisywany —
+                                wiersz opowiadajacy wlasna historie review
+                                powstaje przed koncem ostatniej rundy,
+                                wiec starzeje sie z kazda nastepna.
+                                Przebieg zyje w tresci commita
+```
+
+> **Tabela opisuje stan, który utrwala commit niosący ten wpis.** Przed tym
+> commitem wartość `FINAL REVIEW` nie ma desygnatu — tak samo jak przy `QR-A`.
+
+Commit `6a6763a` niosący implementację **jest przodkiem `origin/feat/allegro-v2-322024`**
+(`zweryfikowano: 2026-08-29`). Zapisane jawnie, bo pominięcie stanu zdalnego przy
+`QR-A` kosztowało osobną korektę — patrz `docs/06`, pozycja `5`.
+
+**Stan zapisu tej sekcji — dwie różne osie, nie mieszać** (`CLAUDE.md` §9):
+
+```
+implementacja QR-B (6a6763a)   PUSHED — przodek origin/feat/allegro-v2-322024
+ten wpis statusowy (sekcja F)  LOCAL, NIEZACOMMITOWANY na dzien 2026-08-29
+```
+
+Bez tego rozdzielenia zestawienie „`6a6763a` jest na `origin`" obok
+„`FINAL REVIEW PASS`" czyta się jako „całość wypchnięta i zreviewowana".
+Zreviewowany jest **wpis**, wypchnięta jest **implementacja**.
+
+`DEPLOYED` nie dotyczy tu niczego, ale **z dwóch różnych powodów, o różnej sile**:
+
+```
+.claude/  docs/  scripts/registry/   sa na liscie wykluczen deployu
+                                     — REGULA, patrz docs/06
+dane rejestru w katalogu Gita        `.git/` NIE JEST na tej liscie
+                                     — jedyna ochrona jest DYSCYPLINA
+                                     operatora przy recznym uploadzie
+```
+
+**Nie wolno tego skrócić do „na hosting nie trafia nic z tej warstwy".**
+Dla skryptu to prawda oparta na regule; dla danych rejestru to prawda oparta
+wyłącznie na tym, że nikt ich dotąd nie wgrał. Wpis `scripts/registry/`
+na liście wykluczeń dodano **tą samą zmianą** — przedtem rekurencyjny upload
+zabrałby `task_registry.sh` domyślnie.
+
+### Co QR-B daje, a czego NIE daje
+
+DoD z `docs/06` brzmi: *rejestr widoczny ze wszystkich worktree* oraz *sesja ma
+moc ustalić, co robią pozostałe*. **Oba człony są spełnione w zakresie
+DEKLARACJI** — `list` zwraca stan **zadeklarowany** przez inne sesje, bez
+historii rozmowy.
+
+**Kwalifikator „w zakresie deklaracji" jest częścią twierdzenia, nie ozdobą.**
+Drugi człon działa wyłącznie dla sesji, które **się zarejestrowały**. Sesja
+niezarejestrowana jest dla rejestru niewidzialna, a nic rejestracji nie wymusza.
+To wystarcza do uznania `QR-B` za wykonane, bo mechanizm był wybierany świadomie
+jako rejestr deklaracji, a egzekwowanie przypisano do `QR-C`/`QR-D`/`QR-E`.
+
+**`REGISTRY EXISTS` NIE ZNACZY `SESJE SIĘ REJESTRUJĄ`.** To ta sama klasa co
+`SOURCE VERSIONED = YES` przy Layer 1: nic nie wymusza rejestracji i nic nie
+sprawdza, czy wpis odpowiada rzeczywistości. To rejestr **deklaracji**, nie
+detektor faktów.
+
+**Pusty rejestr ani brak wiersza `WRITE` NIE JEST dowodem, że nikt nie pisze.**
+`CLAUDE.md` punkt 3 nadal wymaga **dwóch osobnych pytań** do operatora, a nocny
+writer na hostingu nie ma ani sesji, ani repozytorium i nigdy się tu nie pojawi.
+
+Poza zakresem QR-B, jawnie: wykrywanie kolizji i nieaktualnej bazy (`QR-C`),
+serializacja writerów (`QR-D`), kontrola review (`QR-E`).
+
+### Zakres dowodu na „wszystkie worktree"
+
+Współdzielenie przez `git common-dir` — w tym worktree w **detached HEAD** —
+jest potwierdzone **testem** w repozytorium tymczasowym z trzema worktree,
+a nie pomiarem na stacji. Powód jest faktyczny: `2026-08-29` prawdziwe repo ma
+**jeden** worktree, więc nie ma na nim czego porównywać.
+
+> **Rozjazd odnotowany, NIEROZSTRZYGANY tym wpisem:** sekcja `E` mówi o `5`
+> worktree (`2026-08-26`), a `docs/06` `F-1` opisuje cztery z własną warstwą
+> `settings.local.json`. `git worktree list` zwraca dziś wyłącznie `SolarLi`,
+> `.git/worktrees` nie istnieje. Dotyczy to zapisów `QR-A` i `F-1`, nie
+> statusu `QR-B`. **Nie poprawiać tego przy okazji innej pracy.**
+
+**Konsekwencja dla samego `QR-B`, nie tylko dla `QR-A`: worktree ≠ klon.**
+Wspólny rejestr wymaga worktree **tego samego repozytorium**. Osobny klon ma
+własny katalog Gita, więc i własny, **oddzielny** rejestr. Jeżeli brakujące
+kopie robocze wrócą jako klony zamiast worktree, rejestr po cichu się podzieli
+dokładnie tam, gdzie koordynacja jest potrzebna — a `list` nie powie o tym ani
+słowa, bo w swoim katalogu zobaczy komplet.
+
+**Utrata katalogu Gita = utrata całego stanu koordynacji**, po cichu i bez śladu
+w historii. Świeży klon zaczyna od pustego rejestru.
+
+**`QR-B` nie odhacza żadnego punktu z `CLAUDE.md` 9a.** Punkty `4`, `5` i `6`
+należą do `QR-D` i `QR-E`; brzmienie punktu `5` (one-DB/API-writer) jest przez
+nagłówek skryptu jawnie odrzucone jako zastosowanie tej lokalizacji.
 
 ---
 

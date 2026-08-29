@@ -35,14 +35,18 @@
 # ktora sie nie zarejestruje, jest dla rejestru niewidzialna. To jest rejestr
 # DEKLARACJI, nie detektor faktow.
 #
-# CO WIECEJ — I TO JEST OTWARTA POLOWA QR-B: na dzien powstania tego pliku
-# ZADEN plik sterujacy nie kaze sesji sie zarejestrowac. `CLAUDE.md` punkt 2
-# (pre-flight) ani `.claude/skills/solarli-task/SKILL.md` sekcja 3 nie wspominaja
-# rejestru. Dopoki to sie nie zmieni, rejestr bedzie pusty i nie zmieni niczego.
-# Dopisanie tego obowiazku to zmiana pliku sterujacego AI — osobny HUMAN_GATE
-# i obaj reviewerzy. To jest ta sama klasa co w QR-A: "SOURCE VERSIONED = YES"
-# nie znaczylo "CHRONIONE", a tutaj "REGISTRY EXISTS" nie znaczy
-# "SESJE SIE REJESTRUJA".
+# CO WIECEJ: `CLAUDE.md` punkt 2 (pre-flight) WYMAGA dzis od sesji `list` oraz
+# rejestracji wlasnego taska — ten obowiazek ISTNIEJE i jest zrodlem kanonicznym.
+# NIE POWTARZA GO natomiast `.claude/skills/solarli-task/SKILL.md` — zero
+# trafien na `rejestr|registry|register` w CALYM pliku, nie tylko w sekcji 3,
+# wiec sesja prowadzona samym skillem rejestru nie dotknie. TA POLOWA POZOSTAJE
+# OTWARTA; dopisanie obowiazku do SKILL.md to zmiana pliku sterujacego AI —
+# osobny HUMAN_GATE i obaj reviewerzy.
+#
+# Obowiazek zapisany w pliku sterujacym to NADAL NIE jest egzekwowanie: nic nie
+# sprawdza, czy sesja go wykonala. To ta sama klasa co w QR-A — "SOURCE
+# VERSIONED = YES" nie znaczylo "CHRONIONE", a tutaj "REGISTRY EXISTS" plus
+# "CLAUDE.md WYMAGA" nadal nie znaczy "SESJE SIE REJESTRUJA".
 #
 # NIE WYKRYWA KOLIZJI zakresow ani nieaktualnej bazy — to jest QR-C.
 # NIE SERIALIZUJE writerow do bazy ani API — to jest QR-D.
@@ -83,7 +87,7 @@
 # pola wymaga PODBICIA `FORMAT`. Inaczej negocjacja wersji opisana nizej jest
 # fikcja: starszy skrypt z innej galezi dostalby wpis z polem, ktorego nie zna,
 # albo bez pola, ktorego wymaga, i zglosilby to jako blad wartosci zamiast jako
-# roznice wersji. Ta reguła musi byc zapisana TERAZ, bo po pierwszym commicie
+# roznice wersji. Ta regula musi byc zapisana TERAZ, bo po pierwszym commicie
 # starsza wersja zaczyna istniec na galeziach i jest za pozno.
 #
 # ================= ZNACZENIE POL =========================================
