@@ -1121,13 +1121,35 @@ FINAL REVIEW           PASS     code, test, architecture, security —
 **Stan zapisu — dwie osie, nie mieszać** (`CLAUDE.md` §9):
 
 ```
-implementacja QR-C    LOCAL, NIEZACOMMITOWANA na dzien 2026-08-31
-ten wpis statusowy    LOCAL, NIEZACOMMITOWANY na dzien 2026-08-31
+implementacja QR-C   commit 530372c880f7a3ce9291d014956ad6337ecbff22
+wpis statusowy (§G)  TEN SAM commit — docs/00 i docs/06 sa jego czescia
+PUSHED               pomiar 2026-08-31: HEAD galezi feat/allegro-v2-322024
+                     ORAZ upstream origin/feat/allegro-v2-322024 wskazywaly
+                     530372c
+NIE MERGED           pomiar 2026-08-31: 530372c nie byl przodkiem zadnej
+                     innej galezi
+DEPLOYED             NIE DOTYCZY — scripts/registry/, tests/ i docs/ sa na
+                     liscie wykluczen deployu w docs/06. To REGULA wykluczenia,
+                     NIE pomiar hostingu
 ```
 
+Pomiar `PUSHED` i `NIE MERGED`: `git rev-parse HEAD` oraz `@{u}` dawały tę samą
+wartość, a `git branch -a --contains 530372c` zwracał wyłącznie
+`feat/allegro-v2-322024` i jej ref zdalny.
+
+`MERGED` i `DEPLOYED` **nie wynikają z `PUSHED`** — `CLAUDE.md` §9 mówi wprost,
+że to niezależne osie, a nie drabina.
+
 Obie osie są tu **zgodne**, co jest różnicą wobec `QR-B`, gdzie implementacja
-była już `PUSHED`, a wpis nie. `DEPLOYED` nie dotyczy: `scripts/registry/`
-i `tests/` są na liście wykluczeń deployu w `docs/06`.
+była już `PUSHED`, a wpis nie: tam rozjazd był realny, tu jeden commit niesie
+oba.
+
+**Korekta rozjazdu — zapis historyczny.** Wersja §G zawarta w `530372c`
+orzekała o obu osiach `LOCAL, NIEZACOMMITOWANA`, co ten sam commit
+natychmiast unieważnił: `docs/00` i `docs/06` były jego częścią. Blok powyżej
+zdejmuje ten rozjazd i **celowo nie orzeka o stanie zapisu samego siebie** —
+zdanie o własnym commicie starzeje się w chwili tego commita, co było dokładną
+przyczyną tamtego rozjazdu.
 
 ### Model stale-base — cztery reguły, żadna nie porównuje na równość
 
@@ -1308,12 +1330,17 @@ a `NONE` było wg gramatyki **legalną ścieżką**, więc zbiór akceptowanych
 wartości faktycznie się skurczył. To jest zmiana kontraktu, tyle że
 mikroskopijna i fail-closed.
 
-Właściwy powód: **`format: 2` nigdy nie został zacommitowany ani wydany.**
-Cały `QR-C` jest lokalny, więc poza tą stacją nie istnieje ani jeden wpis
-`format: 2`, a wszystkie wpisy w rejestrze stacji używają `none` małymi
-literami (zmierzone). Zawężenie formatu **przed jego pierwszym wydaniem** nie
-jest zdarzeniem kompatybilnościowym — nie ma czego zepsuć. Gdyby `format: 2`
-był już wydany, ta sama zmiana wymagałaby `FORMAT 3`.
+Właściwy powód: **w chwili zawężania `format: 2` nie był jeszcze
+zacommitowany ani wydany.** Cały `QR-C` był wtedy lokalny, więc poza tą stacją
+nie istniał ani jeden wpis `format: 2`, a wszystkie wpisy w rejestrze stacji
+używały `none` małymi literami (zmierzone). Zawężenie formatu **przed jego
+pierwszym wydaniem** nie jest zdarzeniem kompatybilnościowym — nie było czego
+zepsuć. Gdyby `format: 2` był wtedy już wydany, ta sama zmiana wymagałaby
+`FORMAT 3`.
+
+**Od `530372c` `format: 2` JEST wydany.** Ten akapit uzasadnia decyzję podjętą
+wcześniej i **nie jest zgodą na kolejne zawężenie bez podbicia `FORMAT`** —
+warunek, na którym stał, przestał obowiązywać wraz z tym commitem.
 
 > **`format: 1` to nie tylko wpisy stare — gałęzie sprzed QR-C nadal takie
 > PRODUKUJĄ.** Dane rejestru są wspólne dla wszystkich worktree, ale skrypt
