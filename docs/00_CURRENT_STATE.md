@@ -6,7 +6,7 @@ Solarli — system sprzedażowo-integracyjny dla dropshippingu w fotowoltaice.
 
 ## Ostatnia aktualizacja
 
-`2026-08-29`
+`2026-08-31`
 
 ---
 
@@ -945,6 +945,485 @@ w historii. Świeży klon zaczyna od pustego rejestru.
 **`QR-B` nie odhacza żadnego punktu z `CLAUDE.md` 9a.** Punkty `4`, `5` i `6`
 należą do `QR-D` i `QR-E`; brzmienie punktu `5` (one-DB/API-writer) jest przez
 nagłówek skryptu jawnie odrzucone jako zastosowanie tej lokalizacji.
+
+---
+
+## G. Stale-base + collision guard — QR-C
+
+`zweryfikowano: 2026-08-31` — stempel dotyczy **lokalnego narzędzia i repo**,
+nie bazy ani hostingu (oba `BLOCKED`, patrz sekcja A).
+
+Pierwszy konsument rejestru z `QR-B`. Do `QR-C` pole `approved_base` było
+zapisywane i **przez nikogo nieczytane** — zmierzone greppem po całym repo:
+zero wywołań `git merge-base --is-ancestor` poza artefaktem retro-audytu.
+
+Źródło: `scripts/registry/task_guard.sh` (nowy), zmiana w
+`scripts/registry/task_registry.sh` (`FORMAT 2` + gramatyka ścieżkowa),
+`tests/task_guard_test.sh` (nowy), `tests/task_registry_test.sh` (rozszerzony).
+
+### Status
+
+```
+SOURCE VERSIONED       YES      scripts/registry/task_guard.sh
+                                scripts/registry/task_registry.sh
+                                tests/task_guard_test.sh
+                                tests/task_registry_test.sh
+
+INSTALLED LOCAL        PARTIAL  katalog rejestru istnieje i dziala;
+                                `canonical_ref` zainicjalizowany 2026-08-30.
+                                PARTIAL, bo `canonical_ref` jest plikiem
+                                RECZNYM w katalogu Gita — nie ma instalatora
+                                i nie powstaje sam. Swiezy klon zaczyna
+                                BEZ niego, a guard wtedy ODMAWIA (fail-closed)
+
+ACTIVE LOCAL — os definiuje ten wiersz jako "czy jest faktycznie wywolywana
+przez narzedzie". Guarda NIE WYWOLUJE nic i — w odroznieniu od QR-B — zaden
+plik sterujacy nawet nie KAZE go wolac:
+  CLAUDE.md punkt 2    NO       pre-flight wymaga `list` i `register`,
+                                NIE wymaga `task_guard.sh check`
+  SKILL.md             NO       zero trafien na `task_guard` w calym pliku.
+                                Slowo `guard` wystepuje DWA razy, ale w sensie
+                                ogolnym ("usuniecie kodu, guardu, walidacji") —
+                                zadne z nich nie jest obowiazkiem wywolania.
+                                Wczesniejszy zapis mowil "zero trafien na
+                                `guard`" i byl PO PROSTU NIEPRAWDZIWY: wniosek
+                                sie nie zmienia, ale pomiar podany na jego
+                                poparcie nie odtwarzal sie
+                                (to ta sama luka co przy QR-B)
+  hook / automat       NO       swiadomie — patrz "Czego QR-C NIE daje"
+  status zbiorczy      NO       nie `PARTIAL`: przy QR-B jeden czlon byl
+                                `YES` (obowiazek zapisany w CLAUDE.md).
+                                Tutaj KAZDY czlon jest `NO`, wiec `PARTIAL`
+                                byloby zawyzeniem
+
+TESTED                 YES      sh tests/task_guard_test.sh          -> PASS
+                                sh tests/task_registry_test.sh       -> PASS
+                                POWLOKA=dash oba                     -> PASS
+                                regresja Layer 1 i --verify           -> PASS
+                                (`zweryfikowano: 2026-08-31`)
+                                STEMPEL OBEJMUJE sceny T-B1h..T-B1l —
+                                przebieg z 2026-08-30 powstal PRZED nimi,
+                                wiec nie mogl ich certyfikowac. Data jest
+                                tu trescia, nie formalnoscia: caly rezim
+                                dowodowy tego pliku stoi na tym, ze
+                                `zweryfikowano:` wskazuje przebieg, ktory
+                                FAKTYCZNIE objal opisywana tresc
+                                Liczby asercji swiadomie NIE zapisujemy —
+                                ta sama decyzja co przy QR-A i QR-B
+
+FINAL REVIEW           PASS     code, test, architecture, security —
+                                2026-08-30/31. Dotyczy TRESCI narzedzia
+                                i zapisu statusu, NIE stanu koordynacji
+                                miedzy sesjami.
+
+                                PRZEBIEGU RUND TU NIE ZAPISUJEMY — wiersz
+                                opowiadajacy wlasna historie review powstaje
+                                przed koncem ostatniej rundy, wiec starzeje sie
+                                z kazda nastepna. Ta sama decyzja co w §F przy
+                                QR-B; poprzednia wersja tego wiersza ja porzucila
+                                i natychmiast sie na tym przewrocila, orzekajac
+                                o "trzeciej rundzie", ktora wlasnie trwala.
+                                Przebieg zyje w tresci commita.
+
+                                `security-reviewer` ZOSTAL uruchomiony i jest
+                                to WLASNA DECYZJA prowadzacego, NIE wymog
+                                macierzy: `CLAUDE.md` punkt 5 zada go dla
+                                plikow sterujacych AI, a `scripts/registry/`,
+                                `tests/`, `docs/00` i `docs/06` na tej liscie
+                                NIE SA. Powodem uruchomienia bylo utwardzanie
+                                sciezki podatnej na wstrzykniecie polecenia.
+                                Decyzja sie oplacila: znalazl pozycje, ktorej
+                                pozostali trzej nie mieli powodu szukac —
+                                recepta `R1` podpowiadala operatorowi
+                                polecenie SAMO-ZATWIERDZAJACE baze.
+
+                                ZAKRES DOWODU — co ten wiersz obejmuje,
+                                a czego NIE:
+
+                                OBEJMUJE: kazdy z czterech reviewerow widzial
+                                komplet szesciu plikow. Brak regresji
+                                w porownywaniu sciezek potwierdzily DWA
+                                niezalezne pomiary — code-review 20
+                                scenariuszami pod `sh` i `dash`, test-review
+                                mutacjami na kopii. NIE jest to potwierdzenie
+                                "wszystkich trzech": architecture-review tej
+                                wlasnosci nie mierzyl i nie mial takiego
+                                mandatu.
+
+                                NIE OBEJMUJE: poprawki wykonane po OSTATNIEJ
+                                rundzie review nie maja opinii reviewera.
+                                Ich pokryciem sa testy (mutacje zmierzone
+                                przez prowadzacego) i lint. Limit dwoch cykli
+                                poprawek jest regula `SKILL.md` sekcja 8.
+
+                                RUNDA 2026-08-31 (QR-C FINAL RECOVERY) —
+                                osobna sesja, wlasne dwa cykle. Wszyscy
+                                czterej reviewerzy widzieli poprawke
+                                `R1 BASE_JEST_REFEM` wraz ze scenami
+                                T-B1h..T-B1l. Zdanie "poprawki po ostatniej
+                                rundzie nie maja opinii reviewera" opisuje
+                                wiec stan SPRZED tej rundy i NIE dotyczy
+                                domkniecia hex-refa. Zapisane wprost, bo
+                                pozostawione bez kwalifikatora bylo juz
+                                nieprawdziwe w chwili commita.
+
+                                ZNALEZIONE PRZEZ REVIEW I NAPRAWIONE:
+                                (runda 2026-08-31) komentarz DYSKRYMINATORA
+                                opisywal mechanizm NIEPRAWDZIWIE — hex spoza
+                                repozytorium nie zwraca pustki, tylko echuje
+                                argument kodem 128, wiec oslona
+                                `|| _base_ref=""` jest NOSNA, a nie
+                                redundantna; pomoc guarda twierdzila
+                                "R1 approved_base rozwiazuje sie do commita",
+                                choc galaz hex WLASNIE sie rozwiazuje i mimo
+                                to jest blokowana; naglowek
+                                `sprawdz_object_id` przedstawial sie jako
+                                cala kontrola zakotwiczenia, choc jest jej
+                                POLOWA; stemple `zweryfikowano:` byly o dobe
+                                starsze niz opisywana tresc.
+                                (rundy wczesniejsze) recepta `R1` podpowiadala
+                                `--approved-base $(git rev-parse HEAD)`,
+                                czyli polecenie zakotwiczajace jako
+                                "zatwierdzona" baze, na ktorej worker akurat
+                                stoi — po jego wykonaniu R1 i R2 milkna
+                                na zawsze BEZ zatwierdzenia koordynatora;
+                                wartosc z rejestru trafiala w srodek `$( )`
+                                w recepcie przeznaczonej do WYKONANIA;
+                                ostrzezenie o martwocie R3 znikalo przy
+                                `canonical_ref` w postaci `refs/heads/<galaz>`;
+                                `NONE`/`None` przechodzilo jako sciezka
+                                i dawalo falszywa kolizje na slowie `none`;
+                                oslona `tr` cwiczyla 2 litery z 26 i pomijala
+                                drugi kierunek uzywany przez `sprawdz_id`.
+
+                                POKRYCIE TESTOWE UZUPELNIONE: `element()`
+                                (oryginalna pisownia oraz indeks > 1),
+                                `bezpieczny()` na OBU strumieniach osobno,
+                                odczyt wpisu z CRLF, `none` w kazdej pisowni,
+                                `w_recepcie()` w obu kierunkach (placeholder
+                                dla ladunku ORAZ echo dla wartosci czystej),
+                                gałąź `refs/heads/<galaz>` ostrzezenia R3,
+                                oraz negatywne asercje na samo-zatwierdzenie
+                                w recepcie `R1`.
+
+                                KAZDA z tych pozycji byla wczesniej
+                                NIEPOKRYTA, co zmierzono MUTACJAMI: przed
+                                dopisaniem scen kazda mutacja przechodzila
+                                harness bez ani jednego FAIL, po dopisaniu
+                                kazda jest lapana. To jedyny dowod pokrycia,
+                                ktory tu uznajemy — liczba asercji nim NIE
+                                JEST i dlatego jej nie zapisujemy.
+```
+
+> **Tabela opisuje stan, który utrwala commit niosący ten wpis.** Przed tym
+> commitem `FINAL REVIEW` nie ma desygnatu — tak samo jak przy `QR-A` i `QR-B`.
+
+**Stan zapisu — dwie osie, nie mieszać** (`CLAUDE.md` §9):
+
+```
+implementacja QR-C    LOCAL, NIEZACOMMITOWANA na dzien 2026-08-31
+ten wpis statusowy    LOCAL, NIEZACOMMITOWANY na dzien 2026-08-31
+```
+
+Obie osie są tu **zgodne**, co jest różnicą wobec `QR-B`, gdzie implementacja
+była już `PUSHED`, a wpis nie. `DEPLOYED` nie dotyczy: `scripts/registry/`
+i `tests/` są na liście wykluczeń deployu w `docs/06`.
+
+### Model stale-base — cztery reguły, żadna nie porównuje na równość
+
+```
+R1  BASE_NIEZAKOTWICZONY  approved_base nie ma POSTACI identyfikatora commita
+R1  BASE_JEST_REFEM       approved_base ma postac hex, ale JEST NAZWA REFA
+R1  BASE_UNKNOWN          approved_base nie rozwiazuje sie do commita
+R2  BASE_REWRITTEN        approved_base NIE jest przodkiem HEAD
+R3  BASE_STALE            canonical_ref NIE jest przodkiem HEAD
+R4  BRANCH_DRIFT          faktyczna galaz != zadeklarowana (albo DETACHED)
+```
+
+**Kontrola postaci `approved_base` NIE jest formalnością — bez niej `R2` nie
+mierzy niczego.** Zmierzone w review: `--approved-base master` oraz
+`--approved-base HEAD` dawały `R1/R2 OK` po dowolnej liczbie kolejnych
+commitów, bo ruchomy ref rozwiązuje się za każdym razem na nowo, a pytanie
+„czy `X` jest przodkiem `X`" jest tautologią. `HEAD` jest przy tym najbardziej
+naturalną rzeczą do wpisania w pre-flight, więc nie chodzi o złośliwość.
+Guard wymaga identyfikatora obiektu (`7`–`40` znaków hex) i drukuje
+**zadeklarowaną** wartość obok rozwiązanej — sam rozwiązany SHA czytał się
+jak dowód, że zatwierdzono konkretny commit.
+
+**Sama postać hex NIE wystarcza — i to była dziura, nie doprecyzowanie.**
+Gałąź albo tag o nazwie złożonej z samych znaków hex (`deadbeef`) przechodził
+kontrolę postaci, a `rev-parse` rozwiązywał wtedy **ref**, nie obiekt — czyli
+dokładnie ta sama tautologia `R2`, przed którą broni akapit wyżej, tyle że
+w przebraniu. **Skutek zmierzony był szerszy niż sam `R2`:** przy `canonical_ref`
+wskazującym gałąź roboczą (a więc gdy `R3` jest martwe) taki wpis zostawiał
+`R1`, `R2`, `R3` **i** `R4` przechodzące bez końca — gałąź przesuwana kolejnymi
+commitami, a guard za każdym razem `BRAK PRZESZKOD` kodem `0`, rozwiązując
+„zatwierdzoną bazę" na inny commit.
+
+Domknięte `2026-08-31` (`R1 BASE_JEST_REFEM`): guard odrzuca wartość, dla której
+`git rev-parse --symbolic-full-name` **zakończone kodem `0`** zwraca niepusty
+wynik — ta komenda daje pustkę dla wartości rozwiązującej się do obiektu
+i pełną ścieżkę `refs/…` dla każdej nazwy refa. **Nie wnosi to nowej
+zależności** — guard używa tej samej komendy przy `canonical_ref`. Tag jest
+objęty tak samo jak gałąź (`refs/tags/…`), a nazwa **ambiwalentna** (gałąź
+nazwana dokładnie jak skrócony SHA) jest blokowana świadomie: nie zakotwicza
+jednoznacznie, a `rev-parse` i tak przedkłada nad nią ref.
+
+**Zastrzeżenie o kodzie wyjścia jest częścią mechanizmu, nie ostrożnością
+redakcyjną.** Zmierzone: dla wartości hex, która nie jest w repo ani refem,
+ani obiektem, komenda kończy się kodem `128` i **echuje argument na stdout**
+(`abcdefabcdef` → `rc=128`, `stdout=[abcdefabcdef]`). Osłona `|| _base_ref=""`
+w guardzie jest więc **nośna, nie redundantna**: bez niej taka wartość
+dostałaby klasę `BASE_JEST_REFEM` zamiast `BASE_UNKNOWN` — kierunek pozostałby
+fail-closed, ale komunikat kłamałby. Pilnuje tego scena `T-B1l`. Wyjątek
+bez wpływu na werdykt: wartość o **dokładnie** `40` znakach hex ma kształt
+pełnego SHA-1, więc kończy się kodem `0` z pustym wynikiem nawet dla obiektu
+nieistniejącego — i tak trafia w `BASE_UNKNOWN` przy `^{commit}`.
+
+Pokrycie zmierzone **mutacją**, nie liczbą asercji: po neutralizacji tej jednej
+kontroli sceny `T-B1h`/`T-B1i`/`T-B1j` zawodzą, a `T-B1i` wraca dokładnie
+kodem `0` — czyli odtwarza stan sprzed poprawki. Kontrole pozytywne (`T-B1k`:
+ten sam commit podany jako pełny i skrócony SHA) przechodzą w obu wariantach,
+więc sceny rozróżniają **ref od commita**, a nie „blokuje wszystko".
+`T-B1l` pilnuje, że hex spoza repozytorium nadal jest `BASE_UNKNOWN`,
+a nie został przejęty przez nową klasę.
+
+`task_registry.sh` nadal **przyjmie** `--approved-base master`. Powód **nie
+jest** taki, że kosztowałoby to kolejne podbicie `FORMAT` — `approved_base`
+od `QR-B` jest udokumentowany jako „zatwierdzony commit bazowy", więc kontrola
+postaci egzekwowałaby **istniejący** kontrakt, a nie zmieniała go. Ten argument
+przenosił się błędnie z pola `scope`, gdzie zmieniło się **znaczenie**.
+
+Prawdziwy powód: rejestr jest **generycznym magazynem deklaracji**, nie
+właścicielem polityki konsumenta. „Musi być zakotwiczonym identyfikatorem
+obiektu" to wymóg kontroli stale-base, a nie własność pola — inny przyszły
+konsument może legalnie przyjmować tag albo gałąź. Obowiązuje wzorzec przyjęty
+dla `format: 1`: rejestr zapisuje, **konsument odmawia**.
+
+> **Cena, której nie wolno przemilczeć.** `register` jest **obowiązkowy**
+> (`CLAUDE.md` punkt 2), a `check` nie jest wymagany przez nic
+> (`ACTIVE LOCAL = NO`). Kontrola stoi więc w punkcie, w którym sesja
+> najprawdopodobniej **nigdy nie spojrzy**, zamiast w tym jedynym, przez który
+> przechodzi na pewno. Do tego `list` **nie oznacza** takiego wpisu jako
+> niespójnego — inaczej niż przy złej gramatyce `scope` — więc jedyne
+> obowiązkowe narzędzie nie pokaże tego problemu nigdy. Pozycja otwarta
+> w `docs/06`; waga **nie jest** niska.
+
+**Brak fałszywych alarmów od własnych commitów jest tu konstrukcyjny, nie
+wynikiem strojenia.** Żadna reguła nie porównuje `approved_base` z `HEAD` na
+równość — a porównanie na równość było jedynym źródłem tej klasy błędu. Własny
+commit tylko wydłuża `HEAD` w przód i nigdy nie zrywa relacji „jest przodkiem".
+
+`R3` istnieje dlatego, że `R2` z definicji nie wykryje układu
+**canonical `A→B`, worker `A→W`**: commit `A` nadal jest przodkiem `W`, więc
+`R2` milczy, a worker pracuje na nieaktualnej bazie. Pokryte testem.
+
+`canonical_ref` jest **daną wejściową, nie domysłem**. Repo ma `main`,
+`origin/main` oraz kilkanaście gałęzi lokalnych, a `docs/06` (sekcja `QR-I`)
+wskazuje `feat/allegro-v2-322024` i **w tym samym akapicie nazywa tę nazwę
+mylącą**. Każdy wybór „po nazwie" byłby zgadywaniem, więc brak pliku
+`canonical_ref` jest **odmową**, nie wartością domyślną.
+
+> Dokładnej liczby gałęzi świadomie tu **nie zapisujemy**: zestarzeje się przy
+> pierwszym `git branch -d`, a nikt tego nie zauważy. Argument nie zależy od
+> liczby, tylko od tego, że kandydatów jest wielu i żaden nie wygrywa nazwą.
+
+Plik żyje w katalogu Gita, więc **dzieli los całego rejestru**: utrata `.git`
+kasuje go bez śladu w historii, a jedynym miejscem, z którego da się odtworzyć
+jego treść, jest `docs/06` sekcja `QR-I`. To nie to samo co „świeży klon
+startuje bez niego" — tam brak jest widoczny i fail-closed, tu chodzi
+o odtworzenie **właściwej wartości**.
+
+### Model kolizji
+
+Aktywność wprost ze słownika `QR-B`: `CLAIMED` / `RUNNING` / `PAUSED` blokują
+(`PAUSED` **musi** — inaczej wstrzymany task traci zakres), `RELEASED` nie.
+
+Porównanie liczone na **sumie** `scope ∪ shared_files` obu wpisów. Suma jest
+nadzbiorem trzech osobnych reguł (`scope×scope`, `scope×shared`,
+`shared×shared`), a dodatkowo łapie wpis **niepoprawny**, który wsadził plik
+z listy `CLAUDE.md` 1a do `scope` — trzy osobne reguły właśnie ten przypadek
+by przepuściły.
+
+Prefiks jest **katalogowy, nie tekstowy**: `cron` koliduje z `cron/x.php`, ale
+`cron/x.php` nie koliduje z `cron/x.php.bak`, a `cron` nie koliduje
+z `cronjobs/y.php`.
+
+Porównanie ścieżek jest **nieczułe na wielkość liter**. Stacja jest windowsowa,
+więc `Docs/x.md` i `docs/x.md` to jeden plik — bez tej normalizacji dwa taski
+deklarujące go różną pisownią dostawały „zakres rozłączny". Cena: na systemie
+plików rozróżniającym wielkość liter guard zgłosi kolizję, której nie ma.
+Kierunek wybrany świadomie — nadmiarowa blokada jest odwracalna rozmową,
+przeoczona kolizja na wspólnym pliku nie jest.
+
+Normalizacja idzie **raz na całą listę**, nie na każdą porównywaną parę.
+Pierwsza wersja forkowała `tr` w najgłębszej pętli i review to zmierzył:
+`6` wpisów × `12` ścieżek szło **167 s**. Narzędzie, którego nic nie wymusza,
+a które chodzi minuty, po prostu nie byłoby wołane — ryzyko **adopcyjne**,
+nie poprawnościowe, ale ze skutkiem takim samym: `QR-C` odhaczone jako
+wykonane i martwe. Po poprawce ten sam scenariusz: **14 s**, czyli szybciej
+także niż stan sprzed wprowadzenia nieczułości na wielkość liter (`36 s`).
+
+**Przyczyna, dla której `14 s` jest szybsze od `36 s`, NIE ZOSTAŁA ustalona.**
+Wcześniejsze brzmienie tłumaczyło to tym, że „porównanie prefiksów nie forkuje
+już wcale" — a to nie jest wyjaśnienie: wariant `36 s` nie miał `tr` w ogóle,
+więc też nie forkował. Zdanie usunięte, bo pozorne wyjaśnienie jest gorsze
+niż jego brak.
+
+**Te trzy liczby są pomiarem JEDNORAZOWYM i celowo nie noszą stempla
+`zweryfikowano:`.** Nic w repo ich nie odtwarza — harness nie mierzy czasu.
+Skoro całe uzasadnienie przepisania było **adopcyjne** („narzędzie chodzące
+minuty nie będzie wołane"), regresja wydajności jest tu regresją funkcjonalną
+i jest dziś **niewykrywalna**. Pozycja otwarta w `docs/06`.
+
+**Ten sam `worktree` blokuje, ta sama `branch` tylko ostrzega.** To jest
+świadome zawężenie: `docs/06` mówi o kolizji **zakresu**, a gałąź zakresem nie
+jest. Wspólny worktree to natomiast wspólne drzewo robocze, indeks i `HEAD` —
+kolizja nośnika, niezależna od rozłączności zakresów.
+
+> **Asymetria, którą trzeba znać: `branch` jest mierzony, `worktree` nie.**
+> `R4` konfrontuje gałąź z rzeczywistością (`git symbolic-ref`), natomiast
+> reguła `K WORKTREE` porównuje **dwa zadeklarowane łańcuchy tekstu** — bez
+> słownika nazw i bez pomiaru. Literówka (`wt2` vs `wt-2`) po cichu wyłącza
+> jedyną twardą blokadę chroniącą przed wspólnym indeksem i `HEAD`.
+> Automatycznego wyprowadzenia krótkiej nazwy świadomie nie robimy: konwencja
+> jest ludzka (`allegro-v2` dla katalogu `SolarLi`), więc kod musiałby ją
+> zgadywać. Zdanie wyżej o „wspólnym drzewie roboczym" opisuje **rzeczywistość,
+> której reguła nie mierzy** — to ta sama klasa przeszacowania, co
+> `REGISTRY EXISTS ≠ SESJE SIĘ REJESTRUJĄ` w sekcji `F`.
+
+### FORMAT 2 — dlaczego był konieczny
+
+Porównanie zakresów wymaga, żeby `scope` był danymi, a nie prozą. To **zmiana
+znaczenia pola**, a polityka zapisana w nagłówku `QR-B` wymaga wtedy podbicia
+`FORMAT`. Nie obeszliśmy jej.
+
+Odczyt akceptuje `1` i `2`, więc **starych wpisów nie trzeba kasować**, żeby
+narzędzie ruszyło.
+
+**Zawężenie `format: 2` o słowo zarezerwowane `none` (każda pisownia) NIE
+wymagało `FORMAT 3`** — i powód jest mocniejszy niż „to tylko doprecyzowanie".
+Doprecyzowaniem to nie jest: literałem alternatywy było `none` małymi literami,
+a `NONE` było wg gramatyki **legalną ścieżką**, więc zbiór akceptowanych
+wartości faktycznie się skurczył. To jest zmiana kontraktu, tyle że
+mikroskopijna i fail-closed.
+
+Właściwy powód: **`format: 2` nigdy nie został zacommitowany ani wydany.**
+Cały `QR-C` jest lokalny, więc poza tą stacją nie istnieje ani jeden wpis
+`format: 2`, a wszystkie wpisy w rejestrze stacji używają `none` małymi
+literami (zmierzone). Zawężenie formatu **przed jego pierwszym wydaniem** nie
+jest zdarzeniem kompatybilnościowym — nie ma czego zepsuć. Gdyby `format: 2`
+był już wydany, ta sama zmiana wymagałaby `FORMAT 3`.
+
+> **`format: 1` to nie tylko wpisy stare — gałęzie sprzed QR-C nadal takie
+> PRODUKUJĄ.** Dane rejestru są wspólne dla wszystkich worktree, ale skrypt
+> żyje per gałąź. Dopóki QR-C nie jest wszędzie, każda sesja spoza tej gałęzi
+> rejestruje **nowy** wpis `format: 1`, a guard zablokuje go, jeśli jest
+> aktywny — i każe „zmigrować", czego autor ze swojej gałęzi zrobić nie może.
+> `SolarLi-readonly` w detached HEAD **nigdy nie dostanie nowszego skryptu
+> przez merge**. Ryzyko jest dziś zerowe (jeden worktree), ale strukturalne.
+>
+> **Koszt lustrzany, po stronie starej gałęzi:** sesja ze starym skryptem
+> zobaczy każdy wpis `format: 2` jako `?NIEOBSLUGIWANY-FORMAT`, a `list`
+> wyjdzie kodem `1` — czyli pre-flightowy krok z `CLAUDE.md` punkt 2 „zawiedzie".
+> **To NIE jest uszkodzony rejestr, tylko negocjacja wersji.** Odzysk jest
+> wbudowany: nazwa pliku w takim wierszu **jest** `task_id`, a `show` używa
+> `cat` bez parsowania, więc odczyt pojedynczego wpisu działa mimo rozjazdu.
+> Bez tego zdania pierwsza sesja, która to zobaczy, zacznie „naprawiać" rejestr.
+
+Kwalifikacja legacy (decyzja operatora z `2026-08-30`).
+**Ta tabela dotyczy wpisów CUDZYCH:**
+
+```
+format 1 + RELEASED                   IGNORE — nie rosci sobie zakresu
+format 1 + CLAIMED/RUNNING/PAUSED     BLOCK  — opisowego scope nie da sie
+                                              bezpiecznie porownac
+malformed / status nierozpoznany      BLOCK  — fail-closed
+```
+
+**Dla wpisu WŁASNEGO reguła jest węższa i bezwarunkowa: `format: 1` blokuje
+NIEZALEŻNIE od statusu**, także `RELEASED`. Powód: bez porównywalnego
+**własnego** zakresu cała reguła `K` jest bezprzedmiotowa — nie ma czego
+zestawiać z cudzymi wpisami. Zapisane wprost, bo sama tabela wyżej czytana
+w oderwaniu sugeruje wniosek odwrotny (`format 1 + RELEASED → IGNORE`)
+i sesja nie zrozumiałaby odmowy dla własnego, zwolnionego wpisu.
+
+`update` migruje wpis do `2` i wtedy wymusza gramatykę — cicha migracja
+zapisałaby jako „porównywalne" coś, czego porównać nie umiemy.
+
+### Czego QR-C NIE daje
+
+**`GUARD EXISTS` NIE ZNACZY `SESJE GO WOŁAJĄ`.** To ta sama klasa co
+`SOURCE VERSIONED = YES` przy Layer 1 i `REGISTRY EXISTS` przy `QR-B`. Tutaj
+jest nawet słabiej: `QR-B` miał przynajmniej obowiązek zapisany w `CLAUDE.md`
+punkt 2, a `QR-C` nie ma **żadnego** — dopisanie go to zmiana pliku sterującego
+AI, czyli osobna bramka i obaj reviewerzy. Pozycja otwarta w `docs/06`.
+
+**`check = 0` NIE DOWODZI, że nikt nie edytuje pliku** — dowodzi, że nikt tego
+nie **zadeklarował**. Guard wypisuje ten caveat przy każdym przebiegu
+zakończonym powodzeniem, wzorem `caveat_mode` z `QR-B`.
+
+**Reguła `K` NIE CZYTA pola `mode`.** Dwa taski `READ-ONLY` deklarujące ten sam
+plik dostaną `BLOKADA K ZAKRES`, mimo że `CLAUDE.md` punkt 3 mówi wprost:
+„Odczyty diagnostyczne w trakcie cudzego WRITE są dozwolone". Guard odmawia
+więc w układzie, który plik sterujący dopuszcza. Kierunek jest **świadomy**
+(fail-closed, spójny z resztą narzędzia), a semantyka `mode` należy do `QR-D` —
+ale nadmiarowość wobec kontraktu trzeba nazwać, a nie przemilczeć. Skutek jest
+dziś zerowy, bo `ACTIVE LOCAL = NO`. Pozycja otwarta w `docs/06`.
+
+**`check` drukuje ścieżki absolutne** — katalog rejestru przy każdym przebiegu,
+a `Popraw plik: …` przy błędzie `canonical_ref`. Na koncie, gdzie repo leży
+pod katalogiem domowym, wycieka też nazwa użytkownika. **Nie jest to regresja** —
+`list` z `QR-B` robi to samo — ale `check` jest **nową** powierzchnią wyjścia,
+przeznaczoną do wklejania do handoffu, więc obowiązuje przy niej redakcja
+z `CLAUDE.md` 1b.
+
+**`R3` jest dziś kontrolą martwą.** `canonical_ref` wskazuje
+`feat/allegro-v2-322024`, czyli gałąź, na której toczy się praca — wtedy
+canonical przesuwa się z każdym commitem i `R3` nie może zawieść. Guard mówi to
+głośno przy każdym przebiegu. Treść `R3` pojawi się dopiero w układzie
+`canonical → osobny worker`, a reguła procesu „w worktree bazy kanonicznej się
+nie implementuje" jest w `docs/06` jawnie **nierozstrzygnięta**. Dlatego guard
+**ostrzega, a nie blokuje** — blokowałby regułę, której projekt nie przyjął.
+
+**Guard nie wykonuje `git fetch`.** Przy `canonical_ref` będącym refem
+remote-tracking widzi stan z ostatniego fetchu i ostrzega o tym.
+
+**Gramatyka ścieżkowa jest kontrolą składniową i ma nazwaną granicę.**
+Zmierzone `2026-08-30` na wartościach z prawdziwego rejestru: wszystkie trzy
+wpisy sprzed `QR-C` są odrzucane (niosą nawias, średnik albo dwukropek), ale
+proza złożona z **samych gołych słów** przechodzi jako lista ścieżek — bo `cron`
+i `lib` są poprawnymi ścieżkami jednosegmentowymi i muszą nimi być.
+Heurystyki odróżniającej „słowo" od „nazwy pliku" świadomie nie dokładamy —
+każda byłaby arbitralna, a sprawdzanie istnienia ścieżki odbierałoby taskowi
+prawo do deklarowania pliku, który dopiero powstanie.
+
+**Dwa twierdzenia, których nie wolno skleić** — bo tylko pierwsze jest prawdziwe:
+
+```
+o PARSOWANIU podanych slow   fail-closed. "nie ruszam cron/" zostanie
+                             odczytane jako roszczenie do `nie`, `ruszam`
+                             ORAZ `cron/` — wiec za duzo, nie za malo
+o DEKLARACJI jako calosci    BRAK JAKIEJKOLWIEK GWARANCJI. Proza w rodzaju
+                             "generator v2" nie zawiera zadnego tokenu
+                             pokrywajacego `cron/allegro_generate_offer_v2.php`,
+                             wiec kolidujacy task PRZEJDZIE
+```
+
+Drugi wiersz nie jest wadą gramatyki — to granica modelu **deklaracyjnego**,
+nazwana już niżej („`scope` jest DEKLARACJĄ, nie pomiarem"). Ale zestawienie
+obu zdań w jednym akapicie sugerowałoby gwarancję mocniejszą, niż istnieje.
+
+Poza zakresem, jawnie: serializacja writerów (`QR-D`), kontrola review
+(`QR-E`), Layer 1 (nietknięty — regresja `118/0/1 SKIP` i `--verify` PASS).
+
+### Zakres dowodu
+
+Wielo-worktree i detached HEAD są potwierdzone **testem w repozytorium
+tymczasowym z trzema worktree**, nie pomiarem na stacji — `2026-08-30`
+prawdziwe repo ma nadal **jeden** worktree. To ten sam zakres dowodu co
+przy `QR-B` i ten sam odnotowany rozjazd z sekcją `E` (`5` worktree,
+`2026-08-26`), **nierozstrzygany tym wpisem**.
 
 ---
 

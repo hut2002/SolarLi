@@ -90,6 +90,25 @@
 # roznice wersji. Ta regula musi byc zapisana TERAZ, bo po pierwszym commicie
 # starsza wersja zaczyna istniec na galeziach i jest za pozno.
 #
+# `format: 2` (QR-C) — TA REGULA ZOSTALA WLASNIE ZASTOSOWANA, nie obeszlismy
+# jej. Pola `scope` i `shared_files` dostaly GRAMATYKE SCIEZKOWA (opis nizej),
+# czyli ZMIENILO SIE ICH ZNACZENIE: z opisu dla czlowieka na dane porownywalne
+# maszynowo. Zadne pole nie doszlo i zadne nie zniknelo.
+#
+# ODCZYT AKCEPTUJE `1` ORAZ `2` (`FORMATY_ODCZYT`), zapis idzie zawsze
+# w `FORMAT`. Dzieki temu wpisy sprzed QR-C pozostaja CZYTELNE dla `list`
+# i `show` i nie trzeba ich kasowac, zeby narzedzie dzialalo.
+#
+# CENA, KTORA TRZEBA ZNAC: `update` na wpisie `format: 1` MIGRUJE go do `2`,
+# wiec przechodzi przez pelna walidacje — wpis z free-form `scope` zostanie
+# ODRZUCONY, dopoki wolajacy nie poda `--scope` w nowej gramatyce. To jest
+# fail-closed i zamierzone: cicha migracja zapisalaby jako "porownywalne"
+# cos, czego porownac nie umiemy.
+#
+# KWALIFIKACJA WPISOW `format: 1` DLA GUARDA (QR-C) NIE MIESZKA TUTAJ —
+# rozstrzyga ja `scripts/registry/task_guard.sh`. To narzedzie nie zna pojecia
+# kolizji i nie wolno mu go tu dokladac.
+#
 # ================= ZNACZENIE POL =========================================
 # `status` opisuje STAN ROSZCZENIA SESJI, a NIE stan dostarczenia z `docs/00`.
 # Tokeny sa celowo INNE niz w slownikach `docs/00` i `docs/06` (`DONE`,
@@ -107,10 +126,15 @@
 #
 # `scope` a `shared_files` — to sa pola wejsciowe QR-C i musza znaczyc cos
 # rozlacznego, inaczej QR-C dostanie niejednoznaczne wejscie:
-#   scope         zakres WLASNY taska: pliki albo modul, ktore ta sesja zmienia
+#   scope         zakres WLASNY taska: pliki albo katalogi, ktore ta sesja zmienia
 #   shared_files  WYLACZNIE pliki z listy `CLAUDE.md` 1a (pliki sterujace AI,
 #                 docs/00, docs/06), do ktorych ta sesja rosci sobie prawo
 # Plik nalezacy do 1a idzie do `shared_files`, NIE do obu.
+#
+# OD `format: 2` OBA POLA MAJA TE SAMA GRAMATYKE (patrz `sprawdz_sciezki`):
+# liste sciezek rozdzielona spacja albo literal `none`. Roznica miedzy nimi
+# jest wylacznie ZNACZENIOWA, nie skladniowa — i to jest celowe, bo guard
+# porownuje sume obu zbiorow jednym mechanizmem zamiast trzema regulami.
 #
 # `worktree` to KROTKA NAZWA worktree (np. `allegro-v2`), NIE sciezka absolutna.
 # Sciezki absolutne sa w `CLAUDE.md` 1b jawnie klasa do redakcji.
@@ -152,7 +176,12 @@
 
 set -u
 
-FORMAT=1
+FORMAT=2
+# Formaty, ktore ta wersja potrafi ODCZYTAC. Zapis idzie zawsze w `FORMAT`.
+# Rozdzielenie jest istota negocjacji wersji: bez niego podbicie formatu
+# uczynilo by kazdy starszy wpis nieczytelnym dla `list`, czyli wylaczylo by
+# rejestr dokladnie w chwili, w ktorej mial zaczac sluzyc do czegos wiecej.
+FORMATY_ODCZYT="1 2"
 STATUSY_DOZWOLONE="CLAIMED RUNNING PAUSED RELEASED"
 TRYBY_DOZWOLONE="READ-ONLY WRITE"
 POLA="task_id owner approved_base worktree branch mode scope shared_files status dependencies"
@@ -197,9 +226,25 @@ uzycie() {
   mode:     READ-ONLY | WRITE                       (tryb z pre-flight;
             DEKLARACJA, nie serializacja — one-writer to QR-D)
   worktree: KROTKA NAZWA worktree, np. `allegro-v2`. NIE sciezka absolutna.
-  scope:    wlasny zakres taska (pliki albo modul, ktore ta sesja zmienia)
+  scope:    wlasny zakres taska: LISTA SCIEZEK rozdzielona spacja
+            albo literal `none`
   shared-files: WYLACZNIE pliki z listy CLAUDE.md 1a, do ktorych ta sesja
-            rosci sobie prawo. Plik z 1a idzie tutaj, NIE do --scope.
+            rosci sobie prawo. Ta sama gramatyka co --scope.
+            Plik z 1a idzie tutaj, NIE do --scope.
+
+  GRAMATYKA SCIEZKI (od format 2): relatywna wobec roota repo, separator "/",
+            segmenty ze znakow A-Za-z0-9._- , bez "/" na poczatku,
+            bez ".." i ".", bez spacji w nazwie. Koncowy "/" wolno dopisac
+            dla czytelnosci i NIE zmienia znaczenia.
+              lista:      cron/shoper_build_products.php  scripts/registry/
+              albo:       none          <- ALTERNATYWA dla listy, NIE jej element
+              blednie:    "modul cron"   ../x   /etc/passwd   "a b.php"
+                          NONE   None   "none docs/x.md"
+
+  `none` jest slowem ZAREZERWOWANYM w KAZDEJ pisowni: alternatywe zapisuje sie
+            wylacznie malymi literami, a `NONE` i `None` sa ODRZUCANE zamiast
+            byc traktowane jak sciezka (guard porownuje sciezki nieczule
+            na wielkosc liter, wiec przeszlyby jako zakres o nazwie "none").
 
   brak wspoldzielonych plikow albo zaleznosci zapisz doslownie jako: none
   usuniecie wpisu: recznie, `rm` na pliku (patrz `path`)
@@ -215,9 +260,39 @@ POMOC
 # `awaria` stoi tu PO przypisaniu, nie w podpowloce — patrz pulapka w naglowku.
 _kontrola=$(printf 'aZ9._-/' | tr -d 'A-Za-z0-9._-')
 [ "$_kontrola" = "/" ] \
-    || awaria "tr nie dziala zgodnie z oczekiwaniem (wynik kontrolny: '$_kontrola')"
+    || awaria "tr -d nie dziala zgodnie z oczekiwaniem (wynik kontrolny: '$_kontrola')"
+
+# DRUGI TRYB `tr` — od niego zalezy kontrola nazw zarezerwowanych Win32
+# w `sprawdz_id`. Popsute `tr` w trybie zamiany przepuscilo by `nul.task`
+# po cichu, bo `case` porownuje wersje WIELKIMI literami.
+#
+# LANCUCH KONTROLNY OBEJMUJE CALY ALFABET, nie probke. Wersja sprawdzajaca
+# 'aBc' cwiczyla 2 litery z 26, wiec `tr` popsute dla pojedynczej litery
+# (np. 'n' albo 'u') przechodzilo kontrole i po cichu przepuszczalo
+# dokladnie te nazwe, przed ktora ta oslona stoi.
+_kontrola2=$(printf 'abcdefghijklmnopqrstuvwxyz' | tr 'a-z' 'A-Z')
+[ "$_kontrola2" = "ABCDEFGHIJKLMNOPQRSTUVWXYZ" ] \
+    || awaria "tr a-z A-Z nie dziala zgodnie z oczekiwaniem (wynik kontrolny: '$_kontrola2')"
 
 # --- walidacja -----------------------------------------------------------
+
+# --- WSPOLNE-A START ------------------------------------------------------
+# BLOK WSPOLNY: `task_registry.sh` <-> `task_guard.sh`. Musi byc IDENTYCZNY
+# CO DO BAJTU — `tests/task_guard_test.sh` wycina go z obu plikow po tych
+# markerach i porownuje. Markerow nie wolno usuwac, przenosic ani zmieniac
+# ich brzmienia.
+#
+# Ten sam idiom co blok `PARSER START` / `PARSER END` w `pre-commit.sh`.
+# Powod, dla ktorego powstal: kopia `sprawdz_id` w guardzie ROZJECHALA SIE
+# z ta wersja juz w pierwszym commicie duplikacji (brakowalo bloku nazw Win32)
+# i przeszla caly harness bez jednego FAIL. Zdanie "kopie sa pilnowane testem"
+# bylo wezsze, niz brzmialo: sprzegalo wylacznie gramatyke sciezkowa, bo tylko
+# ona lezy na drodze "zarejestruj wpis, przeczytaj wpis".
+#
+# POZA BLOKIEM swiadomie zostaja `sprawdz_z_listy` i `bezpieczny`: pierwsza to
+# szesc trywialnych linii, druga ma w obu plikach INNA szerokosc obciecia
+# i to jest uzasadnione. Rozjazd w nich nie jest pilnowany — pozycja otwarta
+# w `docs/06`.
 
 # SENTINEL `X` JEST CZESCIA KONTRAKTU TEJ FUNKCJI, NIE OZDOBA.
 # Podstawienie polecen `$( )` obcina KONCOWE znaki nowej linii. Bez sentinela
@@ -265,6 +340,7 @@ sprawdz_id() {
     esac
     return 0
 }
+# --- WSPOLNE-A END --------------------------------------------------------
 
 # Wartosc pola: jedna linia, bez znakow sterujacych. Nowa linia rozbilaby
 # format `klucz: wartosc` i pozwolilaby wstrzyknac obce pole do cudzego wpisu.
@@ -279,6 +355,150 @@ sprawdz_wartosc() {
     [ "$_oczyszczona" = "$_w" ] || return 1
     return 0
 }
+
+# --- gramatyka sciezkowa pol `scope` i `shared_files` (od FORMAT 2) -------
+#
+# POWOD ISTNIENIA, zapisany tu, a nie tylko w backlogu: QR-C porownuje zakresy
+# DWOCH taskow. Na wartosci free-form takie porownanie jest interpretacja
+# jezyka naturalnego, a nie pomiarem. Rozstrzygajacy kontrprzyklad, zmierzony
+# na zywych wpisach sprzed QR-C: zdanie "nie ruszam cron/" parser oparty
+# na heurystyce "token ze slashem" przeczyta jako ROSZCZENIE do `cron/`,
+# czyli DOKLADNIE ODWROTNIE, niz mowi. Negacji w prozie nie da sie odczytac
+# bez zgadywania, a `docs/02` Zasada 5 zgadywania zakazuje.
+#
+#   wartosc := "none" | sciezka (" " sciezka)*
+#   sciezka := relatywna wobec roota repo, separator "/",
+#              segmenty ze znakow A-Za-z0-9._- ,
+#              BEZ wiodacego "/", BEZ segmentu "." i "..", BEZ pustych
+#              segmentow (czyli i bez "//"),
+#              NIE JEST sciezka zaden token, ktorego wersja malymi literami
+#              brzmi "none" — patrz nizej,
+#              opcjonalny KONCOWY "/" dozwolony i BEZ SEMANTYKI — guard liczy
+#              prefiks tak samo dla `cron` i `cron/`, wiec ukosnik jest
+#              wylacznie czytelnoscia
+#
+#   "none" JEST SLOWEM ZAREZERWOWANYM W KAZDEJ PISOWNI. Jako ALTERNATYWA dla
+#   listy przyjmowane jest wylacznie `none` malymi literami; `NONE`, `None`
+#   i kazdy inny wariant sa ODRZUCANE, a NIE traktowane jako zwykla sciezka.
+#   Powod jest po stronie konsumenta: `task_guard.sh` porownuje sciezki
+#   NIECZULE na wielkosc liter, wiec `NONE` przyjete jako sciezka malowaloby
+#   sie na `none` i dwa taski o ROZLACZNYM zakresie blokowalyby sie nawzajem
+#   na slowie oznaczajacym "brak zakresu". Odrzucamy przy ZAPISIE, zeby wpis
+#   niejednoznaczny w ogole nie powstal.
+#
+# DWA OGRANICZENIA NAZWANE WPROST, zeby nie zostaly odziedziczone w milczeniu:
+#
+# 1. SEPARATOREM JEST SPACJA, wiec sciezka ze spacja jest NIEREPREZENTOWALNA.
+#    Zmierzone 2026-08-30 na tym repo: `git ls-files | grep -c ' '` -> 0.
+#    To jest ograniczenie KONTRAKTU DANYCH, nie fakt o swiecie. Pierwszy plik
+#    ze spacja w nazwie wymusi zmiane separatora, czyli kolejne podbicie
+#    FORMAT — a nie ciche rozszerzenie tej funkcji.
+# 2. ALLOWLISTA SEGMENTU jest wezsza niz POSIX. Zmierzone tego samego dnia:
+#    wszystkie sciezki z `git ls-files` mieszcza sie w niej bez reszty.
+#    Allowlista, nie blocklista — z tego samego powodu co w `sprawdz_id`:
+#    lista zlych przypadkow zawsze cos przepusci.
+#
+# GRANICA TEJ GRAMATYKI — NAZWANA WPROST, BO NIE DA SIE JEJ ZAMKNAC:
+# kontrola jest SKLADNIOWA. Slowo `cron` jest poprawna sciezka jednosegmentowa
+# i MUSI nia byc, bo `cron/` to realny katalog tego repo. W konsekwencji proza
+# zlozona z SAMYCH GOLYCH SLOW przechodzi jako lista sciezek.
+#
+#   ZMIERZONE 2026-08-30 na wartosciach z prawdziwego rejestru:
+#     "scripts/registry/task_registry.sh (komentarz naglowka)"   ODRZUCONE
+#     "review ... pod blockera: scripts/registry/task_registry.sh" ODRZUCONE
+#     "test infrastruktury QR-B; zero zmian w plikach repo"       ODRZUCONE
+#     "modul cron i lib"                                          PRZESZLO
+#
+# Wszystkie TRZY wpisy, ktore realnie zyly w rejestrze przed QR-C, odpadaja —
+# proza w praktyce niesie interpunkcje (nawias, srednik, dwukropek), a ta
+# nie nalezy do allowlisty. Przechodzi wylacznie proza bez znakow specjalnych.
+#
+# DLACZEGO NIE DOKLADAMY TU HEURYSTYKI: kazda regula odrozniajaca "slowo"
+# od "nazwy pliku" (wymog `/`, wymog kropki, limit liczby tokenow) jest
+# arbitralna i odrzucalaby legalne deklaracje w rodzaju `cron` albo `lib`.
+# Sprawdzenie, czy sciezka ISTNIEJE, tez odpada: task ma prawo deklarowac plik,
+# ktory dopiero utworzy.
+#
+# KIERUNEK BLEDU JEST FAIL-CLOSED i to jest powod, dla ktorego ta granica jest
+# akceptowalna: "nie ruszam cron/" zostanie odczytane jako roszczenie do `nie`,
+# `ruszam` ORAZ `cron/`. Wpis roszczy sobie WIECEJ, niz autor napisal, wiec
+# guard zablokuje za duzo, a nie za malo. Realna sciezka ukryta w prozie NIGDY
+# nie ginie.
+# --- WSPOLNE-B START ------------------------------------------------------
+# BLOK WSPOLNY: `task_registry.sh` <-> `task_guard.sh` — identyczny co do
+# bajtu, pilnowany asercja w `tests/task_guard_test.sh`. Patrz WSPOLNE-A.
+sprawdz_segment() {
+    case "$1" in
+        ""|.|..) return 1 ;;
+    esac
+    _rs=$(odfiltruj "$1" 'A-Za-z0-9._-')
+    _rs=${_rs%X}
+    [ -z "$_rs" ] || return 1
+    return 0
+}
+
+sprawdz_sciezke() {
+    _sc=$1
+    [ -n "$_sc" ] || return 1
+    case "$_sc" in
+        /*) return 1 ;;
+    esac
+    # Koncowy ukosnik zdejmujemy PRZED kontrola segmentow, bo jest dozwolony.
+    # Samo "/" degeneruje sie wtedy do pustego lancucha i odpada linijke nizej.
+    _sc=${_sc%/}
+    [ -n "$_sc" ] || return 1
+    while : ; do
+        sprawdz_segment "${_sc%%/*}" || return 1
+        case "$_sc" in
+            */*) _sc=${_sc#*/} ;;
+            *)   break ;;
+        esac
+    done
+    return 0
+}
+
+# PODPOWLOKA JEST TU KONSTRUKCYJNA, NIE STYLISTYCZNA. `for _p in $1` bez
+# cudzyslowow jest jedynym sposobem na podzial po spacji, ale powloka rozwija
+# przy okazji wzorce: wartosc `cron/*` zamienilaby sie w liste plikow katalogu
+# i walidowalibysmy CO INNEGO, niz zapisujemy. Dlatego `set -f`.
+# `set -f` w powloce glownej zmienialoby stan globalny skryptu, wiec siedzi
+# w podpowloce, z ktorej wychodzimy `exit`, a nie `return`.
+#
+# To NIE JEST pulapka opisana w naglowku (`awaria` w `$( )`): tutaj nie ma
+# ani `awaria`, ani podstawienia polecen — kod wyjscia podpowloki JEST
+# kodem funkcji i wolajacy sprawdza go wprost.
+sprawdz_sciezki() {
+    [ "$1" = "none" ] && return 0
+    (
+        set -f
+        _ile=0
+        for _p in $1; do
+            # `none` jest ALTERNATYWA dla listy, nie jej ELEMENTEM — tak mowi
+            # gramatyka wyzej. Bez tej linii `--scope "none docs/x.md"`
+            # przechodzil, a guard traktowal `none` jak zwykla sciezke i dwa
+            # niezwiazane taski blokowaly sie na slowie `none`. Rozjazd
+            # implementacji z gramatyka zapisana obok niej jest w pliku,
+            # ktorego cala wartosc polega na jednoznacznosci, sam w sobie bledem.
+            #
+            # ODRZUCAMY KAZDA PISOWNIE. Porownanie sciezek jest CELOWO nieczule
+            # na wielkosc liter, a ta kontrola byla czula — wiec `NONE` i `None`
+            # przechodzily JAKO SCIEZKA, a `przetnij` malowal je potem na `none`
+            # i dwa taski o ROZLACZNYM zakresie dostawaly blokade na slowie
+            # `none`. To dokladnie ten falszywy alarm, ktory dla pisowni malymi
+            # literami usuwa linia wyzej. Odrzucamy przy ZAPISIE, zeby wpis
+            # niejednoznaczny w ogole nie powstal; literalem alternatywy
+            # pozostaje wylacznie `none` pisane malymi literami.
+            case "$_p" in
+                [Nn][Oo][Nn][Ee]) exit 1 ;;
+            esac
+            sprawdz_sciezke "$_p" || exit 1
+            _ile=$((_ile + 1))
+        done
+        [ "$_ile" -gt 0 ] || exit 1
+        exit 0
+    )
+}
+# --- WSPOLNE-B END --------------------------------------------------------
 
 # Wartosc BEZPIECZNA do wydrukowania na terminal. Nazwy nieznanych kluczy
 # i nazwy plikow ida z DYSKU, nie z argv — czyli omijaja `sprawdz_wartosc`.
@@ -358,19 +578,33 @@ skryptu niz wpisy obok. Przy roznicy wierz naglowkowi skryptu, nie temu plikowi.
 Jeden task = jeden plik tasks/<task_id>.task. Format to zwykly tekst,
 jedna linia na pole, rozdzielone pierwszym wystapieniem ": ":
 
-    format: 1
+    format: 2
     task_id: <id>
     owner: <kto prowadzi>
     approved_base: <zatwierdzony commit bazowy>
     worktree: <KROTKA NAZWA worktree, np. allegro-v2 — NIE sciezka absolutna>
-    branch: <galaz>
+    branch: <galaz albo literal DETACHED>
     mode: READ-ONLY | WRITE
-    scope: <wlasny zakres taska: pliki albo modul, ktore ta sesja zmienia>
-    shared_files: <WYLACZNIE pliki z listy CLAUDE.md 1a, albo "none">
+    scope: <LISTA SCIEZEK rozdzielona spacja, albo "none">
+    shared_files: <WYLACZNIE pliki z listy CLAUDE.md 1a, ta sama gramatyka>
     status: CLAIMED | RUNNING | PAUSED | RELEASED
     dependencies: <zaleznosci albo "none">
     created_at: <UTC ISO-8601>
     updated_at: <UTC ISO-8601>
+
+FORMAT 2 (QR-C) nadal odczytuje wpisy `format: 1`, wiec starych wpisow NIE
+trzeba kasowac. `update` na wpisie `format: 1` migruje go do `2` i wtedy
+wymaga, by `scope` i `shared_files` mialy gramatyke sciezkowa.
+
+GRAMATYKA SCIEZKI: relatywna wobec roota repo, separator "/", segmenty
+ze znakow A-Za-z0-9._- , bez "/" na poczatku, bez ".." i ".", bez spacji
+w nazwie (spacja jest separatorem listy). Koncowy "/" jest dozwolony
+i nie zmienia znaczenia.
+
+OBOK TEGO KATALOGU zyje plik `canonical_ref` — jedna linia z refem bazy
+kanonicznej, ustawiana RECZNIE przez koordynatora. Czyta go wylacznie
+`scripts/registry/task_guard.sh`. Brak pliku = guard odmawia; guard NIGDY
+nie zgaduje, ktora galaz jest kanoniczna.
 
 Plik czyta sie zwyklym `cat`. Narzedzie NIE jest potrzebne do odczytu stanu —
 i to jest celowe: rejestr ma byc czytelny takze w worktree, ktore nie ma tego
@@ -496,9 +730,14 @@ czytaj_pole() {
 # per galaz, a `SolarLi-readonly` w detached HEAD nigdy nie dostanie nowszego.
 ZNAK_CR=$(printf '\rX'); ZNAK_CR=${ZNAK_CR%X}
 WCZYTAJ_NIEZNANE=""
+# Format FAKTYCZNIE odczytany z wpisu. Potrzebny wolajacemu, bo od `format: 2`
+# nie kazda kontrola stosuje sie do kazdego formatu — gramatyka sciezkowa
+# obowiazuje wpisy `2`, a wpisow `1` nie wolno nia oceniac wstecz.
+WCZYTAJ_FORMAT=""
 wczytaj_wpis() {
     _plik=$1
     WCZYTAJ_NIEZNANE=""
+    WCZYTAJ_FORMAT=""
     _widziany_format=""
 
     # `-f` OBOK `-r`, nie zamiast. Katalog o nazwie `<cos>.task` przechodzi
@@ -539,7 +778,8 @@ wczytaj_wpis() {
         esac
     done < "$_plik"
 
-    [ "$_widziany_format" = "$FORMAT" ] || return 3
+    sprawdz_z_listy "$_widziany_format" "$FORMATY_ODCZYT" || return 3
+    WCZYTAJ_FORMAT=$_widziany_format
     [ -z "$WCZYTAJ_NIEZNANE" ] || return 4
     return 0
 }
@@ -625,6 +865,17 @@ waliduj_wszystkie_pola() {
         || odmowa "niepoprawny status: $P_status (dozwolone: $STATUSY_DOZWOLONE)"
     sprawdz_z_listy "$P_mode" "$TRYBY_DOZWOLONE" \
         || odmowa "niepoprawny mode: $P_mode (dozwolone: $TRYBY_DOZWOLONE)"
+
+    # Gramatyka sciezkowa. Stoi TU, a nie w `sprawdz_wartosc`, bo dotyczy
+    # dokladnie dwoch pol — pozostale osiem nadal przyjmuje zwykly tekst.
+    #
+    # Komunikat MUSI wymieniac przypadek migracji, inaczej `update` na wpisie
+    # sprzed QR-C odmawia w sposob diagnostycznie slepy: wolajacy nie podal
+    # `--scope`, wiec nie spodziewa sie bledu w polu, ktorego nie tknal.
+    sprawdz_sciezki "$P_scope" \
+        || odmowa "niepoprawna wartosc pola scope: '$P_scope' — oczekiwana lista sciezek rozdzielona spacja albo literal 'none' (segmenty: A-Za-z0-9._- ; bez '/' na poczatku, bez '..', bez spacji w nazwie). Jesli aktualizujesz wpis sprzed QR-C (format 1), jego opisowy scope trzeba podac na nowo przez --scope"
+    sprawdz_sciezki "$P_shared_files" \
+        || odmowa "niepoprawna wartosc pola shared_files: '$P_shared_files' — oczekiwana lista sciezek rozdzielona spacja albo literal 'none'. Jesli aktualizujesz wpis sprzed QR-C (format 1), podaj wartosc na nowo przez --shared-files"
 }
 
 # --- polecenia -----------------------------------------------------------
@@ -692,6 +943,18 @@ case "$POLECENIE" in
                            _niespojne="$_niespojne zla-wartosc:$_pole"
                        fi
                    done
+                   # Gramatyka sciezkowa WYLACZNIE dla `format: 2`. Bez tego
+                   # `list` mowilby "zdrowy" o wpisie, ktorego `update`
+                   # nie przyjmie i ktorego guard nie policzy — czyli dokladnie
+                   # ten rozjazd narzedzi, ktory ten blok mial zamknac.
+                   # Wpisow `format: 1` NIE oceniamy ta regula wstecz: ich
+                   # kontrakt jej nie obejmowal.
+                   if [ "$WCZYTAJ_FORMAT" = 2 ]; then
+                       sprawdz_sciezki "$P_scope" \
+                           || _niespojne="$_niespojne zla-sciezka:scope"
+                       sprawdz_sciezki "$P_shared_files" \
+                           || _niespojne="$_niespojne zla-sciezka:shared_files"
+                   fi
                    if [ -n "$_niespojne" ]; then
                        _uszkodzone=$((_uszkodzone + 1))
                        printf '%s\t?NIESPOJNY:%s\t-\t-\t-\t-\t-\n' \
@@ -805,7 +1068,7 @@ case "$POLECENIE" in
         _st=$?
         case $_st in
             0) ;;
-            3) odmowa "wpis $_plik jest pusty, urwany albo w nieobslugiwanym formacie (obslugiwany: $FORMAT) — napraw albo usun go recznie" ;;
+            3) odmowa "wpis $_plik jest pusty, urwany albo w nieobslugiwanym formacie (obslugiwane do odczytu: $FORMATY_ODCZYT; zapis idzie zawsze w $FORMAT) — napraw albo usun go recznie" ;;
             4) odmowa "wpis $_plik ma pola nieznane tej wersji skryptu:$WCZYTAJ_NIEZNANE — prawdopodobnie zapisala go nowsza wersja; nie nadpisuje, zeby ich nie zgubic" ;;
             *) awaria "nieznany kod wczytaj_wpis ($_st) dla: $_plik" ;;
         esac

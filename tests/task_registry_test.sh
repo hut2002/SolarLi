@@ -319,7 +319,7 @@ sprawdz "surowy plik ma approved_base" "TAK" \
     "$(ma_linie "$SUROWY" "approved_base: 2222222222222222222222222222222222222222")"
 sprawdz "surowy plik ma scope" "TAK" \
     "$(ma_linie "$SUROWY" "scope: cron/allegro_generate_offer_v2.php")"
-sprawdz "surowy plik ma znacznik formatu" "TAK" "$(ma_linie "$SUROWY" "format: 1")"
+sprawdz "surowy plik ma znacznik formatu" "TAK" "$(ma_linie "$SUROWY" "format: 2")"
 sprawdz "README rejestru istnieje" "TAK" "$(istnieje "$P_REPO/README.txt")"
 sprawdz "README opisuje format wpisu" "TAK" "$(ma_wzorzec "$P_REPO/README.txt" "task_id")"
 sprawdz "README ostrzega przed sciezka absolutna w worktree" "TAK" \
@@ -370,16 +370,22 @@ rm -f "$USZKODZONY"
 
 # Wpis z NOWSZEGO formatu: komunikat ma mowic o FORMACIE, nie o nieznanym polu.
 # Odwrotna kolejnosc kontroli czynila negocjacje wersji martwa.
+#
+# QR-C: numer musi byc WYZSZY NIZ NAJWYZSZY OBSLUGIWANY. Wczesniej stalo tu
+# `2`, bo `2` bylo wtedy przyszloscia; od QR-C `2` jest formatem BIEZACYM,
+# wiec scenariusz przestal opisywac przyszlosc i zaczal opisywac norme.
+# Przy kazdym kolejnym podbiciu FORMAT ten numer trzeba podniesc razem z nim —
+# inaczej test po cichu przestanie sprawdzac to, po co powstal.
 PRZYSZLY="$P_REPO/tasks/AAB-PRZYSZLY.task"
-printf 'format: 2\ntask_id: AAB-PRZYSZLY\nnowe_pole: x\n' > "$PRZYSZLY"
+printf 'format: 3\ntask_id: AAB-PRZYSZLY\nnowe_pole: x\n' > "$PRZYSZLY"
 uruchom "$REPO" list
-sprawdz "list z wpisem format:2 — kod 1" "1" "$KOD"
+sprawdz "list z wpisem format:3 — kod 1" "1" "$KOD"
 sprawdz "list mowi o FORMACIE, nie o nieznanym polu" "TAK" \
     "$(ma_wzorzec "$OUT" "?NIEOBSLUGIWANY-FORMAT")"
-sprawdz "list z wpisem format:2 nadal pokazuje QRB-T1" "TAK" "$(ma_wzorzec "$OUT" "QRB-T1")"
+sprawdz "list z wpisem format:3 nadal pokazuje QRB-T1" "TAK" "$(ma_wzorzec "$OUT" "QRB-T1")"
 uruchom "$REPO" update --task-id AAB-PRZYSZLY --status RUNNING
-sprawdz "update wpisu format:2 — kod 1 (odmowa)" "1" "$KOD"
-sprawdz "update wpisu format:2 — komunikat o formacie" "TAK" \
+sprawdz "update wpisu format:3 — kod 1 (odmowa)" "1" "$KOD"
+sprawdz "update wpisu format:3 — komunikat o formacie" "TAK" \
     "$(ma_wzorzec "$ERR" "nieobslugiwanym formacie")"
 rm -f "$PRZYSZLY"
 
@@ -529,14 +535,94 @@ sprawdz "wpis z polskimi znakami NIE jest oznaczony jako niespojny" "NIE" \
 # `${_linia##*: }` (ostatnie zamiast pierwszego) przechodzila caly zestaw bez
 # ostrzezenia. `update` wymusza load + resave, wiec dopiero koncowy `show`
 # dowodzi, ze wartosc przezyla ODCZYT, a nie tylko zapis.
-zarejestruj "$REPO" QRB-SEP x eeee111111111111111111111111111111111111 repo master \
-    READ-ONLY "abc: def: ghi" none CLAIMED none
+# QR-C: nosnikiem tej sceny jest `owner`, nie `scope`. Od formatu 2 `scope`
+# ma gramatyke sciezkowa, ktora odrzuca dwukropek — a scena bada PARSER
+# formatu wpisu ("bierz PIERWSZE wystapienie `: `"), nie gramatyke pola.
+# Utrzymanie jej na `scope` sprawdzaloby juz co innego, niz opisuje komentarz.
+zarejestruj "$REPO" QRB-SEP "abc: def: ghi" eeee111111111111111111111111111111111111 repo master \
+    READ-ONLY "cron/x.php" none CLAIMED none
 sprawdz "register wartosci z separatorem — kod 0" "0" "$KOD"
 uruchom "$REPO" update --task-id QRB-SEP --status RUNNING
 sprawdz "update wpisu z separatorem (wymusza wczytaj_wpis) — kod 0" "0" "$KOD"
 uruchom "$REPO" show --task-id QRB-SEP
 sprawdz "wartosc z separatorem przezyla round-trip przez parser" "TAK" \
-    "$(ma_linie "$OUT" "scope: abc: def: ghi")"
+    "$(ma_linie "$OUT" "owner: abc: def: ghi")"
+
+# --- QR-C: gramatyka sciezkowa `scope` / `shared_files` -------------------
+#
+# Te asercje zyja TUTAJ, a nie tylko w `tests/task_guard_test.sh`, bo opisuja
+# zachowanie SAMEGO REJESTRU. Gdyby staly wylacznie w tescie guarda, zmiana
+# kontraktu rejestru bylaby pilnowana przez test innego narzedzia.
+
+zarejestruj "$REPO" QRC-G1 o eeee222222222222222222222222222222222222 repo master \
+    READ-ONLY "cron/x.php lib/Logger.php" "docs/00_CURRENT_STATE.md" CLAIMED none
+sprawdz "gramatyka: lista dwoch sciezek — kod 0" "0" "$KOD"
+
+zarejestruj "$REPO" QRC-G2 o eeee222222222222222222222222222222222222 repo master \
+    READ-ONLY "none" none CLAIMED none
+sprawdz "gramatyka: literal none — kod 0" "0" "$KOD"
+
+# Literal `none` jest przyjmowany WYLACZNIE malymi literami. Kazda inna
+# pisownia jest odrzucana JAKO NIEJEDNOZNACZNA, a nie przyjmowana jako sciezka:
+# porownanie sciezek w `task_guard.sh` jest nieczule na wielkosc liter, wiec
+# `NONE` przyjete jako sciezka malowaloby sie na `none` i dwa taski
+# o ROZLACZNYM zakresie blokowalyby sie nawzajem na slowie `none`.
+# Asercja zyje TUTAJ, bo `sprawdz_sciezki` jest w bloku WSPOLNE-B, ktorego
+# zrodlem kanonicznym jest ten plik — nie test guarda.
+zarejestruj "$REPO" QRC-G2b o eeee222222222222222222222222222222222222 repo master \
+    READ-ONLY "NONE" none CLAIMED none
+sprawdz "gramatyka: literal 'NONE' wielkimi literami — kod 1" "1" "$KOD"
+
+zarejestruj "$REPO" QRC-G2c o eeee222222222222222222222222222222222222 repo master \
+    READ-ONLY "a.php" "None" CLAIMED none
+sprawdz "gramatyka: 'None' w shared-files — kod 1" "1" "$KOD"
+
+zarejestruj "$REPO" QRC-G3 o eeee222222222222222222222222222222222222 repo master \
+    READ-ONLY "scripts/x.sh (komentarz)" none CLAIMED none
+sprawdz "gramatyka: proza z nawiasem — kod 1" "1" "$KOD"
+
+zarejestruj "$REPO" QRC-G4 o eeee222222222222222222222222222222222222 repo master \
+    READ-ONLY "../poza.php" none CLAIMED none
+sprawdz "gramatyka: segment '..' — kod 1" "1" "$KOD"
+
+zarejestruj "$REPO" QRC-G5 o eeee222222222222222222222222222222222222 repo master \
+    READ-ONLY "/etc/passwd" none CLAIMED none
+sprawdz "gramatyka: sciezka absolutna — kod 1" "1" "$KOD"
+
+zarejestruj "$REPO" QRC-G6 o eeee222222222222222222222222222222222222 repo master \
+    READ-ONLY "cron/x.php" "docs/06 (tylko sekcja QR-C)" CLAIMED none
+sprawdz "gramatyka obowiazuje TAKZE shared_files — kod 1" "1" "$KOD"
+
+# ZGODNOSC WSTECZNA. Podbicie FORMAT nie moze uczynic starych wpisow
+# nieczytelnymi — inaczej rejestr wylaczylby sie w chwili, w ktorej mial
+# zaczac sluzyc do wiecej niz do listowania.
+STARY="$P_REPO/tasks/QRC-LEGACY.task"
+printf 'format: 1\ntask_id: QRC-LEGACY\nowner: o\napproved_base: b\nworktree: w\nbranch: br\nmode: WRITE\nscope: modul cron, glownie lib\nshared_files: none\nstatus: RELEASED\ndependencies: none\ncreated_at: 2026-01-01T00:00:00Z\nupdated_at: 2026-01-01T00:00:00Z\n' \
+    > "$STARY"
+uruchom "$REPO" list
+sprawdz "wpis format:1 jest nadal CZYTELNY dla list — kod 0" "0" "$KOD"
+sprawdz "wpis format:1 pokazany normalnie, nie jako uszkodzony" "TAK" \
+    "$(ma_wzorzec "$OUT" "QRC-LEGACY	RELEASED")"
+sprawdz "wpis format:1 NIE jest oceniany gramatyka wstecz" "NIE" \
+    "$(ma_wzorzec "$OUT" "zla-sciezka")"
+
+# `update` MIGRUJE wpis do formatu biezacego, wiec musi wymusic gramatyke.
+# Cicha migracja zapisalaby jako "porownywalne" cos, czego porownac nie umiemy.
+uruchom "$REPO" update --task-id QRC-LEGACY --status CLAIMED
+sprawdz "update wpisu format:1 z proza w scope — kod 1 (odmowa)" "1" "$KOD"
+sprawdz "komunikat kieruje do podania scope na nowo" "TAK" \
+    "$(ma_wzorzec "$ERR" "format 1")"
+uruchom "$REPO" update --task-id QRC-LEGACY --status CLAIMED --scope "cron/x.php"
+sprawdz "update z podanym scope migruje wpis — kod 0" "0" "$KOD"
+uruchom "$REPO" show --task-id QRC-LEGACY
+sprawdz "po migracji wpis ma format 2" "TAK" "$(ma_linie "$OUT" "format: 2")"
+rm -f "$STARY"
+
+# Wartosc, ktora dla powloki jest WZORCEM. Walidator dziala pod `set -f`,
+# wiec nie moze jej rozwinac do listy plikow katalogu.
+zarejestruj "$REPO" QRC-G7 o eeee222222222222222222222222222222222222 repo master \
+    READ-ONLY "cron/*" none CLAIMED none
+sprawdz "gramatyka: wzorzec globa nie jest sciezka — kod 1" "1" "$KOD"
 
 # `show` musi odrzucac flagi, ktorych nie uzywa — `path` i `list` juz odrzucaja.
 uruchom "$REPO" show --task-id QRB-T1 --status RUNNING

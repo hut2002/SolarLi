@@ -9,7 +9,7 @@ Zadania zakończone nie są tu powtarzane — stan wykonany opisuje
 
 ## Ostatnia aktualizacja
 
-`2026-08-29`
+`2026-08-31`
 
 Statusy zgodnie ze słownikiem z `docs/00_CURRENT_STATE.md`:
 `DONE` / `LOCAL COMMITTED` / `MERGED` / `DEPLOYED` / `VERIFIED RUNTIME` / `PLANNED / POC`.
@@ -53,6 +53,34 @@ QR-B  Global Task Registry
     wtedy, gdy zmienia sie sam fakt wykonania. Powtorzony status z data i hashem
     juz raz wymusil korekte przy QR-A
   — granice, poziomy dowodu i otwarta polowa: docs/00 sekcja F
+QR-C  stale-base + collision guard
+  — WYKONANE 2026-08-30, DOMKNIETE 2026-08-31. Kwalifikator nie jest
+    kosmetyka: 2026-08-30 rdzen detekcji stale-base byl jeszcze FAIL-OPEN
+    (hex-owa nazwa refa jako approved_base — patrz pozycja
+    `R1 BASE_JEST_REFEM` nizej), wiec DoD NIE bylo wtedy spelnione.
+    Bez tego zdania dwa miejsca tego pliku orzekalyby rzeczy wzajemnie
+    sprzeczne. Data domkniecia BEZ hasha i BEZ opisu — klauzula
+    "JEDYNE MIEJSCE" ponizej zostaje nienaruszona
+  — zakres: scripts/registry/task_guard.sh (nowy),
+    FORMAT 2 + gramatyka sciezkowa w scripts/registry/task_registry.sh,
+    tests/task_guard_test.sh (nowy), tests/task_registry_test.sh (rozszerzony)
+  — pierwszy KONSUMENT rejestru: do QR-C pole `approved_base` bylo zapisywane
+    i przez nikogo nieczytane
+  — DoD z sekcji "QR-B .. QR-E" spelnione W ZAKRESIE DETEKCJI. Guard WYKRYWA;
+    nic nie wymusza jego wywolania i — inaczej niz przy QR-B — zaden plik
+    sterujacy nawet nie KAZE go wolac. `ACTIVE LOCAL = NO`, nie `PARTIAL`
+  — TO JEST JEDYNE MIEJSCE w tym pliku z faktem wykonania QR-C.
+    PELNY status (dowody, granice, model R1..R4, kwalifikacja legacy)
+    zyje w docs/00 sekcja G i TAM sie go koryguje. Tutaj swiadomie BEZ
+    hasha — powtorzony hash juz raz wymusil korekte przy QR-A
+  — ZAPIS: patrz docs/00 sekcja G — DWIE OSIE, i tam sie je koryguje.
+    `DONE` opisuje WYKONANA PRACE, nie stan zapisu. Bez tego odsylacza
+    blok konczacy sie slowami "nastepny jest QR-D" autoryzowalby przejscie
+    dalej bez ani jednego sygnalu o stanie zapisu; QR-A i QR-B mialy ten
+    sygnal wprost. Swiadomie BEZ wartosci i BEZ daty — kopia wartosci
+    perishable zlamalaby klauzule "JEDYNE MIEJSCE" dwie linie wyzej
+    i przy pierwszym commicie trzeba by ruszyc dwa pliki zamiast jednego
+  — Layer 1 NIETKNIETY: regresja bez zmian oraz --verify PASS
 ```
 
 `DONE` dotyczy **wykonanej pracy w danym kroku**. Nie oznacza, że findingi
@@ -65,8 +93,10 @@ QR-A  wersjonowane canonical source Layer 1 + procedura instalacji i weryfikacji
       WYKONANE 2026-08-26, zacommitowane i wypchniete — nastepny jest QR-B
       (korekta 2026-08-27: warunek wejscia do QR-B jest spelniony)
 QR-B  Global Task Registry
-      WYKONANE — status i granice w bloku DONE wyzej; nastepny jest QR-C
+      WYKONANE — status i granice w bloku DONE wyzej
 QR-C  stale-base + collision control
+      WYKONANE — status i granice w bloku DONE wyzej
+      oraz w docs/00 sekcja G; nastepny jest QR-D
 QR-D  One DB/API Writer
 QR-E  Review Enforcement / wykrywanie obejsc
 QR-F  FIX-FORWARD pozycji CRITICAL/HIGH z retro-audytu
@@ -354,8 +384,8 @@ docelowym. Wykonano `git merge --no-ff`, bez `--no-verify`. Weryfikacja po scale
 
 ### QR-B .. QR-E. Kolejne warstwy enforcementu — WYMAGANIA, nie rozwiązania
 
-Status: **`QR-B` WYKONANE — patrz blok `DONE`. `QR-C`, `QR-D`, `QR-E` pozostają
-`PLANNED / POC`**
+Status: **`QR-B` i `QR-C` WYKONANE — patrz blok `DONE`. `QR-D` i `QR-E`
+pozostają `PLANNED / POC`**
 
 Poniżej zapisane są **wymagania**. Nośnik techniczny każdego z nich zostanie
 wybrany w osobnym projekcie i przejdzie własne review. **Nie przesądzamy dziś
@@ -382,6 +412,165 @@ i granic mieszka w `docs/00_CURRENT_STATE.md`, sekcja `F`.
       Świadomie **nie** proponujemy strażnika w teście: test czytający prozę
       `SKILL.md` wniósłby do `tests/` wiedzę o brzmieniu pliku sterującego —
       ta sama klasa sprzężenia, którą projekt odrzucił przy liczbie asercji w §E.
+
+**Otwarte pozycje wynikające z `QR-C`:**
+
+- [ ] **ŻADEN plik sterujący nie każe wołać `task_guard.sh check`.** `QR-B`
+      miał przynajmniej obowiązek `list` + `register` zapisany w `CLAUDE.md`
+      punkt 2; `QR-C` nie ma **żadnego** — ani w `CLAUDE.md`, ani w `SKILL.md`.
+      Dlatego `docs/00` §G podaje `ACTIVE LOCAL = NO`, a nie `PARTIAL`.
+      Dopisanie obowiązku do pre-flight to zmiana **pliku sterującego AI**
+      wg `CLAUDE.md` punkt 5: własna bramka przed zapisem treści i **obaj**
+      reviewerzy. **Zamknięcie tej pozycji podniesie wyłącznie człon
+      `CLAUDE.md` — NIE podniesie statusu zbiorczego na `YES`**, bo nadal nikt
+      nie mierzy, czy sesje faktycznie wołają guarda. To ta sama pułapka
+      przeszacowania, którą §F nazwał przy `QR-B`
+- [ ] **`canonical_ref` nie ma instalatora ani właściciela.** Jest ręcznym
+      plikiem w katalogu Gita, więc świeży klon startuje bez niego, a guard
+      wtedy odmawia (fail-closed, zamierzone). Do rozstrzygnięcia: kto i kiedy
+      go ustawia oraz co się dzieje, gdy baza kanoniczna zmieni się przy
+      bramce `G-13` (rename gałęzi + awans `main`) — wtedy **trzeba go ruszyć
+      ręcznie**, a nic o tym nie przypomni
+- [ ] **`R3` jest dziś kontrolą martwą** — `canonical_ref` wskazuje gałąź,
+      na której toczy się praca, więc przesuwa się z każdym commitem. Treść
+      pojawi się dopiero w układzie `canonical → osobny worker`. Wiąże się to
+      z regułą procesu „w worktree bazy kanonicznej się nie implementuje",
+      która jest w tym pliku (sekcja `QR-I`) jawnie **nierozstrzygnięta**.
+      Guard dlatego **ostrzega, a nie blokuje**
+- [ ] **rozstrzygnąć, czy `K GALAZ` ma pozostać ostrzeżeniem.** Dwa aktywne
+      wpisy na tej samej gałęzi w różnych worktree są dziś tylko sygnałem,
+      bo Git odmawia podwójnego checkoutu — ale **tego założenia test nie
+      mierzy**, jest przyjęte z dokumentacji Gita
+- [ ] **guard nie wykonuje `git fetch`**, więc przy `canonical_ref` będącym
+      refem remote-tracking odpowiedź jest tak świeża jak ostatni fetch.
+      Guard o tym ostrzega. Czy `fetch` ma być częścią pre-flightu — osobna
+      decyzja; `SKILL.md` wymienia go jako operację read-only, a ten plik ma
+      już otwarty rozjazd co do tej kwalifikacji
+- [ ] **czy `task_registry.sh` ma sygnalizować niezakotwiczony `approved_base`
+      przy ZAPISIE.** Dziś rejestr przyjmie `--approved-base master` albo
+      `HEAD`, a odmawia dopiero guard — wzorzec przyjęty dla `format: 1`
+      (rejestr zapisuje, konsument odmawia). Uzasadnieniem **nie jest** koszt
+      podbicia `FORMAT`: pole od `QR-B` znaczy „zatwierdzony commit bazowy",
+      więc kontrola postaci egzekwowałaby istniejący kontrakt. Powodem jest to,
+      że polityka konsumenta nie należy do generycznego magazynu deklaracji.
+
+      **Waga NIE jest niska** — wcześniejszy zapis był tu zaniżony.
+      `register` jest **obowiązkowy**, `check` nie jest wołany przez nic,
+      a `list` **nie oznacza** takiego wpisu jako niespójnego (inaczej niż przy
+      złej gramatyce `scope`). Jedyne obowiązkowe narzędzie pre-flightu nie
+      pokaże więc tego problemu nigdy, a wpis z `approved_base: HEAD` może żyć
+      w rejestrze bezterminowo. Fail-closed guarda pomaga wyłącznie wtedy,
+      gdy guard biegnie.
+
+      Rozważany wariant bez zmiany kontraktu pola i bez `FORMAT 3`:
+      `register` / `update` drukuje **nieblokujące ostrzeżenie** (kod wyjścia
+      `0`, wpis powstaje), więc informacja trafia do jedynego punktu, przez
+      który sesja przechodzi obowiązkowo. **Nie jest to natomiast pretekst
+      do przeniesienia `sprawdz_object_id` do bloku `WSPOLNE`** — guard
+      i rejestr użyłyby go do dwóch różnych rzeczy (odmowa vs sygnał),
+      a dzielenie funkcji o dwóch umowach to początek długu, który
+      bloki właśnie zamknęły
+- [x] ~~**ref o nazwie złożonej z samych znaków hex omija kontrolę postaci**~~ —
+      **DOMKNIĘTE `2026-08-31`** jako `R1 BASE_JEST_REFEM` w `task_guard.sh`.
+      Pozycja została wpisana jako otwarta z wagą **NIE niską**: zmierzono, że
+      hex-ref jako `approved_base` zostawiał `R1`, `R2`, `R3` **i** `R4`
+      przechodzące bez końca (gałąź przesunięta o osiem commitów, guard nadal
+      `BRAK PRZESZKOD` kodem `0`). To był **fail-open w rdzeniu DoD `QR-C`**
+      — stale-base detection — więc domknięcie nie było kosmetyką ani
+      hardeningiem ponad zakres, tylko warunkiem prawdziwości `QR-C`.
+
+      Mechanizm: `git rev-parse --symbolic-full-name` zwraca pustkę dla wartości
+      rozwiązującej się do obiektu i pełną ścieżkę `refs/…` dla każdej nazwy
+      refa. **Bez nowej zależności** — guard używa tej samej komendy przy
+      `canonical_ref`. Obejmuje tagi (`refs/tags/…`) i nazwy ambiwalentne
+      (gałąź nazwana jak skrócony SHA — blokowana świadomie, fail-closed).
+
+      Dowód pokrycia jest **mutacyjny, nie ilościowy**: po neutralizacji tej
+      kontroli sceny `T-B1h`/`T-B1i`/`T-B1j` zawodzą, a `T-B1i` wraca kodem `0`,
+      odtwarzając stan sprzed poprawki; kontrole pozytywne `T-B1k` (ten sam
+      commit podany jako pełny i skrócony SHA) przechodzą w OBU wariantach,
+      więc sceny rozróżniają ref od commita. `T-B1l` pilnuje, że hex spoza
+      repozytorium pozostaje `BASE_UNKNOWN`. Pełny opis: `docs/00` sekcja `G`.
+
+      **NIE zamyka to pozycji sąsiedniej** o sygnalizowaniu niezakotwiczonego
+      `approved_base` przy ZAPISIE — `task_registry.sh` nadal przyjmie
+      `--approved-base deadbeef`, a odmawia dopiero konsument. Wzorzec
+      „rejestr zapisuje, konsument odmawia" pozostaje nietknięty.
+- [ ] **`sprawdz_z_listy` i `bezpieczny` są zduplikowane POZA blokami
+      `WSPOLNE-A` / `WSPOLNE-B`**, więc ich rozjazd nie jest pilnowany.
+      `bezpieczny` ma celowo różną szerokość obcięcia (80 w rejestrze,
+      120 w guardzie), więc nie da się jej wciągnąć do bloku bez decyzji,
+      która wartość jest właściwa. Harness wypisuje tę lukę w podsumowaniu.
+
+      **Doprecyzowane `2026-08-30`:** ZACHOWANIE `bezpieczny` jest od tej rundy
+      pokryte po stronie guarda (scena `T-ESC`: bajt `ESC` z pliku rejestru nie
+      wychodzi na terminal). Niepilnowana pozostaje **ZGODNOŚĆ obu kopii** —
+      to dwie różne rzeczy i zamknięcie pierwszej nie zamyka drugiej.
+      Do listy funkcji poza blokami dochodzą osłony `_kontrola*`, które
+      w obu plikach mają **odwrotny kierunek `tr`**, więc z założenia nie mogą
+      trafić do bloku wymagającego identyczności bajtowej
+- [ ] **regresja WYDAJNOŚCI guarda jest dziś niewykrywalna.** Całe uzasadnienie
+      przepisania `przetnij()` było **adopcyjne** („narzędzie chodzące minuty
+      nie będzie wołane"), więc spowolnienie jest tu regresją funkcjonalną —
+      a harness nie mierzy czasu ani jednym przypadkiem. Liczby `167 s` / `36 s`
+      / `14 s` w `docs/00` §G są pomiarem jednorazowym i **celowo nie noszą
+      stempla `zweryfikowano:`**. Do rozstrzygnięcia: scena z hojnym progiem
+      (np. `6` wpisów × `12` ścieżek poniżej `60 s`) kontra świadome
+      pozostawienie tej klasy poza testami
+- [ ] **reguła `K` nie czyta pola `mode`.** Dwa taski `READ-ONLY` na tym samym
+      pliku dostaną blokadę, choć `CLAUDE.md` punkt 3 zezwala na odczyt
+      diagnostyczny w trakcie cudzego `WRITE`. Kierunek fail-closed jest
+      świadomy, a semantyka `mode` należy do `QR-D` — ale to jest **blokada
+      nadmiarowa wobec kontraktu** i wymaga decyzji, nie milczenia
+- [ ] **`check` drukuje ścieżki absolutne** (katalog rejestru przy każdym
+      przebiegu, `Popraw plik:` przy błędzie `canonical_ref`). Zachowanie
+      odziedziczone po `list` z `QR-B`, więc **nie jest regresją** — ale `check`
+      jest powierzchnią przeznaczoną do wklejania do handoffu, więc albo
+      redakcja przy każdym użyciu (`CLAUDE.md` 1b), albo skrócenie ścieżki
+      do postaci względnej wobec roota repo.
+
+      Wariant wart rozważenia, wyprowadzony z doktryny samego narzędzia:
+      `check` drukuje w wyjściu caveat o `mode` i o „kod 0 nie dowodzi", bo
+      dokumentacji „nikt nie czyta przy dziesiątym wywołaniu". Obowiązek
+      redakcji jest tej samej klasy, a jako jedyny mieszka wyłącznie w docs
+- [ ] **`list` drukuje `updated_at` i `created_at` SUROWO** —
+      `task_registry.sh` nie ma tych dwóch pól w liście `POLA`, więc pętla
+      kontroli spójności ich **nie sprawdza**, a `updated_at` trafia na stdout
+      w wierszu uznanym za zdrowy. Wpis poprawiony ręcznie (a `README` wprost
+      każe poprawiać ręcznie, na stacji windowsowej) z `CR` albo `ESC` w tym
+      polu wypuści je na terminal. To dokładnie model zagrożenia opisany nad
+      `bezpieczny()`: `CR` pozwala nadpisać początek wiersza i pokazać
+      `RELEASED / READ-ONLY` dla taska, który jest `RUNNING / WRITE`.
+      **Zastane w `QR-B`, NIE wprowadzone przez `QR-C`.** Guard tej dziury
+      nie ma — `wczytaj` w ogóle nie czyta tych pól
+- [ ] **`bezpieczny()` nie filtruje zakresu C1** (`0x80`–`0x9F`, w tym `0x9B`
+      = ośmiobitowy `CSI`, czyli start sekwencji sterującej **bez** bajtu
+      `ESC`). Na terminalu UTF-8 nieinterpretowane, więc ryzyko realne jest
+      dziś niskie — ale scena `T-ESC` szuka wyłącznie `\033`, więc regresja
+      w tym wymiarze byłaby niewidoczna. Do rozstrzygnięcia razem z pozycją
+      o rozjeździe dwóch kopii `bezpieczny`
+- [ ] **`tests/task_guard_test.sh` nie jest odporny na równoległe obciążenie
+      stacji.** Zmierzone przez code-review: przy uruchomieniu razem z innymi
+      ciężkimi zadaniami pojedyncze asercje potrafią dać niedeterministyczny
+      `FAIL` (obserwowane na `T-CASE`, `T-G1d`, `T-ESC`), przy 5/5 czystych
+      przebiegach w izolacji i poprawnej logice w 400/400 oraz 1500/1500
+      powtórzeniach. **Nie jest to defekt kodu produkcyjnego**, ale ma skutek
+      praktyczny: harnessu nie wolno uruchamiać równolegle z innymi zadaniami,
+      bo pojedynczy przebieg może dać fałszywy sygnał w mutation-testingu.
+      Do rozstrzygnięcia, czy udokumentować to w nagłówku harnessu
+- [ ] **rozstrzygnąć, czy `list` ma pokazywać kolumnę `format`.** Dziś trzy
+      narzędzia dają trzy różne werdykty o tym samym wpisie (`format: 1`
+      + aktywny): `list` mówi „zdrowy", `update` odmawia, guard blokuje.
+      Operator nie widzi z `list`, które wpisy zablokują guarda, dopóki guard
+      mu ich nie wymieni. Dodanie kolumny to zmiana zachowania `list`,
+      zamrożonego kontraktem QR-C — osobna decyzja
+- [ ] **własny wpis `RELEASED` daje `BRAK PRZESZKOD` bez słowa komentarza.**
+      Guard nie mówi, że pracujesz bez ważnego roszczenia. Kolizje z cudzymi
+      aktywnymi wpisami nadal łapie, więc to luka **informacyjna**, nie
+      fail-open
+- [ ] **`branch: DETACHED` jest wieloznacznikiem** — `R4` spełnia się dla
+      **dowolnego** odłączonego commita, więc dla `SolarLi-readonly` niesie
+      prawie zero informacji
 
 ```
 QR-B  GLOBAL TASK / WORKTREE COORDINATION
