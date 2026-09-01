@@ -17,9 +17,11 @@
 # kolidujacego zakresu — nie tego, ze nikt nie edytuje pliku. Rozroznienie
 # jest to samo co przy QR-B: rejestr DEKLARACJI, nie detektor faktow.
 #
-# NIE SERIALIZUJE writerow do bazy ani API — to jest QR-D i ta lokalizacja
-# jest na to strukturalnie nieprzydatna (nocny writer na hostingu nie ma ani
-# sesji, ani repozytorium).
+# NIE SERIALIZUJE produkcyjnych jobow — one nie maja ani sesji, ani
+# repozytorium, wiec nigdy sie tu nie pojawia. To jest `F-RJC`, nie QR-D.
+# Ownership taska (kolizje WRITE <-> WRITE) egzekwuje od QR-D
+# `task_registry.sh` przy `register` i `update`; ten guard te sama regule
+# RAPORTUJE (K), przez wspolny blok WSPOLNE-C.
 # NIE KONTROLUJE, czy review sie odbylo — to jest QR-E.
 # NIE WYKONUJE `git fetch`. Skutek jest nazwany nizej przy `canonical_ref`.
 # NIE PISZE NICZEGO. Czyta rejestr, czyta refy Gita i drukuje. Zero zapisu,
@@ -82,6 +84,10 @@ set -u
 FORMATY_ODCZYT="1 2"
 STATUSY_AKTYWNE="CLAIMED RUNNING PAUSED"
 STATUSY_ZNANE="CLAIMED RUNNING PAUSED RELEASED"
+# Tryby ROZPOZNAWANE przy odczycie cudzego wpisu. Ta sama lista co
+# `TRYBY_DOZWOLONE` w `task_registry.sh` — nazwa jest inna, bo tam opisuje
+# WEJSCIE, a tu ODCZYT. Wartosc spoza tej listy liczy sie jak kolizja.
+TRYBY_ZNANE="READ-ONLY WRITE"
 POLA="task_id owner approved_base worktree branch mode scope shared_files status dependencies"
 
 # Liczniki wyniku. `BLOKADY` decyduje o kodzie wyjscia; `OSTRZEZENIA` nie.
@@ -351,6 +357,13 @@ sprawdz_sciezki() {
 }
 # --- WSPOLNE-B END --------------------------------------------------------
 
+# --- WSPOLNE-C START ------------------------------------------------------
+# Porownywanie zakresow. Od QR-D uzywa go TAKZE `task_registry.sh`, ktory
+# odmawia rejestracji drugiego konfliktujacego MAIN OWNERA. Blok jest
+# porownywany BAJTOWO przez tests/task_guard_test.sh — trzecia niezalezna
+# kopia tej logiki byla jawnie odrzucona, bo kopie w tym projekcie juz raz
+# rozjechaly sie w pierwszym commicie duplikacji.
+
 # WIELKOSC LITER: porownanie jest CELOWO nieczule. Stacja operatora jest
 # windowsowa, wiec `Docs/x.md` i `docs/x.md` to JEDEN plik — a bez tego dwa
 # taski deklarujace go rozna pisownia dostawaly "zakres rozlaczny" i mogly
@@ -469,6 +482,7 @@ przetnij() {
     set +f
     return 1
 }
+# --- WSPOLNE-C END --------------------------------------------------------
 
 # --- lokalizacja rejestru ------------------------------------------------
 #
@@ -754,6 +768,17 @@ fi
 if ! sprawdz_z_listy "$W_status" "$STATUSY_ZNANE"; then
     blokada "wlasny wpis ma nierozpoznany status: '$(bezpieczny "$W_status")' (znane: $STATUSY_ZNANE)"
 fi
+# TRYB WLASNEGO WPISU — ta sama brama fail-closed co dla wpisu CUDZEGO
+# (regula K nizej). Symetria NIE JEST tu estetyka: `MOJ_MODE` wchodzi
+# do bramy WRITE <-> WRITE, ktora porownuje z LITERALEM "WRITE". Bez tej
+# kontroli `mode: write` malymi literami albo literowka `wr` cicho czynila
+# z porownania "nie ma pary WRITE-WRITE" i WYLACZALA porownanie zakresow
+# dla WSZYSTKICH cudzych wpisow — guard drukowal wtedy BRAK PRZESZKOD
+# kodem 0 mimo realnej kolizji. Pusty `mode` lapal juz `kompletny`,
+# ale WARTOSC NIEPOPRAWNA przechodzila.
+if ! sprawdz_z_listy "$W_mode" "$TRYBY_ZNANE"; then
+    blokada "wlasny wpis ma nierozpoznany tryb: '$(bezpieczny "$W_mode")' (znane: $TRYBY_ZNANE)"
+fi
 
 # Wlasny wpis MUSI byc `format: 2`. Wpis `format: 1` niesie free-form `scope`,
 # ktorego nie da sie porownac — a bez porownania wlasnego zakresu cala reszta
@@ -761,7 +786,14 @@ fi
 # wpisow (nizej): tam `format: 1` + RELEASED wolno zignorowac, bo taki wpis
 # niczego nie rosci. Wlasnego wpisu zignorowac nie mozna.
 if [ "$W_format" != 2 ]; then
-    blokada "wlasny wpis ma format $W_format — QR-C wymaga formatu 2 dla wpisu sprawdzanego. Zmigruj go: task_registry.sh update --task-id '$(w_recepcie "$MOJ_ID" '<TWOJ_TASK_ID>')' --scope '<lista sciezek>' --shared-files '<lista albo none>'"
+    # PARENTETYKA O `--status RELEASED` JEST CZESCIA RECEPTY, NIE UPRZEJMOSCIA.
+    # Od QR-D `update` odmawia, gdy migrowany wpis jest AKTYWNY i WRITE-owy,
+    # a jego nowy `scope` koliduje z cudzym aktywnym WRITE. Wpis wlasny
+    # spelnia te warunki dokladnie wtedy, gdy recepta jest potrzebna — bez
+    # tego zdania operator dostawalby KOLIZJE OWNERSHIPU i, nie majac innego
+    # wyjscia w komunikacie, moglby siegnac po `rm`. To ta sama poprawka,
+    # ktora recepta dla wpisu CUDZEGO ma juz w regule K.
+    blokada "wlasny wpis ma format $W_format — QR-C wymaga formatu 2 dla wpisu sprawdzanego. Zmigruj go: task_registry.sh update --task-id '$(w_recepcie "$MOJ_ID" '<TWOJ_TASK_ID>')' --scope '<lista sciezek>' --shared-files '<lista albo none>'   (dodaj --status RELEASED, jesli chcesz go przy okazji zwolnic — a MUSISZ, jesli twoj zakres koliduje z cudzym aktywnym WRITE)"
 fi
 
 if [ "$BLOKADY" -eq 0 ]; then
@@ -778,6 +810,12 @@ MOJ_SHARED=$W_shared_files
 MOJ_BASE=$W_approved_base
 MOJ_BRANCH=$W_branch
 MOJ_WORKTREE=$W_worktree
+# `mode` WLASNEGO wpisu JEST przenoszony — od QR-D regula K go czyta.
+# Kolizje ownershipu tworzy WYLACZNIE para WRITE <-> WRITE; READ-ONLY nie
+# blokuje, bo `CLAUDE.md` punkt 3 zezwala na odczyt diagnostyczny w trakcie
+# cudzego WRITE. Do QR-D regula K `mode` NIE CZYTALA i blokowala takze dwa
+# taski READ-ONLY — nadmiarowosc wobec kontraktu, odnotowana w docs/06.
+MOJ_MODE=$W_mode
 # `status` WLASNEGO wpisu swiadomie NIE jest przenoszony do zmiennej: regula K
 # go nie czyta (blokuje niezaleznie od tego, czy sam jestes CLAIMED czy PAUSED),
 # a zmienna bez konsumenta udawalaby, ze gdzies o nim decydujemy.
@@ -968,6 +1006,27 @@ if [ -d "$KAT_TASKI" ]; then
             printf 'K     --   %s: %s, pomijam\n' "$(bezpieczny "$W_task_id")" "$(bezpieczny "$W_status")"
             continue
         fi
+        # TRYB ROZPOZNANY — kontrola fail-closed, PRZED pominieciem po
+        # READ-ONLY. "READ-ONLY nie blokuje" dotyczy wartosci ROZPOZNANEJ;
+        # "niepoprawne" to NIE "READ-ONLY". Bez tej bramy wpis z pustym
+        # `mode:`, z literowka albo z `write` malymi literami byl traktowany
+        # jak READ-ONLY i PRZECHODZIL — a przed QR-D ten sam wpis guard
+        # BLOKOWAL. Byla to wiec REGRESJA wobec QR-C, nie luka nowej sciezki.
+        if ! sprawdz_z_listy "$W_mode" "$TRYBY_ZNANE"; then
+            blokada "K wpis $(bezpieczny "$_nazwa") jest AKTYWNY ($(bezpieczny "$W_status")) i ma nierozpoznany tryb '$(bezpieczny "$W_mode")' — nie da sie ustalic, czy rosci sobie zakres, wiec liczy sie jak kolidujacy."
+            continue
+        fi
+        # BRAMA WRITE <-> WRITE STOI NIZEJ, PRZY POROWNANIU ZAKRESOW — i to
+        # jest tresc, nie porzadek linii. Zawezenie "READ-ONLY nie blokuje"
+        # dotyczy WYLACZNIE kolizji ZAKRESU, bo to zakres opisuje ownership.
+        # Kontrole ponizej NIE ZALEZA od trybu zadnej ze stron:
+        #   `kompletny`, `task_id`, `format`, gramatyka  — integralnosc wpisu,
+        #   K WORKTREE                                   — kolizja NOSNIKA.
+        # Postawienie bramy nad nimi cofalo je wszystkie do stanu "przepusc",
+        # gdy ktorakolwiek strona byla READ-ONLY. Zmierzone wobec HEAD: cztery
+        # rozjazdy, w tym wspolny worktree — czyli jedyna twarda blokada
+        # chroniaca wspolny indeks i HEAD, ktora z definicji NIE MOZE zalezec
+        # od trybu: commit sesji WRITE zabiera zmiany sesji READ-ONLY tak samo.
 
         # Od tego miejsca wpis JEST aktywny, wiec musi byc rozstrzygalny.
         if ! kompletny; then
@@ -989,7 +1048,7 @@ if [ -d "$KAT_TASKI" ]; then
             # Operator, ktory poszedlby za takim komunikatem, dostalby odmowe
             # i — nie majac polecenia kasowania — moglby siegnac po `rm`,
             # czyli utracic dane koordynacyjne zamiast je zmigrowac.
-            blokada "K wpis $(bezpieczny "$_nazwa") jest AKTYWNY ($(bezpieczny "$W_status")) i ma format $(bezpieczny "$W_format") — jego scope jest opisowy, wiec NIE DA SIE go bezpiecznie porownac. Zmigruj go podajac zakres na nowo: task_registry.sh update --task-id '$(w_recepcie "$W_task_id" '<TASK_ID_Z_NAZWY_PLIKU>')' --scope '<lista sciezek albo none>' --shared-files '<lista albo none>'   (dodaj --status RELEASED, jesli chcesz go przy okazji zwolnic)"
+            blokada "K wpis $(bezpieczny "$_nazwa") jest AKTYWNY ($(bezpieczny "$W_status")) i ma format $(bezpieczny "$W_format") — jego scope jest opisowy, wiec NIE DA SIE go bezpiecznie porownac. Zmigruj go podajac zakres na nowo: task_registry.sh update --task-id '$(w_recepcie "$W_task_id" '<TASK_ID_Z_NAZWY_PLIKU>')' --scope '<lista sciezek albo none>' --shared-files '<lista albo none>'   (dodaj --status RELEASED, jesli chcesz go przy okazji zwolnic).   UWAGA: to jest CUDZE roszczenie. Migracja i zwolnienie cudzego wpisu naleza do KOORDYNATORA — najpierw synchronizacja (CLAUDE.md punkt 4), dopiero potem to polecenie. Zwolnienie cudzego wpisu, zeby przejsc wlasna odmowe, jest OBEJSCIEM enforcementu, nie naprawa."
             continue
         fi
         if ! sprawdz_sciezki "$W_scope" || ! sprawdz_sciezki "$W_shared_files"; then
@@ -1014,15 +1073,20 @@ if [ -d "$KAT_TASKI" ]; then
         # --show-toplevel` SWIADOMIE nie robimy: konwencja nazw jest ludzka
         # (`allegro-v2` dla katalogu `SolarLi`), wiec kod musialby ja zgadywac.
         # Zamiast tego ograniczenie jest zapisane tu i w `docs/00` §G.
-        if [ "$W_worktree" = "$MOJ_WORKTREE" ]; then
-            blokada "K WORKTREE — $(bezpieczny "$W_task_id") ($(bezpieczny "$W_status")) deklaruje TEN SAM worktree '$(bezpieczny "$MOJ_WORKTREE")'. Dzielicie drzewo robocze, indeks i HEAD."
+        # Blokuje, gdy CO NAJMNIEJ JEDNA strona jest WRITE — nie bezwarunkowo
+        # i nie wg reguly zakresu. Uzasadnienie i dwa odrzucone warianty:
+        # `task_registry.sh`, ta sama kontrola. Skrocone tu celowo, zeby nie
+        # utrzymywac dwoch kopii tego samego wywodu.
+        if [ "$W_worktree" = "$MOJ_WORKTREE" ] \
+           && { [ "$MOJ_MODE" = "WRITE" ] || [ "$W_mode" = "WRITE" ]; }; then
+            blokada "K WORKTREE — $(bezpieczny "$W_task_id") ($(bezpieczny "$W_status"), $(bezpieczny "$W_mode")) deklaruje TEN SAM worktree '$(bezpieczny "$MOJ_WORKTREE")', a co najmniej jedna ze stron jest WRITE (twoj tryb: $(bezpieczny "$MOJ_MODE")). Dzielicie drzewo robocze, indeks i HEAD."
             _kolizja=1
         elif [ "$W_branch" = "$MOJ_BRANCH" ]; then
             # Ta sama galaz w ROZNYCH worktree: Git odmawia podwojnego
             # checkoutu, wiec taka para najpewniej znaczy WPIS NIEAKTUALNY,
             # a nie realna prace rownolegla. To NIE jest blokada — canonical
             # DoD mowi o kolizji ZAKRESU, a galaz zakresem nie jest.
-            ostrzezenie "K GALAZ — $(bezpieczny "$W_task_id") ($(bezpieczny "$W_status")) deklaruje te sama galaz '$(bezpieczny "$MOJ_BRANCH")' w innym worktree ('$(bezpieczny "$W_worktree")'). Git nie pozwala na podwojny checkout, wiec sprawdz, czy tamten wpis nie jest po prostu nieaktualny."
+            ostrzezenie "K GALAZ — $(bezpieczny "$W_task_id") ($(bezpieczny "$W_status")) deklaruje te sama galaz '$(bezpieczny "$MOJ_BRANCH")' w worktree '$(bezpieczny "$W_worktree")' (twoj: '$(bezpieczny "$MOJ_WORKTREE")'). Git nie pozwala na podwojny checkout, wiec sprawdz, czy tamten wpis nie jest po prostu nieaktualny."
         fi
 
         # Suma ZBIOROW, nie trzy osobne reguly. Jest nadzbiorem porownan
@@ -1030,22 +1094,36 @@ if [ -d "$KAT_TASKI" ]; then
         # a dodatkowo lapie wpis NIEPOPRAWNY, ktory wlozyl plik z listy 1a
         # do `scope` — trzy osobne reguly wlasnie taki przypadek by przepuscily.
         # Etykieta pary jest wylacznie diagnostyczna.
-        for _para in "scope:scope" "scope:shared" "shared:scope" "shared:shared"; do
-            case $_para in
-                scope:scope)   _a=$MOJ_SCOPE;  _b=$W_scope ;;
-                scope:shared)  _a=$MOJ_SCOPE;  _b=$W_shared_files ;;
-                shared:scope)  _a=$MOJ_SHARED; _b=$W_scope ;;
-                shared:shared) _a=$MOJ_SHARED; _b=$W_shared_files ;;
-                *) awaria "nieznana para pol: $_para" ;;
-            esac
-            if przetnij "$_a" "$_b"; then
-                blokada "K ZAKRES [$_para] — $(bezpieczny "$W_task_id") ($(bezpieczny "$W_status")) rosci sobie '$(bezpieczny "$PARA_B")', co koliduje z twoim '$(bezpieczny "$PARA_A")'"
-                _kolizja=1
-            fi
-        done
+        # WRITE <-> WRITE. Jesli ktorakolwiek strona jest ROZPOZNANYM
+        # READ-ONLY, kolizji OWNERSHIPU nie ma — patrz komentarz przy `MOJ_MODE`.
+        # Brama zawęża TYLKO to porownanie; K WORKTREE wyzej obowiazuje
+        # niezaleznie od trybu i mogla juz ustawic `_kolizja`.
+        if [ "$MOJ_MODE" = "WRITE" ] && [ "$W_mode" = "WRITE" ]; then
+            for _para in "scope:scope" "scope:shared" "shared:scope" "shared:shared"; do
+                case $_para in
+                    scope:scope)   _a=$MOJ_SCOPE;  _b=$W_scope ;;
+                    scope:shared)  _a=$MOJ_SCOPE;  _b=$W_shared_files ;;
+                    shared:scope)  _a=$MOJ_SHARED; _b=$W_scope ;;
+                    shared:shared) _a=$MOJ_SHARED; _b=$W_shared_files ;;
+                    *) awaria "nieznana para pol: $_para" ;;
+                esac
+                if przetnij "$_a" "$_b"; then
+                    blokada "K ZAKRES [$_para] — $(bezpieczny "$W_task_id") ($(bezpieczny "$W_status")) rosci sobie '$(bezpieczny "$PARA_B")', co koliduje z twoim '$(bezpieczny "$PARA_A")'"
+                    _kolizja=1
+                fi
+            done
 
-        [ "$_kolizja" -eq 1 ] || printf 'K     OK   %s (%s): zakres rozlaczny\n' \
-            "$(bezpieczny "$W_task_id")" "$(bezpieczny "$W_status")"
+            [ "$_kolizja" -eq 1 ] || printf 'K     OK   %s (%s): zakres rozlaczny\n' \
+                "$(bezpieczny "$W_task_id")" "$(bezpieczny "$W_status")"
+        else
+            # KOMUNIKAT NAZYWA OBA TRYBY. Poprzednia wersja drukowala wylacznie
+            # tryb CUDZY, wiec gdy powodem pominiecia byl tryb WLASNY, wskazywala
+            # niewlasciwy wpis — i maskowala przed operatorem dokladnie te
+            # asymetrie, ktora okazala sie fail-openem.
+            printf 'K     --   %s: %s / %s (twoj tryb: %s) — brak pary WRITE-WRITE, ZAKRESU nie porownuje\n' \
+                "$(bezpieczny "$W_task_id")" "$(bezpieczny "$W_status")" \
+                "$(bezpieczny "$W_mode")" "$(bezpieczny "$MOJ_MODE")"
+        fi
     done
 fi
 

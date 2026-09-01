@@ -53,6 +53,24 @@ QR-B  Global Task Registry
     wtedy, gdy zmienia sie sam fakt wykonania. Powtorzony status z data i hashem
     juz raz wymusil korekte przy QR-A
   — granice, poziomy dowodu i otwarta polowa: docs/00 sekcja F
+QR-D  Task Ownership dla kontrolowanych zapisow
+  — WYKONANE 2026-09-01. PIERWSZY mechanizm ODMAWIAJACY na sciezce
+    OBOWIAZKOWEJ: `register` i `update` sa wymagane przez CLAUDE.md punkt 2
+    i to ONE odmawiaja. QR-B nigdy nie odmawial, QR-C odmawial przez guarda,
+    ktorego nic nie wola
+  — DWIE ROZNE REGULY: kolizja ZAKRESU = para WRITE <-> WRITE;
+    kolizja NOSNIKA = wspolny worktree, gdy CO NAJMNIEJ JEDNA strona WRITE
+    (decyzja operatora 2026-09-01; macierz w docs/00 sekcja G)
+  — DoD punkt 4 (jeden WRITE na raz NIEZALEZNIE od rozlacznosci) NIE JEST
+    ZMECHANIZOWANY — `mode` nie odroznia zapisu do plikow od zapisu do bazy.
+    Ujawnione w naglowku skryptu i w `caveat_mode`. Do rozstrzygniecia
+    przez operatora
+  — enforcement spelniony wobec sesji KOOPERUJACYCH, NIE wobec aktora
+    zlosliwego: rejestr NIE MA tozsamosci i NIE JEST security boundary.
+    Swiadoma decyzja operatora, nie przeoczenie
+  — TO JEST JEDYNE MIEJSCE z faktem wykonania QR-D w tym pliku.
+    PELNY status zyje w docs/00 sekcja H i TAM sie go koryguje
+  — Layer 1 NIETKNIETY; regresja bez zmian, --verify PASS
 QR-C  stale-base + collision guard
   — WYKONANE 2026-08-30, DOMKNIETE 2026-08-31. Kwalifikator nie jest
     kosmetyka: 2026-08-30 rdzen detekcji stale-base byl jeszcze FAIL-OPEN
@@ -97,7 +115,9 @@ QR-B  Global Task Registry
 QR-C  stale-base + collision control
       WYKONANE — status i granice w bloku DONE wyzej
       oraz w docs/00 sekcja G; nastepny jest QR-D
-QR-D  One DB/API Writer
+QR-D  Task Ownership dla kontrolowanych zapisow (control plane)
+      WYKONANE — status i granice w bloku DONE wyzej
+      oraz w docs/00 sekcja H; nastepny jest QR-E
 QR-E  Review Enforcement / wykrywanie obejsc
 QR-F  FIX-FORWARD pozycji CRITICAL/HIGH z retro-audytu
 QR-G  odzyskanie read-only verification DB i SSH
@@ -384,12 +404,13 @@ docelowym. Wykonano `git merge --no-ff`, bez `--no-verify`. Weryfikacja po scale
 
 ### QR-B .. QR-E. Kolejne warstwy enforcementu — WYMAGANIA, nie rozwiązania
 
-Status: **`QR-B` i `QR-C` WYKONANE — patrz blok `DONE`. `QR-D` i `QR-E`
-pozostają `PLANNED / POC`**
+Status: **`QR-B`, `QR-C` i `QR-D` WYKONANE — patrz blok `DONE`. `QR-E`
+pozostaje `PLANNED / POC`**
 
 Poniżej zapisane są **wymagania**. Nośnik techniczny każdego z nich zostanie
 wybrany w osobnym projekcie i przejdzie własne review. **Nie przesądzamy dziś
-mechanizmu** — poza `QR-B`, którego nośnik jest już wybrany; status w bloku `DONE`.
+mechanizmu** — poza `QR-B`, `QR-C` i `QR-D`, których nośniki są już wybrane;
+status każdego w bloku `DONE`.
 
 **Wymaganie `QR-B` poniżej pozostaje niezmienione celowo** — jest źródłem DoD,
 z którym porównano implementację, a nie opisem tego, co powstało. Opis stanu
@@ -412,6 +433,21 @@ i granic mieszka w `docs/00_CURRENT_STATE.md`, sekcja `F`.
       Świadomie **nie** proponujemy strażnika w teście: test czytający prozę
       `SKILL.md` wniósłby do `tests/` wiedzę o brzmieniu pliku sterującego —
       ta sama klasa sprzężenia, którą projekt odrzucił przy liczbie asercji w §E.
+
+**Otwarte pozycje wynikające z `QR-D` (`2026-09-01`):**
+
+- [ ] **`worktree` porównywany z uwzględnieniem wielkości liter**, podczas gdy
+      ścieżki są porównywane **bez**. Kierunek fail-open; dotyczy obu plików
+      poza blokiem `WSPOLNE`, więc wymaga własnej bramki
+- [ ] **`kompletny` / `wpis_kompletny` i stała `POLA`** — dwie kopie poza
+      `WSPOLNE` (`W_*` vs `P_*`), bajtowa identyczność niemożliwa, rozjazd
+      niepilnowany. Ujawnione w podsumowaniu harnessu
+- [ ] **harness rejestru pod OBCIĄŻENIEM RÓWNOLEGŁYM bywa niedeterministyczny**
+      (zmierzone: `319/6`, `323/2`, `317/8`, `325/0`). W izolacji `6/6`
+      czystych przebiegów. Klasa znana z `docs/06` dla harnessu guarda,
+      rozszerzona przez zamek, scenę sygnałową i wyścig pięciu procesów
+- [ ] **DoD punkt 7 opisuje stan sprzed `QR-D`** („dziś reguła K guarda `mode`
+      NIE CZYTA") — konwencja bloków wymagań, ale przy edycji nie powtarzać
 
 **Otwarte pozycje wynikające z `QR-C`:**
 
@@ -517,11 +553,14 @@ i granic mieszka w `docs/00_CURRENT_STATE.md`, sekcja `F`.
       stempla `zweryfikowano:`**. Do rozstrzygnięcia: scena z hojnym progiem
       (np. `6` wpisów × `12` ścieżek poniżej `60 s`) kontra świadome
       pozostawienie tej klasy poza testami
-- [ ] **reguła `K` nie czyta pola `mode`.** Dwa taski `READ-ONLY` na tym samym
-      pliku dostaną blokadę, choć `CLAUDE.md` punkt 3 zezwala na odczyt
-      diagnostyczny w trakcie cudzego `WRITE`. Kierunek fail-closed jest
-      świadomy, a semantyka `mode` należy do `QR-D` — ale to jest **blokada
-      nadmiarowa wobec kontraktu** i wymaga decyzji, nie milczenia
+- [x] ~~**reguła `K` nie czyta pola `mode`.**~~ — **ZAMKNIĘTE `2026-09-01`
+      przez `QR-D`.** Kolizję **zakresu** tworzy wyłącznie para `WRITE` ↔
+      `WRITE`, więc dwa taski `READ-ONLY` na tym samym pliku przechodzą.
+      Wspólny **worktree** jest regułą osobną — kolizja NOŚNIKA — i blokuje,
+      gdy **co najmniej jedna** strona jest `WRITE` (decyzja operatora
+      `2026-09-01`; macierz w `docs/00` §G). Nierozpoznany albo pusty `mode`
+      aktywnego wpisu nadal liczy się jak kolidujący — `UNKNOWN` pozostaje
+      fail-closed po obu stronach porównania
 - [ ] **`check` drukuje ścieżki absolutne** (katalog rejestru przy każdym
       przebiegu, `Popraw plik:` przy błędzie `canonical_ref`). Zachowanie
       odziedziczone po `list` z `QR-B`, więc **nie jest regresją** — ale `check`
@@ -583,9 +622,46 @@ QR-C  STALE-BASE + COLLISION DETECTION
       dzis punkt 4 CLAUDE.md NIE wykrywa edycji tego samego pliku
       w dwoch worktree
 
-QR-D  ONE DB/API WRITER
-      jeden writer naraz w calym projekcie
-      z uwzglednieniem nocnego writera BEZ sesji i BEZ repozytorium
+QR-D  TASK OWNERSHIP DLA KONTROLOWANYCH ZAPISOW (CONTROL PLANE)
+
+      ROLE — rozlaczne:
+        MAIN TASK OWNER   jeden na zakres; jedyny odpowiedzialny za finalne
+                          zmiany i jedyny wykonujacy kontrolowany DB/API WRITE
+        reviewer/research WYLACZNIE READ-ONLY, dowolna liczba rownolegle
+        implementer       jawnie delegowany, ROZLACZNY podzakres.
+        (subagent)        NIGDY nie wykonuje zapisu do bazy ani wywolania API
+                          zmieniajacego stan — nie ma kanalu do operatora,
+                          wiec nie moze przejsc bramki z CLAUDE.md punkt 8
+
+      ZERO dwoch rownorzednych glownych workerow nad tym samym
+        konfliktujacym zakresem
+
+      DELEGACJA JEST HANDOFFEM, NIE ZAGNIEZDZENIEM — owner NAJPIERW zweza
+        wlasny zakres, dopiero potem child go bierze. Zakres zawierajacy sie
+        w zakresie ownera = drugi owner = ZABRONIONE
+
+      ROZLACZNY `scope` NIE DOWODZI ROZLACZNOSCI DANYCH — dlatego dla samego
+        zapisu do bazy i API zmieniajacego stan obowiazuje regula ostrzejsza:
+        jeden taki writer na raz wsrod aktorow control-plane
+
+      OBOWIAZKOWA sciezka pre-flight ODMAWIA fail-closed drugiemu
+        konfliktujacemu MAIN OWNEROWI — WARUNEK KONIECZNY, nie cecha dodatkowa
+
+      HUMAN_GATE z CLAUDE.md punkt 8 pozostaje BEZ ZMIAN — ownership
+        odpowiada KTO, bramka odpowiada CZY WOLNO
+
+      ownership widoczny ze WSZYSTKICH worktree TEGO repozytorium
+        (worktree != klon — ograniczenie odziedziczone po QR-B)
+
+      POZA ZAKRESEM, JAWNIE:
+        concurrency produkcyjnych jobow i cronow          -> F-RJC
+        rozdzial srodowisk TEST/DEV vs PROD               -> F-ENV
+        model workflow -> task -> subtask                 -> QR-E
+        wymuszenie samego WEJSCIA w sciezke pre-flight    -> future
+                                                             control-plane
+                                                             activation
+                                                             (PO zamknieciu
+                                                             QR-D, osobny sync)
 
 QR-E  REVIEW ENFORCEMENT / WYKRYWANIE OBEJSC
       kontrola, czy obowiazkowe review faktycznie sie odbylo
@@ -593,9 +669,217 @@ QR-E  REVIEW ENFORCEMENT / WYKRYWANIE OBEJSC
 ```
 
 **Ustalenie, które musi przetrwać do projektowania `QR-D`:** zapis do bazy
-i wywołanie API **nie przechodzą przez Gita**, a nocny writer nie ma ani sesji,
-ani repozytorium. Warstwa oparta wyłącznie na hookach Gita nie zadziała dokładnie
-w tych przypadkach, dla których powstaje.
+i wywołanie API **nie przechodzą przez Gita**, a produkcyjny writer na hostingu
+nie ma ani sesji, ani repozytorium. Po redefinicji `QR-D` (`2026-08-31`) nie jest
+to już przeszkodą: produkcyjny writer należy do `F-RJC`, a **wszyscy** aktorzy
+`QR-D` mają sesję i repozytorium. Nośnika to nie przesądza.
+
+### QR-D. DoD — definition of done
+
+Status: **WYKONANE `2026-09-01`** — patrz `docs/00` sekcja `H`.
+Blok wymagań i DoD poniżej pozostaje **niezmieniony celowo**: jest źródłem,
+z którym porównano implementację, a nie opisem tego, co powstało (ta sama
+konwencja co przy `QR-B`).
+
+```
+ 1. SOURCE VERSIONED
+    mechanizm ownershipu ma wersjonowane zrodlo w repo
+
+ 2. ROLE ROZROZNIONE W MECHANIZMIE, NIE TYLKO W PROZIE
+    role z bloku wymagan wyzej rozroznia mechanizm po danych, na ktorych
+      faktycznie decyduje
+    trzy postacie delegacji rozstrzygniete jednoznacznie:
+      child w INNYM worktree, po handoffie zakresu        -> PRZECHODZI
+      subagent w TYM SAMYM worktree, bez wlasnego wpisu   -> nie ma czego
+                                                            porownywac
+      child z wpisem przy zachowanym szerszym zakresie
+        ownera                                            -> DENY
+    `dependencies` NIE bierze udzialu w decyzji — jest wolnym tekstem,
+      nieczytanym przez regule i wpisywanym przez samo dziecko
+
+ 3. ZAKRES AKTOROW — nazwany POZYTYWNIE i NEGATYWNIE
+    OBEJMUJE      sesje AI, subagentow, operatora
+    NIE OBEJMUJE  produkcyjnych jobow i cronow aplikacji  -> F-RJC
+
+ 4. JEDEN WRITER DB/API NA RAZ WSROD AKTOROW CONTROL-PLANE
+    ownership zakresu NIE WYSTARCZA dla samego zapisu: `scope` jest lista
+      SCIEZEK PLIKOW, a dwa rozlaczne zakresy pisza do TEJ SAMEJ tabeli
+      (cron/shoper_reconcile_products.php i cron/shoper_build_products.php
+       -> oba do `products`)
+    dlatego dla zapisu do bazy i API zmieniajacego stan obowiazuje regula
+      ostrzejsza niz ownership zakresu
+
+ 5. ENFORCEMENT NA SCIEZCE OBOWIAZKOWEJ          <-- WARUNEK KONIECZNY
+    normalna, wymagana sciezka pre-flight MUSI fail-closed ODMOWIC drugiemu
+      konfliktujacemu MAIN OWNEROWI
+    odmowa = niezerowy kod wyjscia ORAZ BRAK zapisu roszczenia
+    ta sama odmowa przy ZMIANIE wpisu tworzacej konflikt (podniesienie `mode`
+      do WRITE, poszerzenie `scope`) — inaczej bramka jest omijalna dwoma
+      poleceniami zamiast jednego
+    mechanizm NIE MOZE polegac na tym, ze agent PAMIETA o sprawdzeniu
+
+    PRECEDENS, KTOREGO NIE WOLNO POWTORZYC:
+      QR-B  rejestracja zapisuje i NIGDY nie odmawia
+      QR-C  guard odmawia, ale NIC nie wymaga jego wywolania
+            (docs/00 sekcja G: ACTIVE LOCAL = NO)
+    QR-D jest inna klasa WYLACZNIE wtedy, gdy odmawia sciezka OBOWIAZKOWA.
+    Bez tego QR-D NIE MOZE zostac uznany za wykonany
+
+ 6. ATOMOWOSC DECYZJI O KONFLIKCIE
+    skan wpisow, decyzja i zapis roszczenia musza byc ATOMOWE wobec innych
+      rejestracji; zajecie nazwy pojedynczego wpisu tego NIE ZAPEWNIA
+    dwie rownoczesne rejestracje o kolidujacym zakresie: DOKLADNIE JEDNA
+      moze sie powiesc
+    sekcja krytyczna BEZ TTL i BEZ autoretry
+
+    RECOVERY JEST FAIL-CLOSED I NALEZY DO CZLOWIEKA:
+      sesja zablokowana NIE MOZE uznac zamka za stale ani go usunac —
+        byloby to obejscie enforcementu, ktory ten zamek realizuje
+      usuniecie wymaga jawnej decyzji koordynatora albo operatora,
+        PO weryfikacji, ze zadna rejestracja ani aktualizacja nie trwa
+      komunikat odmowy jest DIAGNOSTYCZNY; wykonywalna recepta usuniecia
+        jest w nim ZABRONIONA (asercja negatywna w testach)
+
+ 7. SEMANTYKA `mode` ROZSTRZYGNIETA — READ-ONLY NIE JEST BLOKOWANY
+    dzis regula K guarda `mode` NIE CZYTA, wiec dwa taski READ-ONLY na tym
+      samym zakresie dostaja blokade, choc CLAUDE.md punkt 3 zezwala na
+      odczyt diagnostyczny w trakcie cudzego WRITE
+    QR-D musi to rozstrzygnac, a nie dolozyc trzeciej semantyki obok
+      istniejacych — patrz otwarta pozycja o regule K wyzej
+    zastrzezenie zostaje: liczby zebrane w trakcie cudzego WRITE nie nadaja
+      sie na `zweryfikowano:`
+
+ 8. TESTED — DOWOD OBEJMUJE SCIEZKE NEGATYWNA
+    testy lokalne, BEZ zywej bazy i BEZ hostingu
+    sceny wymagane minimalnie:
+      drugi MAIN OWNER na kolidujacym zakresie            -> DENY
+      reviewer READ-ONLY na tym samym zakresie            -> wg punktu 7
+      delegowany implementer, INNY worktree, po handoffie -> PRZECHODZI
+      delegowany implementer, TEN SAM worktree            -> DENY
+      child z wpisem, owner zachowuje szerszy scope       -> DENY
+      update podnoszacy `mode` do WRITE w konflikcie      -> DENY
+      update poszerzajacy `scope` w konflikt              -> DENY
+      wpis RELEASED nie blokuje                           -> PRZECHODZI
+      zamek zajety -> rejestracja ODMAWIA, wpis NIE POWSTAJE
+      zamek zwolniony po sukcesie ORAZ po odmowie z kolizji
+      przerwanie sygnalem w sekcji krytycznej -> zamek zwolniony
+      komunikat odmowy: sciezka zamka + czas modyfikacji + zdanie o decyzji
+        czlowieka; ASERCJA NEGATYWNA: BRAK wykonywalnego polecenia usuniecia
+      ZERO autoretry: dokladnie jedna proba zajecia zamka
+      N rownoleglych rejestracji o kolidujacym zakresie -> DOKLADNIE JEDNA
+        konczy sie kodem 0, powtorzone K razy
+    pokrycie mierzone MUTACJAMI, nie liczba asercji (precedens QR-A/B/C)
+
+ 9. FINAL REVIEW
+    wg macierzy CLAUDE.md punkt 5
+
+10. STATUS ZAPISANY BEZ PRZESZACOWANIA — I BEZ ZANIZENIA
+    os LOCAL TOOLING; status zbiorczy nie mocniejszy niz najslabszy czlon
+    `OWNERSHIP EXISTS != SESJE GO RESPEKTUJA` zostaje jako GRANICA, ale NIE
+      jest powodem do obnizenia punktu 5
+    QR-D zamyka enforcement NA SCIEZCE WYMAGANEJ; wymuszenie samego WEJSCIA
+      w te sciezke nalezy do future control-plane activation PO QR-D
+    `ACTIVE LOCAL` dla QR-D nie moze byc `NO` — to bylby powtorzony QR-C
+    SAM ZAPIS NICZEGO NIE EGZEKWUJE: do czasu implementacji guard nadal nie
+      jest przez nic wolany, a SKILL.md nadal nie zna rejestru. Zmienila sie
+      DOKTRYNA, nie egzekwowanie
+```
+
+**Czego w DoD celowo NIE MA:**
+
+```
+DDL wykonany                       NIE — jesli mechanizm go wymaga: QR-G
+kod wdrozony na hosting            NIE — deploy jest osobna bramka i nie jest
+                                   pozycja zadnej kolejki QR-
+prawdziwy nocny cykl przebiegl     NIE — QR-J jest PO QR-D; wpisanie tego
+                                   odtwarza zaleznosc CYKLICZNA
+VERIFIED RUNTIME                   NIE — najwczesniej QR-H
+okno 03:00 -> koniec buildera      NIE — USUNIETE decyzja operatora 2026-08-31
+concurrency produkcyjnych cronow   NIE — F-RJC
+architektura srodowisk             NIE — F-ENV
+model workflow -> task -> subtask   NIE — QR-E
+```
+
+**Dlaczego okna nie ma — żeby nie wróciło.** Było następstwem starej, błędnie
+szerokiej koncepcji globalnego One Writer. Produkcyjne crony mają docelowo
+działać stale i z różnymi częstotliwościami, więc **warstwa control-plane nie
+może opierać bezpieczeństwa na godzinach, w których crony rzekomo nie działają.**
+Zmierzony harmonogram nocnego pipeline pozostaje w `docs/00` jako opis runtime,
+**nie jako reguła bezpieczeństwa `QR-D`.** Ochrona pracy AI przed produkcją
+należy do `F-ENV`, koordynacja jobów do `F-RJC`.
+
+### F-RJC. Runtime Job Concurrency
+
+Status: **OTWARTE — wymaganie ZGŁOSZONE, mechanizm NIEZAPROJEKTOWANY**
+
+**NIE należy do kolejki `QR-A`..`QR-J` i NIE jest `FROZEN`.** Przypisanie do
+etapu jest decyzją operatora, nie odczytem tego pliku.
+
+Produkcyjne zadania aplikacji są niezależnymi procesami i docelowo mają biec
+**równolegle, stale i z różnymi częstotliwościami** — np. `orders` co 2 minuty
+obok stocków i produktów. Konflikty należy blokować **wyłącznie tam, gdzie
+istnieje rzeczywista wspólna powierzchnia danych lub operacji**, nie globalnie.
+Globalna serializacja została **odrzucona decyzją operatora** (`2026-08-31`);
+`QR-D` jej nie realizuje i nie wolno jej tam wprowadzać z powrotem.
+
+Zmierzone przesłanki i wynikające z nich hazardy
+(`zweryfikowano: 2026-08-31`, `HEAD 398f9fd`) — fakty, nie projekt:
+
+```
+N1  9 niezaleznych wyzwalaczy zegarowych + mutex per skrypt + brak kolejki:
+    etap przeciagniety powoduje, ze nastepny trafia na LOCKED i konczy sie
+    bez pracy. Builder robi to KODEM 0 -> pominiecie WYGLADA JAK SUKCES
+N2  ownership nie przezywa granicy procesu: lib/CronLock.php to
+    SELECT GET_LOCK(name,0), czyli blokada wiazana z SESJA POLACZENIA,
+    a lib/Db.php nie uzywa ATTR_PERSISTENT -> nowe polaczenie na proces.
+    build_until_no_work.sh robi do MAX_ITER=40 procesow PHP, kazdy z wlasnym
+    acquire+release -> do 39 szczelin w JEDNYM etapie
+N3  logs/shoper_producers_map.json — build_until_no_work.sh broni sie
+    prechckiem PRZED KAZDA iteracja, bo shoper_fetch_producers moze nadpisac
+    plik rownolegle; objaw braku sekwencjonowania na wspolnej powierzchni
+N4  skrypty Allegro (allegro_generate_offer_v2, allegro_fetch_category_
+    parameters, allegro_fetch_order) maja ZERO CronLock, a wszystkie trzy
+    wykonuja UPDATE alg_accounts SET refresh_token — wiec kazde wywolanie
+    API Allegro jest TAKZE zapisem do bazy, poza jakimkolwiek mutexem
+
+granulacja dzis      12 nazw blokad, per skrypt; ZERO nazwy globalnej
+tozsamosc cyklu      --cycle-id znaja 3 z 9 etapow nocnych; producers,
+                     option_values, 4 reconcilery i builder — NIE
+ograniczenie dPanel  wpis CRON przyjmuje SCIEZKE, NIE przyjmuje argumentow
+```
+
+- [ ] wybrać jednostkę konfliktu (tabela? encja? zasób API?) — dziś nie istnieje
+- [ ] rozstrzygnąć `N1`..`N4`
+- [ ] ustalić, czy harmonogram pozostaje oknem czasowym, czy staje się kolejką
+
+Analiza mechanizmów z `2026-08-31` powstała pod **starą** definicję `QR-D`;
+jej ponowne użycie wymaga przemierzenia pod właściwe pytanie.
+
+### F-ENV. Rozdział środowisk TEST/DEV vs PROD
+
+Status: **OTWARTE — zgłoszone przez operatora `2026-08-31`**
+
+Docelowo praca AI ma rozróżniać TEST/DEV od PROD. **Zasada: normalna praca AI
+nie odbywa się swobodnie na bazie produkcyjnej.**
+
+```
+Zmierzona przeslanka: jest JEDNA baza `yu7ru4_integrator`. CLAUDE.md i docs/00
+mowia to zgodnie. Dzis jedyna ochrona sa: read-only konto `xeto7t_cloude`
+(HARD RULE) oraz bramka z CLAUDE.md punkt 8 — czyli kontrola DOSTEPU
+i kontrola DECYZJI, ale ZERO rozdzialu SRODOWISK.
+```
+
+**Zależność, którą trzeba znać.** Po usunięciu okna `03:00` → koniec buildera
+z `QR-D` (decyzja operatora, `2026-08-31`) **`F-ENV` jest jedyną pozycją
+adresującą ochronę pracy AI przed produkcją.** Do czasu jej rozstrzygnięcia
+obowiązują wyłącznie HARD RULE i bramka z punktu 8 — i to jest świadomie
+przyjęty stan, a nie przeoczenie.
+
+- [ ] rozstrzygnąć, czy powstaje osobna baza / schemat TEST
+- [ ] ustalić, jak worker rozpoznaje, na czym pracuje
+- [ ] ustalić, co wolno na PROD i pod jaką bramką
+
+Architektury w tej pozycji nie projektujemy.
 
 ### QR-F. FIX-FORWARD pozycji CRITICAL/HIGH z retro-audytu
 

@@ -113,7 +113,7 @@ zarejestruj() {
 # i robimy to swiadomie.
 legacy1() {
     _id=$1; _base=$2; _wt=$3; _br=$4; _scope=$5; _status=$6
-    printf 'format: 1\ntask_id: %s\nowner: o\napproved_base: %s\nworktree: %s\nbranch: %s\nmode: READ-ONLY\nscope: %s\nshared_files: none\nstatus: %s\ndependencies: none\ncreated_at: 2026-01-01T00:00:00Z\nupdated_at: 2026-01-01T00:00:00Z\n' \
+    printf 'format: 1\ntask_id: %s\nowner: o\napproved_base: %s\nworktree: %s\nbranch: %s\nmode: WRITE\nscope: %s\nshared_files: none\nstatus: %s\ndependencies: none\ncreated_at: 2026-01-01T00:00:00Z\nupdated_at: 2026-01-01T00:00:00Z\n' \
         "$_id" "$_base" "$_wt" "$_br" "$_scope" "$_status" \
         > "$KAT_TASKI/$_id.task"
 }
@@ -128,6 +128,51 @@ ustaw_canonical() {
 
 ma_wzorzec() {
     if grep -qF -- "$2" "$1" 2>/dev/null; then echo TAK; else echo NIE; fi
+}
+
+# Podmiana JEDNEGO pola we wpisie, z pominieciem narzedzia.
+#
+# POWOD, ZEBY OMINAC NARZEDZIE — i jest to istota QR-D, nie wygoda testu:
+# od QR-D `register` ORAZ `update` ODMAWIAJA utworzenia kolidujacej pary
+# WRITE <-> WRITE. Kolidujacego ukladu NIE DA SIE zbudowac narzedziem, a bez
+# niego regula K guarda jest nietestowalna. Guard pozostaje potrzebny jako
+# BACKSTOP dla wpisow, ktore powstaly poza narzedziem: przed QR-D, recznie
+# albo starszym skryptem z innej galezi.
+#
+# To ta sama swiadoma furtka co `legacy1` — omijamy warstwe, ktora wlasnie
+# testujemy od spodu.
+ustaw_pole() {
+    _up_f="$KAT_TASKI/$1.task"
+    _up_tmp="$_up_f.tmp"
+    sed "s|^$2: .*|$2: $3|" "$_up_f" > "$_up_tmp" && mv "$_up_tmp" "$_up_f"
+    # Kontrola SKUTKU, nie samego wywolania. Literowka w nazwie pola dalaby
+    # cichy no-op, a scena zawiodlaby dopiero pozniej i z mylacym powodem —
+    # ta sama klasa bledu, przez ktora podmiana w `legacy1` przeszla
+    # niezauwazona az do ponownego przebiegu harnessu.
+    grep -q "^$2: $3\$" "$_up_f" || {
+        printf 'ustaw_pole: pole "%s" NIE zostalo podmienione w %s\n' "$2" "$_up_f" >&2
+        exit 2
+    }
+}
+
+# Drop-in zamiennik dla `rejestr ... update` w scenach reguly K. Przyjmuje te
+# same flagi, ale zapisuje pola wprost. Powod jak przy `ustaw_pole`: narzedzie
+# od QR-D odmawia utworzenia ukladu, ktory te sceny maja badac.
+zmien() {
+    _z_id=$1; shift
+    while [ "$#" -gt 0 ]; do
+        case $1 in
+            --scope)        ustaw_pole "$_z_id" scope "$2";        shift 2 ;;
+            --shared-files) ustaw_pole "$_z_id" shared_files "$2"; shift 2 ;;
+            --status)       ustaw_pole "$_z_id" status "$2";       shift 2 ;;
+            --worktree)     ustaw_pole "$_z_id" worktree "$2";     shift 2 ;;
+            --branch)       ustaw_pole "$_z_id" branch "$2";       shift 2 ;;
+            --mode)         ustaw_pole "$_z_id" mode "$2";         shift 2 ;;
+            --approved-base) ustaw_pole "$_z_id" approved_base "$2"; shift 2 ;;
+            *) printf 'zmien: nieznana flaga %s\n' "$1" >&2; return 2 ;;
+        esac
+    done
+    KOD=0
 }
 
 # =========================================================================
@@ -161,8 +206,13 @@ KAT_TASKI="$KAT_REJ/tasks"
 PLIK_CANON="$KAT_REJ/canonical_ref"
 
 # Katalog rejestru powstaje przy pierwszym zapisie narzedziem.
-zarejestruj "$WT2" BOOTSTRAP "$SHA_A" wt2 worker "b.txt" none RELEASED
+# BOOTSTRAP powstaje jako CLAIMED i jest zwalniany OSOBNYM `update`.
+# Od QR-D `register` wymaga statusu AKTYWNEGO (nowy claim nie moze powstac
+# jako oddany), wiec rejestracja wprost na RELEASED odmawia — zamierzenie.
+zarejestruj "$WT2" BOOTSTRAP "$SHA_A" wt2 worker "b.txt" none CLAIMED
 sprawdz "przygotowanie: register dziala w tmp repo" "0" "$KOD"
+rejestr "$WT2" update --task-id BOOTSTRAP --status RELEASED
+sprawdz "przygotowanie: BOOTSTRAP zwolniony przez update" "0" "$KOD"
 
 sprawdz "izolacja: rejestr powstal w TYMCZASOWYM repo" "TAK" \
     "$(if [ -d "$KAT_TASKI" ]; then echo TAK; else echo NIE; fi)"
@@ -177,6 +227,11 @@ echo "== 1. STALE BASE — canonical vs worker =="
 
 ustaw_canonical "$GAL_BAZ"
 zarejestruj "$WT2" T-BASE "$SHA_A" wt2 worker "w.txt" none RUNNING
+# Od QR-D regula K czyta `mode`: kolizje tworzy WYLACZNIE para WRITE <-> WRITE.
+# Wpis sprawdzany musi wiec byc writerem, inaczej ZADNA scena kolizji nie ma
+# prawa strzelic. Ustawiamy pole wprost — `register` przyjmuje WRITE bez oporu,
+# ale trzymamy jedna metode dla calego harnessu.
+ustaw_pole T-BASE mode WRITE
 sprawdz "rejestracja T-BASE" "0" "$KOD"
 
 # T-C1: canonical nadal A, worker A->W. WLASNY commit workera NIE MOZE
@@ -283,16 +338,16 @@ sprawdz "T-C9 powod to BASE_REWRITTEN" "TAK" "$(ma_wzorzec "$ERR" "R2 BASE_REWRI
 # Przywracamy stan zdatny do dalszych scen.
 git -C "$WT2" merge -q --no-edit "$GAL_BAZ" >/dev/null 2>&1 || exit 2
 SHA_WT2_TERAZ=$(git -C "$WT2" rev-parse HEAD) || exit 2
-rejestr "$WT2" update --task-id T-BASE --approved-base "$SHA_WT2_TERAZ"
+zmien T-BASE --approved-base "$SHA_WT2_TERAZ"
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-C9 po naprawie -> PASS" "0" "$KOD"
 
 # T-C10: approved_base spoza repozytorium.
-rejestr "$WT2" update --task-id T-BASE --approved-base 0123456789012345678901234567890123456789
+zmien T-BASE --approved-base 0123456789012345678901234567890123456789
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-C10 approved_base nieistniejacy -> BLOCK" "1" "$KOD"
 sprawdz "T-C10 powod to BASE_UNKNOWN" "TAK" "$(ma_wzorzec "$ERR" "R1 BASE_UNKNOWN")"
-rejestr "$WT2" update --task-id T-BASE --approved-base "$SHA_WT2_TERAZ"
+zmien T-BASE --approved-base "$SHA_WT2_TERAZ"
 
 # --- B1: approved_base MUSI byc zakotwiczony ------------------------------
 #
@@ -314,7 +369,7 @@ sprawdz "T-B1 komunikat podaje polecenie naprawcze" "TAK" \
 sprawdz "T-B1 recepta zada ZATWIERDZONEGO commita, nie echa wartosci" "TAK" \
     "$(ma_wzorzec "$ERR" "--approved-base '<ZATWIERDZONY_COMMIT_SHA>'")"
 
-rejestr "$WT2" update --task-id T-REF --approved-base HEAD
+zmien T-REF --approved-base HEAD
 guard "$WT2" check --task-id T-REF
 sprawdz "T-B1b guard ODMAWIA na literale HEAD" "1" "$KOD"
 sprawdz "T-B1b powod to BASE_NIEZAKOTWICZONY" "TAK" \
@@ -342,19 +397,19 @@ sprawdz "T-B1s recepta OSTRZEGA przed podstawieniem HEAD" "TAK" \
 
 # Kontrola pozytywna: pelny i skrocony identyfikator maja przechodzic.
 SHA_WT2_B1=$(git -C "$WT2" rev-parse HEAD) || exit 2
-rejestr "$WT2" update --task-id T-REF --approved-base "$SHA_WT2_B1"
+zmien T-REF --approved-base "$SHA_WT2_B1"
 guard "$WT2" check --task-id T-REF
 sprawdz "T-B1c pelny SHA -> PASS" "0" "$KOD"
 sprawdz "T-B1c komunikat pokazuje ZADEKLAROWANA wartosc obok rozwiazanej" "TAK" \
     "$(ma_wzorzec "$OUT" "approved_base $SHA_WT2_B1 -> ")"
 
 SHA_KROTKI=$(printf '%.8s' "$SHA_WT2_B1")
-rejestr "$WT2" update --task-id T-REF --approved-base "$SHA_KROTKI"
+zmien T-REF --approved-base "$SHA_KROTKI"
 guard "$WT2" check --task-id T-REF
 sprawdz "T-B1d skrocony SHA (8 znakow) -> PASS" "0" "$KOD"
 
 # Ciag hex krotszy niz 7 znakow nie jest identyfikatorem.
-rejestr "$WT2" update --task-id T-REF --approved-base abc123
+zmien T-REF --approved-base abc123
 guard "$WT2" check --task-id T-REF
 sprawdz "T-B1e 6 znakow hex -> BLOCK" "1" "$KOD"
 
@@ -403,7 +458,7 @@ done
 # T-B1j: TAG o nazwie hex nalezy do tej samej klasy. `--symbolic-full-name`
 # zwraca `refs/tags/...`, wiec kontrola nie jest zawezona do galezi.
 git -C "$REPO" tag beefcafe "$SHA_HEX_START" >/dev/null 2>&1 || exit 2
-rejestr "$WT2" update --task-id T-REF --approved-base beefcafe
+zmien T-REF --approved-base beefcafe
 guard "$WT2" check --task-id T-REF
 sprawdz "T-B1j tag o nazwie hex -> BLOCK" "1" "$KOD"
 sprawdz "T-B1j powod to BASE_JEST_REFEM" "TAK" \
@@ -413,13 +468,13 @@ sprawdz "T-B1j powod to BASE_JEST_REFEM" "TAK" \
 # Bierzemy DOKLADNIE ten commit, na ktory wskazuje galaz `deadbeef`: ta sama
 # wartosc docelowa, inna POSTAC deklaracji. Jesli ta scena przejdzie, a T-B1h
 # zablokuje, to znaczy, ze rozroznienie idzie po REFIE, a nie po commicie.
-rejestr "$WT2" update --task-id T-REF --approved-base "$SHA_HEX_START"
+zmien T-REF --approved-base "$SHA_HEX_START"
 guard "$WT2" check --task-id T-REF
 sprawdz "T-B1k ten sam commit podany SHA -> PASS" "0" "$KOD"
 sprawdz "T-B1k R1/R2 zaliczone" "TAK" "$(ma_wzorzec "$OUT" "R1/R2 OK")"
 
 SHA_HEX_KROTKI=$(printf '%.10s' "$SHA_HEX_START")
-rejestr "$WT2" update --task-id T-REF --approved-base "$SHA_HEX_KROTKI"
+zmien T-REF --approved-base "$SHA_HEX_KROTKI"
 guard "$WT2" check --task-id T-REF
 sprawdz "T-B1k skrocony SHA nadal PASS" "0" "$KOD"
 
@@ -430,7 +485,7 @@ git -C "$REPO" branch -D deadbeef     >/dev/null 2>&1 || exit 2
 # T-B1l: po USUNIECIU refa ta sama wartosc `deadbeef` nie jest juz refem,
 # wiec klasa odmowy zmienia sie na BASE_UNKNOWN. Scena pilnuje, ze kontrola
 # refa nie przejela na siebie przypadku "hex spoza repozytorium".
-rejestr "$WT2" update --task-id T-REF --approved-base deadbeef
+zmien T-REF --approved-base deadbeef
 guard "$WT2" check --task-id T-REF
 sprawdz "T-B1l hex bez refa -> BLOCK" "1" "$KOD"
 sprawdz "T-B1l powod to BASE_UNKNOWN, nie BASE_JEST_REFEM" "TAK" \
@@ -442,11 +497,11 @@ usun_wpis T-REF
 echo ""
 echo "== 2. R4 — DRYF GALEZI I DETACHED HEAD =="
 
-rejestr "$WT2" update --task-id T-BASE --branch "$GAL_BAZ"
+zmien T-BASE --branch "$GAL_BAZ"
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-W-R4 zla galaz w deklaracji -> BLOCK" "1" "$KOD"
 sprawdz "T-W-R4 powod to BRANCH_DRIFT" "TAK" "$(ma_wzorzec "$ERR" "R4 BRANCH_DRIFT")"
-rejestr "$WT2" update --task-id T-BASE --branch worker
+zmien T-BASE --branch worker
 
 # T-W2: detached HEAD. canonical wskazuje galaz bazowa, a WT3 stoi na A,
 # wiec ustawiamy canonical na SHA_A, zeby oddzielic te scene od stale-base.
@@ -476,78 +531,199 @@ echo "== 3. KOLIZJE ZAKRESU =="
 
 # T-K1: zakresy rozlaczne.
 zarejestruj "$WT2" T-INNY "$SHA_A" repo "$GAL_BAZ" "lib/other.php" none RUNNING
-rejestr "$WT2" update --task-id T-BASE --scope "w.txt"
+ustaw_pole T-INNY mode WRITE
+zmien T-BASE --scope "w.txt"
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-K1 zakresy rozlaczne -> PASS" "0" "$KOD"
 
 # T-K2: ten sam plik w dwoch `scope`.
-rejestr "$WT2" update --task-id T-INNY --scope "w.txt"
+zmien T-INNY --scope "w.txt"
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-K2 ten sam plik w scope -> BLOCK" "1" "$KOD"
 sprawdz "T-K2 etykieta pary scope:scope" "TAK" "$(ma_wzorzec "$ERR" "ZAKRES [scope:scope]")"
 
 # T-K5: katalog vs plik w srodku.
-rejestr "$WT2" update --task-id T-INNY --scope "cron/"
-rejestr "$WT2" update --task-id T-BASE --scope "cron/shoper_build_products.php"
+zmien T-INNY --scope "cron/"
+zmien T-BASE --scope "cron/shoper_build_products.php"
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-K5 katalog vs plik w nim -> BLOCK" "1" "$KOD"
 
 # T-K7: ta sama relacja BEZ koncowego ukosnika.
-rejestr "$WT2" update --task-id T-INNY --scope "cron"
+zmien T-INNY --scope "cron"
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-K7 katalog bez ukosnika vs plik w nim -> BLOCK" "1" "$KOD"
 
 # T-K6: prefiks TEKSTOWY, ktory NIE jest prefiksem sciezkowym.
-rejestr "$WT2" update --task-id T-INNY --scope "cron/shoper_build_products.php.bak"
+zmien T-INNY --scope "cron/shoper_build_products.php.bak"
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-K6 x.php vs x.php.bak -> PASS" "0" "$KOD"
 
 # Sasiedni katalog o wspolnym prefiksie tekstowym.
-rejestr "$WT2" update --task-id T-INNY --scope "cronjobs/y.php"
-rejestr "$WT2" update --task-id T-BASE --scope "cron"
+zmien T-INNY --scope "cronjobs/y.php"
+zmien T-BASE --scope "cron"
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-K6b cron vs cronjobs/y.php -> PASS" "0" "$KOD"
 
 # T-K3: kolizja shared_files x shared_files.
-rejestr "$WT2" update --task-id T-BASE --scope "w.txt" --shared-files "docs/00_CURRENT_STATE.md"
-rejestr "$WT2" update --task-id T-INNY --scope "lib/other.php" --shared-files "docs/00_CURRENT_STATE.md"
+zmien T-BASE --scope "w.txt" --shared-files "docs/00_CURRENT_STATE.md"
+zmien T-INNY --scope "lib/other.php" --shared-files "docs/00_CURRENT_STATE.md"
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-K3 ten sam plik w shared_files -> BLOCK" "1" "$KOD"
 sprawdz "T-K3 etykieta pary shared:shared" "TAK" "$(ma_wzorzec "$ERR" "ZAKRES [shared:shared]")"
 
 # T-K4/T-K19: kolizja scope x shared_files — regula sumy. Lapie wpis
 # NIEPOPRAWNY, ktory wlozyl plik z listy 1a do `scope`.
-rejestr "$WT2" update --task-id T-INNY --scope "docs/00_CURRENT_STATE.md" --shared-files none
+zmien T-INNY --scope "docs/00_CURRENT_STATE.md" --shared-files none
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-K4 scope(B) x shared_files(A) -> BLOCK" "1" "$KOD"
 sprawdz "T-K4 etykieta pary shared:scope" "TAK" "$(ma_wzorzec "$ERR" "ZAKRES [shared:scope]")"
 
 # T-K8: RELEASED nie blokuje.
-rejestr "$WT2" update --task-id T-INNY --scope "w.txt" --shared-files "docs/00_CURRENT_STATE.md" --status RELEASED
+zmien T-INNY --scope "w.txt" --shared-files "docs/00_CURRENT_STATE.md" --status RELEASED
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-K8 kolidujacy wpis RELEASED -> PASS" "0" "$KOD"
 sprawdz "T-K8 guard mowi, ze pomija" "TAK" "$(ma_wzorzec "$OUT" "RELEASED, pomijam")"
 
 # T-K9: PAUSED blokuje tak samo jak RUNNING — roszczenie TRWA.
-rejestr "$WT2" update --task-id T-INNY --status PAUSED
+zmien T-INNY --status PAUSED
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-K9 kolidujacy wpis PAUSED -> BLOCK" "1" "$KOD"
-rejestr "$WT2" update --task-id T-INNY --status CLAIMED
+zmien T-INNY --status CLAIMED
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-K9b kolidujacy wpis CLAIMED -> BLOCK" "1" "$KOD"
 
 # T-K10: ten sam worktree = wspolny indeks i HEAD, nawet przy rozlacznych
 # zakresach.
-rejestr "$WT2" update --task-id T-INNY --scope "lib/other.php" --shared-files none --worktree wt2 --branch worker
+zmien T-INNY --scope "lib/other.php" --shared-files none --worktree wt2 --branch worker
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-K10 ten sam worktree, zakresy rozlaczne -> BLOCK" "1" "$KOD"
 sprawdz "T-K10 powodem jest WORKTREE" "TAK" "$(ma_wzorzec "$ERR" "K WORKTREE")"
 
 # T-K11: ta sama galaz w ROZNYCH worktree -> OSTRZEZENIE, nie blokada.
-rejestr "$WT2" update --task-id T-INNY --worktree wt-inny
+zmien T-INNY --worktree wt-inny
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-K11 ta sama galaz, inny worktree -> PASS" "0" "$KOD"
 sprawdz "T-K11 ale z ostrzezeniem" "TAK" "$(ma_wzorzec "$ERR" "K GALAZ")"
+
+# --- T-K12/T-K13: READ-ONLY NIE TWORZY KOLIZJI (QR-D, DoD punkt 7) --------
+#
+# Te dwie sceny sa JEDYNYM dowodem, ze brama WRITE <-> WRITE w regule K
+# cokolwiek robi. Bez nich mutacja neutralizujaca te brame przechodzi caly
+# harness bez ani jednego FAIL — zmierzone (mutacja M9), i to jest powod,
+# dla ktorego tu stoja. Wszystkie pozostale sceny kolizji uzywaja wpisow
+# WRITE po obu stronach, wiec nie odrozniaja bramy od jej braku.
+#
+# Kierunek 1: CUDZY wpis jest READ-ONLY.
+zmien T-BASE --scope "w.txt" --shared-files none
+zarejestruj "$WT2" T-KRO "$SHA_A" wt-ro galro "w.txt" none RUNNING
+ustaw_pole T-KRO mode READ-ONLY
+guard "$WT2" check --task-id T-BASE
+sprawdz "T-K12 cudzy wpis READ-ONLY na tym samym pliku -> PASS" "0" "$KOD"
+sprawdz "T-K12 guard nazywa powod pominiecia" "TAK" \
+    "$(ma_wzorzec "$OUT" "brak pary WRITE-WRITE")"
+
+# Kierunek 2: to WLASNY wpis jest READ-ONLY, cudzy pozostaje WRITE.
+ustaw_pole T-KRO mode WRITE
+ustaw_pole T-BASE mode READ-ONLY
+guard "$WT2" check --task-id T-BASE
+sprawdz "T-K13 wlasny wpis READ-ONLY wobec cudzego WRITE -> PASS" "0" "$KOD"
+ustaw_pole T-BASE mode WRITE
+
+# --- T-K14: NIEROZPOZNANY tryb cudzego wpisu -> BLOCK ---------------------
+# "READ-ONLY nie blokuje" dotyczy wartosci ROZPOZNANEJ. Wpis z `mode` pustym,
+# z literowka albo z `write` malymi literami MUSI liczyc sie jak kolidujacy —
+# przed QR-D guard taki wpis blokowal, wiec przepuszczenie go byloby REGRESJA,
+# a nie luka nowej sciezki. Zgloszone i odtworzone przez code-review.
+ustaw_pole T-KRO mode write
+guard "$WT2" check --task-id T-BASE
+sprawdz "T-K14 nierozpoznany tryb cudzego wpisu -> BLOCK" "1" "$KOD"
+sprawdz "T-K14 powod nazywa nierozpoznany tryb" "TAK" \
+    "$(ma_wzorzec "$ERR" "nierozpoznany tryb")"
+
+# --- T-K15: NIEROZPOZNANY tryb WLASNEGO wpisu -> BLOCK --------------------
+#
+# LUSTRO T-K14, i to jest cala tresc tej sceny. T-K14 domknelo brame trybu
+# po stronie CUDZEJ i zostawilo strone WLASNA bez kontroli — a `MOJ_MODE`
+# wchodzi do tego samego porownania z literalem "WRITE". Skutek byl SZERSZY
+# niz przy T-K14: jedna literowka we WLASNYM wpisie wylaczala porownanie
+# zakresow dla WSZYSTKICH cudzych wpisow naraz, wiec guard drukowal
+# BRAK PRZESZKOD kodem 0 przy realnej kolizji.
+#
+# Zmierzone wobec `HEAD` przed poprawka: `write`, `Write` i `wr` dawaly
+# rc=0, podczas gdy guard z HEAD dawal rc=1 dla kazdego. Regresja, nie luka.
+# Pusty `mode` lapal juz `kompletny` — dlatego sam pusty NIE wystarczyl
+# jako dowod i sceny musza cwiczyc wartosc NIEPOPRAWNA, nie brakujaca.
+ustaw_pole T-KRO mode WRITE
+for _zly in write Write wr READ_ONLY; do
+    ustaw_pole T-BASE mode "$_zly"
+    guard "$WT2" check --task-id T-BASE
+    sprawdz "T-K15 wlasny tryb '$_zly' -> BLOCK" "1" "$KOD"
+    sprawdz "T-K15 '$_zly' powod nazywa WLASNY wpis" "TAK" \
+        "$(ma_wzorzec "$ERR" "wlasny wpis ma nierozpoznany tryb")"
+done
+ustaw_pole T-BASE mode WRITE
+
+# --- T-K16..T-K18: brama trybu NIE MOZE stac nad kontrolami od trybu -----
+#     NIEZALEZNYMI
+#
+# Brama WRITE <-> WRITE trafila pierwotnie PONAD `kompletny`, `task_id`,
+# `format` i `K WORKTREE`. Kazda z tych kontroli jest od trybu niezalezna,
+# wiec brama cofala je wszystkie do stanu "przepusc", gdy ktorakolwiek
+# strona byla READ-ONLY. Zmierzone wobec `HEAD`: cztery rozjazdy.
+#
+# Najpowazniejsze jest K WORKTREE: wspolny worktree to wspolny indeks
+# i wspolny HEAD, wiec commit sesji WRITE zabiera zmiany sesji READ-ONLY
+# DOKLADNIE TAK SAMO. Uzaleznienie tej blokady od trybu przeczylo komentarzowi
+# stojacemu trzy linie nizej w samym guardzie.
+
+# T-K16: ten sam worktree, zakresy ROZLACZNE, jedna strona READ-ONLY.
+zmien T-KRO --scope "lib/inny.php" --shared-files none --worktree wt2
+ustaw_pole T-BASE mode READ-ONLY
+guard "$WT2" check --task-id T-BASE
+sprawdz "T-K16 ten sam worktree, wlasny READ-ONLY -> BLOCK" "1" "$KOD"
+sprawdz "T-K16 powodem jest WORKTREE, nie zakres" "TAK" \
+    "$(ma_wzorzec "$ERR" "K WORKTREE")"
+
+ustaw_pole T-BASE mode WRITE
+ustaw_pole T-KRO mode READ-ONLY
+guard "$WT2" check --task-id T-BASE
+sprawdz "T-K16 ten sam worktree, cudzy READ-ONLY -> BLOCK" "1" "$KOD"
+sprawdz "T-K16 powodem jest WORKTREE takze w te strone" "TAK" \
+    "$(ma_wzorzec "$ERR" "K WORKTREE")"
+
+# KONTROLA POZYTYWNA — OBIE strony READ-ONLY w tym samym worktree PRZECHODZA.
+# Bez niej obie asercje wyzej dalyby sie spelnic przez "blokuj zawsze".
+# Blokada wymaga CO NAJMNIEJ JEDNEJ strony WRITE: zagrozeniem jest wspolny
+# indeks i HEAD, a dwie sesje czytajace nie maja sobie czego zabrac.
+# Canonical DoD punkt 7 nazywa blokowanie dwoch taskow READ-ONLY defektem.
+ustaw_pole T-BASE mode READ-ONLY
+guard "$WT2" check --task-id T-BASE
+sprawdz "T-K16 OBIE strony READ-ONLY, ten sam worktree -> PASS" "0" "$KOD"
+ustaw_pole T-BASE mode WRITE
+usun_wpis T-KRO
+
+# T-K17: cudzy AKTYWNY `format: 1` READ-ONLY. Tabela legacy z `docs/00` §G
+# mowi `format 1 + CLAIMED/RUNNING/PAUSED -> BLOCK` BEZ warunku na tryb.
+# Przepuszczenie go zmienialoby regule canonical po cichu, w diffie kodu.
+legacy1 T-KLEG "$SHA_A" wt-leg gal-leg "opis proza (nieporownywalny)" RUNNING
+ustaw_pole T-KLEG mode READ-ONLY
+guard "$WT2" check --task-id T-BASE
+sprawdz "T-K17 cudzy aktywny format:1 READ-ONLY -> BLOCK" "1" "$KOD"
+sprawdz "T-K17 powodem jest FORMAT" "TAK" "$(ma_wzorzec "$ERR" "ma format")"
+usun_wpis T-KLEG
+
+# T-K18: cudzy AKTYWNY READ-ONLY, `task_id` niezgodny z nazwa pliku.
+# Kontrola tozsamosci wpisu jest od trybu niezalezna — wpis, ktory klamie
+# o wlasnym identyfikatorze, jest nierozstrzygalny niezaleznie od tego,
+# co deklaruje w `mode`.
+zarejestruj "$WT2" T-KID "$SHA_A" wt-kid gal-kid "lib/kid.php" none RUNNING
+ustaw_pole T-KID mode READ-ONLY
+ustaw_pole T-KID task_id T-CALKIEM-INNY
+guard "$WT2" check --task-id T-BASE
+sprawdz "T-K18 cudzy aktywny RO, task_id != nazwa pliku -> BLOCK" "1" "$KOD"
+sprawdz "T-K18 powodem jest niezgodny task_id" "TAK" \
+    "$(ma_wzorzec "$ERR" "niezgodny z nazwa pliku")"
+usun_wpis T-KID
 
 usun_wpis T-INNY
 
@@ -588,6 +764,14 @@ sprawdz "T-L5 wpis widoczny, nie oznaczony jako uszkodzony" "TAK" \
 guard "$WT2" check --task-id T-LEG
 sprawdz "T-L6 WLASNY wpis format 1 -> BLOCK nawet gdy RELEASED" "1" "$KOD"
 sprawdz "T-L6 komunikat podaje komende migracji" "TAK" "$(ma_wzorzec "$ERR" "update --task-id")"
+# RECEPTA WLASNA MUSI NIESC WYJSCIE PRZEZ `RELEASED`. Od QR-D `update`
+# odmawia, gdy migrowany wpis jest AKTYWNY, WRITE-owy i kolidujacy — czyli
+# dokladnie wtedy, gdy recepta jest potrzebna. Recepta dla wpisu CUDZEGO
+# ta parentetyke miala od QR-C; wlasna jej nie miala, wiec byla WYKONALNA
+# tylko w przypadku, w ktorym i tak nic nie blokowalo. Zgloszone przez
+# code-review jako asercja obiecujaca wiecej, niz mierzy.
+sprawdz "T-L6 recepta wlasna niesie wyjscie przez RELEASED" "TAK" \
+    "$(ma_wzorzec "$ERR" "status RELEASED")"
 
 usun_wpis T-LEG
 
@@ -713,6 +897,14 @@ rmdir "$KAT_TASKI/T-WLASNY.task" || exit 2
 legacy1 T-REC "$SHA_A" wt-stary worker "opis (proza) bez sciezek" RUNNING
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-REC1 aktywny wpis format 1 blokuje" "1" "$KOD"
+# Recepta dla wpisu CUDZEGO niesie kontr-ramke (to jest CUDZE roszczenie,
+# nalezy do koordynatora, zwolnienie go po to, by przejsc wlasna odmowe,
+# jest OBEJSCIEM enforcementu). Jest to kontrola WYLACZNIE tekstowa, wiec
+# bez tej asercji jej skasowanie przechodzi harness bez FAIL.
+sprawdz "T-REC1 recepta cudzego wpisu nazywa je CUDZYM roszczeniem" "TAK" \
+    "$(ma_wzorzec "$ERR" "CUDZE roszczenie")"
+sprawdz "T-REC1 recepta nazywa zwolnienie OBEJSCIEM enforcementu" "TAK" \
+    "$(ma_wzorzec "$ERR" "OBEJSCIEM enforcementu")"
 rejestr "$WT2" update --task-id T-REC --status RELEASED
 sprawdz "T-REC2 samo --status RELEASED NADAL odmawia (to nie jest recepta)" "1" "$KOD"
 rejestr "$WT2" update --task-id T-REC --scope none --shared-files none --status RELEASED
@@ -731,8 +923,9 @@ usun_wpis T-REC
 # na pisownie wlasnego wpisu nie miala sily: fallback `PARA_A=$_x` zwracalby
 # wersje zmalowana IDENTYCZNA z oryginalem, wiec `element()` moglby zwracac
 # pustke i nikt by tego nie zauwazyl.
-rejestr "$WT2" update --task-id T-BASE --scope "Docs/x.MD" --shared-files none
+zmien T-BASE --scope "Docs/x.MD" --shared-files none
 zarejestruj "$WT2" T-CASE "$SHA_A" wt-inny inna "dOcS/X.md" none RUNNING
+ustaw_pole T-CASE mode WRITE
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-CASE rozna pisownia tej samej sciezki -> BLOCK" "1" "$KOD"
 
@@ -747,7 +940,7 @@ sprawdz "T-CASE komunikat pokazuje ORYGINALNA pisownie WLASNEGO wpisu" "TAK" \
     "$(ma_wzorzec "$ERR" "koliduje z twoim 'Docs/x.MD'")"
 
 usun_wpis T-CASE
-rejestr "$WT2" update --task-id T-BASE --scope "w.txt"
+zmien T-BASE --scope "w.txt"
 
 # --- W-D2: `none` w KAZDEJ pisowni jest odrzucane przy ZAPISIE -------------
 #
@@ -828,7 +1021,7 @@ usun_wpis T-ESC2
 # Wektorem jest `task_id` CUDZEGO wpisu: nie przechodzi on `sprawdz_id`,
 # a jedynie musi zgadzac sie z nazwa pliku. Recepta migracji legacy wkleja go
 # do polecenia `task_registry.sh update --task-id ...`.
-printf 'format: 1\ntask_id: T-INJ;id\nowner: o\napproved_base: %s\nworktree: wt-obcy\nbranch: inna\nmode: READ-ONLY\nscope: opisowy zakres\nshared_files: none\nstatus: RUNNING\ndependencies: none\ncreated_at: 2026-01-01T00:00:00Z\nupdated_at: 2026-01-01T00:00:00Z\n' \
+printf 'format: 1\ntask_id: T-INJ;id\nowner: o\napproved_base: %s\nworktree: wt-obcy\nbranch: inna\nmode: WRITE\nscope: opisowy zakres\nshared_files: none\nstatus: RUNNING\ndependencies: none\ncreated_at: 2026-01-01T00:00:00Z\nupdated_at: 2026-01-01T00:00:00Z\n' \
     "$SHA_A" > "$KAT_TASKI/T-INJ;id.task"
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-INJ aktywny wpis legacy -> BLOCK" "1" "$KOD"
@@ -870,7 +1063,7 @@ usun_wpis T-CRLF
 # Ten sam idiom co wyciecie bloku `awk` po markerach w tests/githooks_layer1_test.sh.
 # Powstal, bo kopia `sprawdz_id` w guardzie rozjechala sie z wersja w rejestrze
 # JUZ W PIERWSZYM COMMICIE duplikacji i przeszla caly harness bez jednego FAIL.
-for _blok in A B; do
+for _blok in A B C; do
     _a=$(sed -n "/^# --- WSPOLNE-$_blok START/,/^# --- WSPOLNE-$_blok END/p" "$REJ")
     _b=$(sed -n "/^# --- WSPOLNE-$_blok START/,/^# --- WSPOLNE-$_blok END/p" "$GUARD")
     sprawdz "blok WSPOLNE-$_blok jest niepusty w rejestrze" "TAK" \
@@ -905,8 +1098,8 @@ rejestr "$WT2" show --task-id T-G1c
 sprawdz "T-G1c zapisana doslownie, bez interpretacji" "TAK" \
     "$(ma_wzorzec "$OUT" "scope: modul cron i lib")"
 # Skutek jest fail-closed: token `cron` roszczy sobie CALY katalog `cron/`.
-rejestr "$WT2" update --task-id T-BASE --scope "cron/x.php" --shared-files none
-rejestr "$WT2" update --task-id T-G1c --status RUNNING --worktree wt-obcy --branch inna
+zmien T-BASE --scope "cron/x.php" --shared-files none
+zmien T-G1c --status RUNNING --worktree wt-obcy --branch inna --mode WRITE
 guard "$WT2" check --task-id T-BASE
 sprawdz "T-G1d skutek granicy jest fail-closed: 'cron' blokuje cron/x.php" "1" "$KOD"
 # Trafienie pada na DRUGI token listy ("modul cron i lib"), wiec ta asercja
@@ -916,7 +1109,7 @@ sprawdz "T-G1d skutek granicy jest fail-closed: 'cron' blokuje cron/x.php" "1" "
 sprawdz "T-G1d komunikat wskazuje TRAFIONY token, nie pierwszy z listy" "TAK" \
     "$(ma_wzorzec "$ERR" "rosci sobie 'cron'")"
 usun_wpis T-G1c
-rejestr "$WT2" update --task-id T-BASE --scope "w.txt"
+zmien T-BASE --scope "w.txt"
 
 zarejestruj "$WT2" T-G2 "$SHA_A" w b "../poza/repo.php" none CLAIMED
 sprawdz "T-G2 register ze sciezka '..' -> ODMOWA" "1" "$KOD"
@@ -1045,7 +1238,10 @@ echo "     lancuchy, wiec literowka w nazwie po cichu ja wylacza. Testujemy"
 echo "     zachowanie reguly, NIE zgodnosc deklaracji z faktycznym worktree —"
 echo "     tego drugiego nie da sie sprawdzic bez zgadywania konwencji nazw"
 echo "   - funkcje 'sprawdz_z_listy' i 'bezpieczny' sa w obu skryptach"
-echo "     zduplikowane POZA blokami WSPOLNE-A / WSPOLNE-B, wiec ich rozjazd"
+echo "     zduplikowane POZA blokami WSPOLNE-A / WSPOLNE-B / WSPOLNE-C, wiec ich rozjazd"
+echo "     nie jest pilnowany. TO SAMO dotyczy pary kompletny (guard, W_*)"
+echo "     i wpis_kompletny (rejestr, P_*) oraz stalej POLA, od ktorej obie"
+echo "     zaleza: rozne przestrzenie nazw uniemozliwiaja bajtowa identycznosc"
 echo "     nie jest pilnowany (pozycja otwarta w docs/06). Od tej rundy"
 echo "     ZACHOWANIE 'bezpieczny' jest pokryte w guardzie (T-ESC), ale"
 echo "     ZGODNOSC obu kopii nadal nie jest — to dwie rozne rzeczy"

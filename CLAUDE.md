@@ -255,43 +255,339 @@ Stan roszczenia prowadź zgodnie z kontraktem rejestru:
 zobaczyć taski zadeklarowane po Twojej rejestracji.
 
 **Pusty rejestr NIE jest dowodem, że nikt nie pracuje.** Rejestr zbiera
-deklaracje, nie fakty, i nie zastępuje ani punktu 3 (dwa osobne pytania
-do operatora), ani punktu 4, ani żadnej bramki z punktu 8.
+deklaracje, nie fakty, i nie zastępuje ani punktu 3 (dwa PRECONDITIONS
+i bramka z punktu 8), ani punktu 4, ani żadnej bramki z punktu 8.
+
+**Od `QR-D` `register` i `update` ODMAWIAJĄ przy KOLIZJI OWNERSHIPU** — kodem
+wyjścia `1`, a wpis NIE POWSTAJE. Kolizję **zakresu** tworzy wyłącznie para
+`WRITE` ↔ `WRITE`; wspólny **worktree** blokuje, gdy CO NAJMNIEJ JEDNA strona
+jest `WRITE`. Odmawiają też z powodów walidacyjnych: m.in. zła gramatyka
+`scope`, słowo
+zarezerwowane, brakujące pole, nieobsługiwany format wpisu, nieznane pole;
+`update` dodatkowo przy niezgodności `task_id` z nazwą pliku, a `register`
+przy zajętej nazwie wpisu. Takiej odmowy **nie wolno obchodzić** — jest
+zamierzona i oznacza błąd wywołania.
+
+**Kod wyjścia `0` z `register` nie jest dowodem braku kolidującego ownera.**
+Nie jest nim także **`task_guard.sh check` zakończony kodem `0`**: guard dowodzi
+wyłącznie, że nikt kolidującego zakresu **nie zadeklarował** — nie że nikt nie
+pisze. Egzekwowanie na ścieżce obowiązkowej **istnieje od `QR-D`**, ale opiera
+się na DEKLARACJACH: sesja niezarejestrowana jest dla rejestru niewidzialna,
+a rejestr **nie jest systemem tożsamości ani uwierzytelniania**.
+
+**Reguła ostrzejsza z punktu 3 — jeden WRITE task na raz wśród aktorów
+control-plane, NIEZALEŻNIE od rozłączności zakresów — NADAL NIE JEST
+mechanicznie egzekwowana.** Dwa taski `WRITE` o rozłącznych zakresach
+zarejestrują się oba. Produkcyjny runtime **nie jest** przez rejestr
+serializowany — patrz `docs/06`, DoD `QR-D` punkt 4 oraz `F-RJC`.
 
 ### 3. Praca równoległa
 
 Dozwolona wyłącznie dla tasków **rozłącznych**. Preferowane osobne worktree.
 
-**JEDEN DB/API WRITER NA RAZ w całym projekcie.**
+**JEDEN MAIN TASK OWNER NA RAZ dla konfliktującego zakresu plików.**
+
+**DLA SAMEGO ZAPISU OBOWIĄZUJE REGUŁA OSTRZEJSZA: JEDEN WRITE TASK NA RAZ
+WŚRÓD AKTORÓW CONTROL-PLANE, NIEZALEŻNIE OD ROZŁĄCZNOŚCI ZAKRESÓW.**
+Rozwinięcie niżej. Rozłączny `scope` **nie** uprawnia do równoległego zapisu.
+
+Reguła dotyczy warstwy sterowania — sesji AI i operatora. Trzy role, rozłączne:
+
+```
+MAIN TASK OWNER    jedyny aktor odpowiedzialny za finalne zmiany w tym tasku
+                   i zakresie ORAZ jedyny wykonujacy kontrolowany DB/API WRITE.
+                   Jeden na dany konfliktujacy zakres
+reviewer /         WYLACZNIE READ-ONLY. Nie zapisuje NICZEGO poza wlasnym
+researcher         artefaktem w `.claude/reports/` (punkt 1a). Nie pisze
+                   do bazy, nie wola API zmieniajacego stan.
+                   Dowolna ich liczba rownolegle
+implementer        WYLACZNIE jawnie delegowany, ROZLACZNY podzakres.
+(subagent)         NIE MA kanalu do operatora, wiec NIE MOZE przejsc bramki
+                   z punktu 8 — a MONIT UPRAWNIEN tym kanalem NIE JEST.
+                   Dlatego NIE wykonuje zapisu do bazy ani wywolania API
+                   zmieniajacego stan, NIEZALEZNIE od tego, czy dostanie monit.
+                   NIE STAJE SIE MAIN OWNEREM przez sam fakt otrzymania
+                   podzakresu. Ownership powstaje dopiero, gdy owner ZWEZIL
+                   wlasny zakres, a nowa sesja przeszla WLASNY pre-flight
+                   i zarejestrowala roszczenie. Subagent NIE AWANSUJE SAM
+                   SIEBIE w obrebie zakresu, ktory owner nadal trzyma —
+                   to jest drugi owner (docs/06, DoD QR-D punkt 2).
+                   Przygotowuje zmiane i zwraca ja ownerowi; bramke
+                   przechodzi owner
+```
+
+**Nie może istnieć dwóch równorzędnych głównych workerów nad tym samym
+konfliktującym zakresem.** Delegacja jest **przekazaniem** zakresu, nie
+zagnieżdżeniem: owner najpierw zwęża własny zakres, dopiero potem child go
+bierze. Zakres zawierający się w zakresie ownera **nie jest delegacją, tylko
+drugim ownerem** — i jest zabroniony. Szczegóły modelu delegacji: `docs/06`,
+DoD `QR-D` punkt 2.
+
+**REGUŁA OSTRZEJSZA DLA SAMEGO ZAPISU — rozwinięcie.** Rozłączność `scope`
+**nie jest** dowodem rozłączności powierzchni danych: zakres jest listą ścieżek
+plików, a dwa rozłączne zakresy potrafią pisać do tej samej tabeli — na przykład
+`cron/shoper_reconcile_products.php` i `cron/shoper_build_products.php` piszą
+oba do `products`. Dlatego dla **zapisu do bazy i wywołania API zmieniającego
+stan, wykonywanego przez task AI albo operatora**, obowiązuje jeden taki WRITE
+task na raz wśród aktorów control-plane.
+
+**Ta reguła NIE serializuje produkcyjnych jobów.** Zadania aplikacji są
+niezależnymi procesami i docelowo mają biec równolegle, stale i z różnymi
+częstotliwościami. Ich wzajemna koordynacja to osobny problem — `docs/06`,
+pozycja `F-RJC`. Nie rozstrzyga go ta reguła.
+
+Ownership odpowiada na pytanie **KTO**. Bramka z punktu 8 odpowiada na pytanie
+**CZY WOLNO**. Ustalony owner NIE zastępuje bramki, nie skraca jej i nie
+zamienia w formalność.
+
+**Znany rozjazd — klauzula pierwszeństwa.** **Do czasu wyrównania obowiązuje
+brzmienie z tego pliku — także wtedy, gdy narzędzie, dokument albo warstwa
+pamięci poda co innego.** Wyrównanie każdej pozycji wymaga osobnej decyzji
+i osobnej bramki; nie poprawiaj ich przy okazji innej pracy.
+**Zdanie o pierwszeństwie i o wyrównaniu dotyczy wyłącznie listy A.**
+Sekcja B nie jest rozjazdem i nic w niej nie wymaga wyrównania.
+
+**A. Miejsca niosące brzmienie SPRZED tej zmiany. Lista jest OTWARTA, nie
+zamknięta** — brak pozycji na niej nie znaczy, że gdzie indziej jest wyrównane.
+
+```
+scripts/registry/task_registry.sh:52   `NIE SERIALIZUJE writerow do bazy ani
+                                       API — to jest QR-D`
+                              :227     `one-writer to QR-D` — UWAGA: to jest
+                                       tekst POMOCY, drukowany operatorowi
+                              :55-60   odrzuca katalog rejestru argumentem
+                                       z produkcyjnego writera bez sesji;
+                                       niesie tez USUWANE OKNO `03:00 ->
+                                       koniec buildera` (:57) oraz DRUGI
+                                       cytat "DWOCH osobnych pytan" (:59-60)
+                              :520-529 `caveat_mode()` cytuje punkt 3 jako
+                                       "DWOCH osobnych pytan do operatora"
+                                       i DRUKUJE to w wyjsciu `list`, czyli
+                                       na OBOWIAZKOWEJ sciezce pre-flight
+                                       (punkt 2). tests/task_registry_test.sh
+                                       pilnuje tego brzmienia ASERCJA —
+                                       wyrownanie wymaga ROWNOCZESNEJ
+                                       zmiany testu
+
+scripts/registry/task_guard.sh:20-22   ta sama teza o QR-D i o
+                                       nieprzydatnosci lokalizacji.
+                                       Cytatu o "dwoch pytaniach" NIE MA
+
+docs/00 sekcja F                       akapit o pustym rejestrze niesie
+                                       stare brzmienie punktu 3
+docs/00 "Doprecyzowane 2026-08-29"     przypisuje punkt 6 z 9a do QR-D;
+                                       wlascicielem tego wymagania sa
+                                       F-ENV / F-RJC (docs/06)
+
+docs/10:458-469  Layer 4 "One Writer Lock", `cron/nightly traktowany
+                 jako writer`
+docs/10:567      NIGHT MODE cytuje punkt 3 wraz z usunietym oknem 03:00
+docs/11:512      sekcja 13B NIGHT MODE — to samo zdanie co docs/10:567
+docs/11:799-813  sekcja 25 — stara nazwa `One DB/API Writer`
+                 docs/10 i docs/11 to DRAFT-y z wlasna klauzula
+                 podporzadkowania canonical, wiec ich wyrownanie NIE JEST
+                 pozycja tej zmiany. Znac je trzeba mimo to: docs/11
+                 steruje agentem, ktory TEGO PLIKU NIE CZYTA, a oba
+                 cytaty NIGHT MODE ograniczaja zapis tylko w oknie
+                 03:00 — po tej zmianie ograniczenie obowiazuje
+                 O KAZDEJ PORZE
+
+warstwa pamieci sesji  niesie wpis "wolno uruchamiac zatwierdzone crony
+                 przez PHP". Dla skryptu WRITE-CAPABLE punkt 3 tego
+                 uprawnienia NIE POTWIERDZA: kazde reczne uruchomienie
+                 jest WRITE i przechodzi bramke z punktu 8 (wyzej).
+                 Warstwa jest niewersjonowana i NIE DA SIE jej wyrownac
+                 przez merge — wymaga decyzji operatora
+```
+
+**B. Miejsce, które NIE jest rozjazdem do wyrównania — jest interakcją
+wymagającą przeliczenia:**
+
+```
+.claude/skills/solarli-task/SKILL.md   opisuje koperte z jedna zgoda na WRITE
+  sekcja 0 (:111)                      per task i dopuszcza BRAMKE ZBIORCZA
+  sekcja 2 (:326-346)                  na opisany z gory ciag write-capable.
+                                       Punkt 3 tej bramki NIE ZNOSI —
+                                       bramka zbiorcza obejmuje AUTORYZACJE.
+                                       Preconditions z punktu 3 przeliczasz
+                                       osobno; regula jest w punkcie 3,
+                                       nie tutaj
+```
+
+Canonical `QR-D` i jego DoD: `docs/06`.
 
 **Tryb WRITE dotyczy TASKA, nie narzędzia.** Sesja jest w trybie WRITE także wtedy,
 gdy sama niczego nie zapisuje, ale jej wynikiem ma być `--apply`, DDL albo deploy
 wykonany ręcznie przez operatora. Konto `xeto7t_cloude` jest read-only, więc
 literalne „sesja nie pisze" nie zwalnia z tej reguły.
 
-Jest jedna baza: `yu7ru4_integrator`. **Każdy zapis do niej liczy się jako WRITE**,
-niezależnie od tego, czy nazwiemy ją testową.
+Jest jedna baza: `yu7ru4_integrator`. **Każdy zapis do niej wykonany przez
+task AI albo operatora liczy się jako WRITE**, niezależnie od tego, czy nazwiemy
+ją testową.
 
-**Nocny cykl na hostingu jest writerem bez sesji** — fetchery, reconciliation
-z `--apply` i builder. Okno: od `03:00` **do zakończenia buildera** (obserwowane
-`04:10:05`). Nie planuj i nie wykonuj WRITE w tym oknie.
-
-**Sesja nie widzi innych sesji.** Nie ma hooka ani rejestru, który by to
-serializował. Dlatego przed taskiem WRITE zadaj operatorowi **dwa osobne
-pytania** — potwierdzenie jednego nie jest odpowiedzią na drugie:
+**Dyskryminatorem jest INICJACJA, nie nazwa skryptu, nie harmonogram i nie
+obecność sesji w trakcie wykonania.**
 
 ```
-1. czy jakikolwiek inny writer jest aktywny        -> serializacja
-2. czy jest zgoda na SAMA mutacje danych           -> autoryzacja
+PRODUKCYJNY RUNTIME   wykonanie zainicjowane przez sam system — wlasny,
+                      cykliczny harmonogram hostingu, kolejka, webhook, timer
+                      albo nadzorca procesow — BEZ inicjacji ze strony
+                      sesji AI ani operatora
+TASK                  wszystko, co zainicjowala sesja AI albo operator
 ```
 
-Zgoda na (1) **nie jest** zgodą na (2). Potwierdzenie „nikt inny nie pisze"
-nie otwiera `--apply`.
+**„Pośrednio" dotyczy wyzwolenia TEGO przebiegu** — zlecenia przez wrapper,
+kolejkę, `nohup`, `at`, uruchomienia w tle albo z opóźnieniem, jednorazowego
+wpisu w harmonogramie. **NIE obejmuje faktu, że stały harmonogram został kiedyś
+skonfigurowany:** przebieg z własnego, cyklicznego harmonogramu systemu jest
+produkcyjnym runtime. Samą zmianę harmonogramu pokrywa osobna pozycja bramki
+z punktu 8.
+
+**Wykonanie zainicjowane przez sesję albo operatora JEST taskiem także wtedy,
+gdy biegnie w tle, po odłączeniu, z opóźnieniem albo przez kolejkę.** Ręczne
+uruchomienie tego samego entrypointu JEST WRITE i przechodzi bramkę z punktu 8 —
+dotyczy to również `cron/*` i `scripts/cron/*`. Ten sam plik bywa po obu stronach
+granicy; rozstrzyga **kto wyzwolił ten przebieg**, nigdy jego ścieżka. Zgoda na
+wcześniejsze uruchomienie tego samego skryptu **nie jest zgodą stałą** (punkt 8:
+każda pozycja to osobna decyzja).
+
+Docelowo praca AI ma rozróżniać TEST/DEV od PROD i normalny worker nie powinien
+swobodnie zmieniać bazy produkcyjnej. Architektura środowisk **nie jest dziś
+rozstrzygnięta** — `docs/06`, pozycja `F-ENV`. Do tego czasu obowiązują bez
+zmian: HARD RULE, bramka z punktu 8 i reguła przejściowa poniżej.
+
+**Produkcyjny runtime pisze bez sesji** — fetchery, reconciliation z `--apply`,
+builder. Nie ma sesji ani repozytorium, więc żaden rejestr ani hook Gita go
+nie zobaczy.
+
+**REGUŁA PRZEJŚCIOWA — obowiązuje, dopóki istnieje jedna wspólna baza i nie ma
+rozstrzygnięcia `F-ENV`/`F-RJC`:**
+
+```
+task AI albo operatora NIE wykonuje WRITE ROWNOLEGLE z produkcyjnym jobem,
+ktory moze dotknac TEJ SAMEJ powierzchni danych albo operacji
+
+gdy braku konfliktu NIE DA SIE POTWIERDZIC  ->  UNKNOWN = STOP, nie zaczynasz
+
+odblokowanie: operator wykonuje kontrolowany `pause` albo `drain`.
+              PREFEROWANY zakres: tylko joby konfliktujace.
+              Szerszego zatrzymania ten plik NIE ZABRANIA — zakres wybiera
+              operator, a sama zmiana harmonogramu na hostingu i tak
+              przechodzi bramke z punktu 8. Ta regula nie NAKAZUJE
+              globalnego stopu i nie serializuje jobow miedzy soba
+```
+
+**Jednostka konfliktu NIE JEST dziś zdefiniowana** (`docs/06`, `F-RJC`, otwarty
+punkt „wybrać jednostkę konfliktu"). Do czasu jej ustalenia obowiązuje **domyślna
+wartość fail-closed: konfliktujący jest każdy produkcyjny job dzielący z Twoim
+zapisem powierzchnię danych ALBO operacji** — a więc nie tylko piszący do tej
+samej tabeli. Zmierzone przykłady z `docs/06` `F-RJC`:
+`logs/shoper_producers_map.json` dzielony przez builder i fetcher producentów
+(`N3`); wywołanie API Allegro, które **jest jednocześnie zapisem** do
+`alg_accounts` (`N4`).
+
+**Konsekwencja, której nie wolno przemilczeć:** dopóki ten default obowiązuje,
+„tylko joby konfliktujące" **pokrywa się w praktyce ze zbiorem wszystkich jobów
+dotykających bazy, API albo wspólnych plików**. Nie udawaj, że prosisz operatora
+o mniej. Zawężenie wymaga evidence — pomiaru, które skrypty dotykają tych
+zasobów — a nie rozumowania. `docs/00` mówi w tej samej sprawie „nie zatrzymujemy
+globalnie wszystkich cronów"; **rozjazd odnotowany, nierozstrzygany tym wpisem** —
+szerszego zatrzymania ten plik nie zabrania.
+
+**Nie ma tu żadnego stałego okna czasowego i nie wolno go dorabiać.**
+Wcześniejsza reguła opierała się na oknie `03:00` → koniec buildera; została
+usunięta decyzją operatora (`2026-08-31`), bo produkcyjne joby mają docelowo
+działać stale i z różnymi częstotliwościami, a **warstwa sterowania nie może
+opierać bezpieczeństwa na godzinach, w których joby rzekomo nie działają.**
+Zmierzony harmonogram nocnego pipeline żyje w `docs/00` jako opis runtime.
+Wolno go traktować jako **przesłankę pomocniczą, nigdy jako samodzielny dowód
+braku konfliktu** — „o tej godzinie joby nie chodzą" NIE JEST evidence.
+
+**To NIE jest architektura docelowa.** Ochronę pracy AI przed produkcją przejmie
+`F-ENV`, koordynację jobów `F-RJC`.
+
+**Sesja nie widzi innych sesji.** Nie ma dziś hooka ani rejestru, który by to
+serializował. Dlatego przed taskiem WRITE obowiązują **dwa PRECONDITIONS
+i jedna BRAMKA** — to trzy różne rzeczy i nie wolno ich mieszać.
+
+**PRECONDITIONS — ustalasz je NAJPIERW SAM, na dostępnych faktach:**
+
+```
+P1  CONTROL-PLANE
+    czy inny task AI albo operatora jest aktywnym writerem DB/API
+    zrodla: rejestr taskow; `task_guard.sh check` — narzedzie POMOCNICZE,
+            jego wywolania ten plik nadal NIE WYMAGA
+    UWAGA: od QR-D `register`/`update` ODMAWIAJA przy kolizji ownershipu,
+           ale wylacznie na podstawie DEKLARACJI; `check` = 0 dowodzi
+           tylko, ze nikt NIE ZADEKLAROWAL (punkt 2).
+           Brak wpisu to BRAK EVIDENCE, nie potwierdzenie
+    STAN WLASNEJ SESJI moze ustalic WYLACZNIE `KONFLIKT` — gdy sam trzymasz
+           aktywne roszczenie WRITE. NIGDY `BRAK KONFLIKTU`: wlasna sesja
+           nie jest obserwatorem cudzych
+
+P2  RUNTIME
+    czy trwa produkcyjny job mogacy dotknac tej samej powierzchni danych
+    albo operacji
+    zrodla: sys_sync_runs, sys_logs, logi aplikacji, stan hostingu
+            — przy cytowaniu OBOWIAZUJE REDAKCJA z punktu 1b: surowe
+              sys_logs, logi z logs/ i output `crontab -l` niosa tresc
+              PDOException i poswiadczenia, w tym uzytkownika i host bazy
+
+WYNIK KAZDEGO:  BRAK KONFLIKTU  |  KONFLIKT  |  UNKNOWN
+UNKNOWN LICZY SIE JAK KONFLIKT  ->  STOP, nie zaczynasz
+```
+
+**Gdy własnych faktów nie starcza, operator może podać AKTUALNY FAKT.** Taki
+fakt jest **daną wejściową precondition**, i wyłącznie nią:
+
+```
+NIE jest zgoda na WRITE
+NIE zastepuje bramki z punktu 8
+NIE przenosi sie na inny precondition, inny task ani inny dzien
+ROZSTRZYGA WYLACZNIE TE JOBY, KTORE NAZYWA — pozostale zostaja UNKNOWN,
+  a UNKNOWN w ktorymkolwiek jest STOP-em. Sesja NIE UMIE wyliczyc
+  harmonogramu samodzielnie: dPanel jest oswiadczeniem operatora, a nie
+  powierzchnia mierzalna (docs/00 sekcja A). Dlatego fakt o jednym
+  podzbiorze zadan NIE domyka P2 — zbior domkniety brzmi np.
+  "w harmonogramie nie ma dzis ANI JEDNEGO aktywnego zadania"
+opisuje stan Z CHWILI PODANIA — wpis w docs opisuje stan z DATY WPISU
+  i NIE JEST faktem biezacym
+jesli WRITE ma trwac dluzej niz operacja, dla ktorej fakt podano, albo
+  zostac wznowiony — precondition przeliczasz OD NOWA
+```
+
+Gdy faktu nie da się uzyskać, a `UNKNOWN` zostaje — **STOP, task zamykasz jako
+`BLOCKED`.** Przy `P2` operator może zamiast tego wykonać kontrolowany
+`pause`/`drain` (patrz wyżej) i wtedy `P2` przeliczasz na nowo. Przy `P1`
+właściwą reakcją jest synchronizacja z koordynatorem.
+
+**KAŻDY epizod WRITE wymaga WŁASNYCH, aktualnych preconditions.** Dotyczy to
+także drugiego i kolejnego zapisu objętego **jedną bramką zbiorczą**: bramka
+zbiorcza obejmuje **autoryzację**, nigdy preconditions. Tak samo zmiana trybu
+taska na WRITE w trakcie pracy — task, który zaczynał jako READ-ONLY i odkrył
+potrzebę `--apply`, nie dziedziczy niczego z własnego startu.
+
+**BRAMKA — osobna i ZAWSZE wymagana, punkt 8:**
+
+```
+czy jest zgoda na TE KONKRETNA mutacje DB/API
+```
+
+**Spełnienie obu preconditions NIE JEST autoryzacją.** „Nikt inny nie pisze"
+i „nic produkcyjnego nie biegnie" **nie otwierają `--apply`** — otwiera go
+wyłącznie zgoda z bramki. Odwrotnie również: zgoda z bramki **nie zwalnia**
+z preconditions i **nie unieważnia `UNKNOWN`**.
 
 Odczyty diagnostyczne w trakcie cudzego WRITE są dozwolone, ale **liczby zebrane
 wtedy nie nadają się na `zweryfikowano:`** — mogą opisywać stan przejściowy.
 
-Odstępstwo wymaga jawnej decyzji operatora.
+Odstępstwo od zasad pracy równoległej wymaga jawnej decyzji operatora.
+
+**Odstępstwo dotyczy wyłącznie zasad innych niż DB/API WRITE.** Dla zapisu do
+bazy i wywołania API zmieniającego stan `UNKNOWN` jest **STOP-em bezwarunkowym:
+nie ma odstępstwa, które by go znosiło.** Sekwencja „`UNKNOWN` → proszę
+o odstępstwo → piszę" jest zabroniona. Jedyną drogą naprzód jest zdobycie
+evidence albo kontrolowany `pause`/`drain` i ponowne przeliczenie precondition.
 
 ### 4. Stale base
 
@@ -422,10 +718,29 @@ lokalne/zdalne oraz gałąź/hosting. Podawaj je osobno.
 `docs/00_CURRENT_STATE.md` niesie dodatkowo `DONE` i `PLANNED / POC`, ale
 **nie zawiera jeszcze `PUSHED`** — dopisanie go tam jest osobną pozycją.
 
-### 9a. Enforcement — NIE ZAIMPLEMENTOWANY
+### 9a. Enforcement — CZĘŚCIOWO ZAIMPLEMENTOWANY
 
-Wszystko powyżej jest dziś egzekwowane **wyłącznie przez czytanie tego pliku**.
-Nie ma hooka, testu ani rejestru, który by cokolwiek blokował.
+Dwie warstwy już blokują, reszta jest egzekwowana **wyłącznie przez czytanie
+tego pliku**:
+
+```
+Layer 1 (QR-A)   hook Gita. CO blokuje, czego NIE blokuje i pod jakim
+                 warunkiem dziala — WYLACZNIE docs/00 sekcja E.
+                 Tutaj tego NIE STRESZCZAMY: skrot juz raz obiecal
+                 wiecej niz mechanizm
+rejestr (QR-D)   `register` i `update` ODMAWIAJA przy kolizji ownershipu
+                 kodem 1. Wylacznie na podstawie DEKLARACJI — sesja
+                 niezarejestrowana jest niewidzialna, a rejestr NIE JEST
+                 systemem tozsamosci ani uwierzytelniania
+reszta           ZERO mechanizmu NA SCIEZCE OBOWIAZKOWEJ. `task_guard.sh`
+                 (QR-C) odmawia, ale nic nie wymaga jego wywolania
+```
+
+Statusy, warunki działania i granice: `docs/00` sekcja `E` (Layer 1),
+sekcja `G` (`task_guard.sh` — odmawia, ale **nikt go nie woła**)
+i sekcja `H` (`QR-D`).
+Lista wymagań niżej pozostaje **niezmieniona** — opisuje docelowy komplet,
+nie stan bieżący; które pozycje są już zamknięte, rozstrzygają tamte sekcje.
 
 Techniczny enforcement to **osobny, zaprojektowany i zreviewowany task**.
 Nie improwizuj go przy okazji innej pracy i nie wybieraj mechanizmu ad hoc.
@@ -437,11 +752,31 @@ dziala w wielu worktree jednoczesnie
 nie zalezy wylacznie od pamieci ani od modelu
 blokuje commit rootowych HANDOFF / TO_COORDINATOR / raportow
 kontroluje wykonanie obowiazkowych review
-daje wspolny mechanizm one-DB/API-writer widoczny ze WSZYSTKICH worktree
-uwzglednia nocnego writera: od 03:00 do zakonczenia buildera
-  (NIE zakodowac na sztywno 04:10 — to moment startu buildera, nie konca)
+daje ownership taska widoczny ze WSZYSTKICH worktree: jeden MAIN OWNER
+  na konfliktujacy zakres, a kontrolowany DB/API WRITE wylacznie pod nim;
+  dla samego zapisu regula ostrzejsza — punkt 3
+nie pozwala taskowi pisac ROWNOLEGLE z produkcyjnym jobem, ktory moze
+  dotknac tej samej powierzchni danych lub operacji; brak potwierdzenia
+  braku konfliktu = FAIL-CLOSED. BEZ stalego okna czasowego
+  (produkcyjny job nie ma sesji ani repozytorium — mechanizm oparty
+   na Gicie go nie zobaczy)
+  REGULA PRZEJSCIOWA do czasu F-ENV / F-RJC; wlasciciel wymagania:
+   F-ENV / F-RJC, NIE QR-D. Sama koordynacja produkcyjnych jobow
+   miedzy soba NIE NALEZY do tej warstwy i NIE WOLNO jej tu
+   wprowadzac — docs/06, F-RJC
 nie pozwala staremu worktree ominac nowych zasad po cichu
 ```
+
+Wraz z tą zmianą **ostatni akapit** bloku `docs/00` „Przeformułowane
+`2026-08-31`" — ten zaczynający się od „Rozjazd odnotowany, NIEROZSTRZYGANY
+tym wpisem", stwierdzający, że `CLAUDE.md` 9a niesie stare brzmienie, a punkt 3
+niesie okno czasowe — staje się **zapisem historycznym: opisuje stan sprzed tej
+zmiany.** Pozostała treść tego bloku, w tym sama reguła przejściowa i zdanie
+„nie zatrzymujemy globalnie wszystkich cronów", **pozostaje w mocy**; to drugie
+jest nadal otwartym rozjazdem wobec punktu 3. Historyzacja nie obejmuje też
+sąsiedniego akapitu „Doprecyzowane `2026-08-29`", który przypisuje punkt `6`
+do `QR-D` — właścicielem tego wymagania są `F-ENV`/`F-RJC`. Wyrównanie
+`docs/00` jest osobną pozycją.
 
 Ostatni punkt jest najtrudniejszy: `SolarLi-readonly` jest w detached HEAD
 i nie dostanie żadnej reguły przez merge.

@@ -6,7 +6,7 @@ Solarli — system sprzedażowo-integracyjny dla dropshippingu w fotowoltaice.
 
 ## Ostatnia aktualizacja
 
-`2026-08-31`
+`2026-09-01`
 
 ---
 
@@ -782,8 +782,13 @@ dyscyplina, nie mechanizm.
    ZAMKNIETE dla `git commit` i merge non-FF;
    NIE dla rebase / cherry-pick / revert / am / stash / --no-verify
 4. kontroluje wykonanie obowiazkowych review                 OTWARTE
-5. wspolny one-DB/API-writer widoczny ze WSZYSTKICH worktree OTWARTE
-6. uwzglednia nocnego writera 03:00 -> koniec buildera       OTWARTE
+5. ownership taska widoczny ze WSZYSTKICH worktree:          OTWARTE
+   jeden MAIN OWNER na zakres, kontrolowany DB/API WRITE
+   wylacznie pod nim
+6. task nie pisze ROWNOLEGLE z produkcyjnym jobem, ktory     OTWARTE
+   moze dotykac tej samej powierzchni danych lub operacji;
+   brak potwierdzenia braku konfliktu = FAIL-CLOSED.
+   BEZ stalego okna czasowego
 7. stare worktree nie omija zasad po cichu                   CZESCIOWO
 ```
 
@@ -796,6 +801,34 @@ Punkt `7` **pozostaje częściowy**, mimo zamknięcia pokrycia detached HEAD:
 a `--no-verify` nadal omija.
 
 Punkty `4`, `5` i `6` należą do `QR-B`..`QR-E` i `QR-A` ich nie dotknęło.
+
+> **Przeformułowane `2026-08-31` — punkty `5` i `6`.** `QR-D` zostało
+> przedefiniowane z „ONE DB/API WRITER" na **ownership taska w warstwie
+> sterowania**; canonical brzmienie żyje w `docs/06`. Punkt `6` **stracił stałe
+> okno `03:00` → koniec buildera** decyzją operatora: warstwa control-plane nie
+> może opierać bezpieczeństwa na godzinach, w których crony rzekomo nie działają.
+>
+> W jego miejsce obowiązuje reguła **PRZEJŚCIOWA, do czasu `F-ENV`/`F-RJC`**:
+> dopóki istnieje jedna wspólna baza, task AI albo operatora nie wykonuje WRITE
+> równolegle z produkcyjnym jobem mogącym dotknąć tej samej powierzchni danych
+> lub operacji. Gdy braku konfliktu **nie da się potwierdzić** — fail-closed,
+> a odblokowanie wymaga kontrolowanego `pause`/`drain` **tego** joba przez
+> operatora. **Nie zatrzymujemy globalnie wszystkich cronów.** To nie jest
+> architektura docelowa.
+>
+> **Rozjazd odnotowany, NIEROZSTRZYGANY tym wpisem:** `CLAUDE.md` punkt 9a
+> nadal niesie stare brzmienie obu wymagań, a punkt `3` nadal niesie okno
+> czasowe jako regułę. Wyrównanie `CLAUDE.md` jest osobną pozycją i osobną
+> bramką — **nie poprawiaj go przy okazji innej pracy.** Statusy `OTWARTE`
+> obu punktów są nietknięte: zmieniło się brzmienie wymagania, nie jego
+> spełnienie.
+>
+> **Ten akapit opisuje stan sprzed `QR-D` (`2026-08-31`) i od `2026-09-01`
+> jest ZAPISEM HISTORYCZNYM w części dotyczącej punktu `5`.** `QR-D` został
+> wykonany: `register` i `update` odmawiają przy kolizji ownershipu na
+> ścieżce obowiązkowej — patrz sekcja `H`. `CLAUDE.md` punkt 9a został
+> wyrównany tą samą decyzją operatora. Punkt `6` pozostaje `OTWARTY`
+> bez zmian: reguła ostrzejsza NIE JEST mechanicznie egzekwowana.
 
 > **Doprecyzowane `2026-08-29` po zamknięciu `QR-B`:** zdanie wyżej opisuje
 > przedział kolejki, nie przypisanie. Właściwym adresem punktów `4`, `5` i `6`
@@ -917,7 +950,7 @@ detektor faktów.
 writer na hostingu nie ma ani sesji, ani repozytorium i nigdy się tu nie pojawi.
 
 Poza zakresem QR-B, jawnie: wykrywanie kolizji i nieaktualnej bazy (`QR-C`),
-serializacja writerów (`QR-D`), kontrola review (`QR-E`).
+ownership taska dla kontrolowanych zapisów (`QR-D`), kontrola review (`QR-E`).
 
 ### Zakres dowodu na „wszystkie worktree"
 
@@ -943,8 +976,14 @@ słowa, bo w swoim katalogu zobaczy komplet.
 w historii. Świeży klon zaczyna od pustego rejestru.
 
 **`QR-B` nie odhacza żadnego punktu z `CLAUDE.md` 9a.** Punkty `4`, `5` i `6`
-należą do `QR-D` i `QR-E`; brzmienie punktu `5` (one-DB/API-writer) jest przez
-nagłówek skryptu jawnie odrzucone jako zastosowanie tej lokalizacji.
+należą do `QR-D` i `QR-E`.
+
+Nagłówek skryptu odrzucał tę lokalizację jako writer-lock, argumentując
+produkcyjnym writerem bez sesji i bez repozytorium. **Po redefinicji `QR-D`
+(`2026-08-31`) ten argument nie opisuje już jego zakresu** — produkcyjny writer
+należy do `F-RJC`, a wszyscy aktorzy `QR-D` mają sesję i repozytorium. Nagłówki
+`scripts/registry/*.sh` nadal niosą stare uzasadnienie; ich wyrównanie jest
+osobną pozycją. Nośnika `QR-D` to nie przesądza.
 
 ---
 
@@ -1298,10 +1337,29 @@ Skoro całe uzasadnienie przepisania było **adopcyjne** („narzędzie chodząc
 minuty nie będzie wołane"), regresja wydajności jest tu regresją funkcjonalną
 i jest dziś **niewykrywalna**. Pozycja otwarta w `docs/06`.
 
-**Ten sam `worktree` blokuje, ta sama `branch` tylko ostrzega.** To jest
-świadome zawężenie: `docs/06` mówi o kolizji **zakresu**, a gałąź zakresem nie
-jest. Wspólny worktree to natomiast wspólne drzewo robocze, indeks i `HEAD` —
-kolizja nośnika, niezależna od rozłączności zakresów.
+**Wspólny `worktree` blokuje, gdy CO NAJMNIEJ JEDNA strona jest `WRITE`;
+ta sama `branch` tylko ostrzega.** To jest świadome zawężenie: `docs/06` mówi
+o kolizji **zakresu**, a gałąź zakresem nie jest. Wspólny worktree to natomiast
+wspólne drzewo robocze, indeks i `HEAD` — kolizja **nośnika**, niezależna od
+rozłączności zakresów.
+
+> **Zmienione `2026-09-01` decyzją operatora.** Poprzednie brzmienie —
+> "Ten sam `worktree` blokuje", bez warunku na tryb — zostało
+> **zastąpione, a nie doprecyzowane**: przy dwóch sesjach `READ-ONLY` blokady
+> **nie ma**. Powód: wspólny indeks i `HEAD` stają się zagrożeniem dopiero
+> wtedy, gdy co najmniej jedna strona **może pisać**; dwie sesje czytające
+> nie mają sobie czego zabrać. Pełna macierz:
+>
+> ```
+> READ-ONLY + READ-ONLY   PASS
+> WRITE     + READ-ONLY   DENY
+> READ-ONLY + WRITE       DENY
+> WRITE     + WRITE       DENY
+> ```
+>
+> Reguła obowiązuje **tak samo** w `task_registry.sh` i w `task_guard.sh`;
+> rozjazd między nimi znaczyłby, że ścieżka OBOWIĄZKOWA (`register`/`update`)
+> jest słabsza niż ścieżka, której nie wymusza nic.
 
 > **Asymetria, którą trzeba znać: `branch` jest mierzony, `worktree` nie.**
 > `R4` konfrontuje gałąź z rzeczywistością (`git symbolic-ref`), natomiast
@@ -1390,13 +1448,15 @@ AI, czyli osobna bramka i obaj reviewerzy. Pozycja otwarta w `docs/06`.
 nie **zadeklarował**. Guard wypisuje ten caveat przy każdym przebiegu
 zakończonym powodzeniem, wzorem `caveat_mode` z `QR-B`.
 
-**Reguła `K` NIE CZYTA pola `mode`.** Dwa taski `READ-ONLY` deklarujące ten sam
-plik dostaną `BLOKADA K ZAKRES`, mimo że `CLAUDE.md` punkt 3 mówi wprost:
-„Odczyty diagnostyczne w trakcie cudzego WRITE są dozwolone". Guard odmawia
-więc w układzie, który plik sterujący dopuszcza. Kierunek jest **świadomy**
-(fail-closed, spójny z resztą narzędzia), a semantyka `mode` należy do `QR-D` —
-ale nadmiarowość wobec kontraktu trzeba nazwać, a nie przemilczeć. Skutek jest
-dziś zerowy, bo `ACTIVE LOCAL = NO`. Pozycja otwarta w `docs/06`.
+~~**Reguła `K` NIE CZYTA pola `mode`.**~~ — **ZAMKNIĘTE `2026-09-01`
+przez `QR-D`.** Reguła `K` czyta `mode` od tej zmiany: kolizję **zakresu**
+tworzy wyłącznie para `WRITE` ↔ `WRITE`, więc dwa taski `READ-ONLY` na tym
+samym pliku **przechodzą** — zgodnie z `CLAUDE.md` punkt 3. Nadmiarowość
+wobec kontraktu, nazwana tu przy `QR-C`, przestała istnieć.
+
+Nierozpoznany albo pusty `mode` aktywnego wpisu **nadal liczy się jak
+kolidujący**: zawężenie dotyczy wyłącznie wartości ROZPOZNANEJ, a `UNKNOWN`
+pozostaje fail-closed — po obu stronach porównania, także dla wpisu WŁASNEGO.
 
 **`check` drukuje ścieżki absolutne** — katalog rejestru przy każdym przebiegu,
 a `Popraw plik: …` przy błędzie `canonical_ref`. Na koncie, gdzie repo leży
@@ -1441,8 +1501,9 @@ Drugi wiersz nie jest wadą gramatyki — to granica modelu **deklaracyjnego**,
 nazwana już niżej („`scope` jest DEKLARACJĄ, nie pomiarem"). Ale zestawienie
 obu zdań w jednym akapicie sugerowałoby gwarancję mocniejszą, niż istnieje.
 
-Poza zakresem, jawnie: serializacja writerów (`QR-D`), kontrola review
-(`QR-E`), Layer 1 (nietknięty — regresja `118/0/1 SKIP` i `--verify` PASS).
+Poza zakresem, jawnie: ownership taska dla kontrolowanych zapisów (`QR-D`),
+kontrola review (`QR-E`), Layer 1 (nietknięty — regresja `118/0/1 SKIP`
+i `--verify` PASS).
 
 ### Zakres dowodu
 
@@ -1451,6 +1512,106 @@ tymczasowym z trzema worktree**, nie pomiarem na stacji — `2026-08-30`
 prawdziwe repo ma nadal **jeden** worktree. To ten sam zakres dowodu co
 przy `QR-B` i ten sam odnotowany rozjazd z sekcją `E` (`5` worktree,
 `2026-08-26`), **nierozstrzygany tym wpisem**.
+
+---
+
+## H. Task Ownership dla kontrolowanych zapisów — QR-D
+
+`zweryfikowano: 2026-09-01` — stempel dotyczy **lokalnego narzędzia i repo**,
+nie bazy ani hostingu (oba `BLOCKED`, patrz sekcja A).
+
+Pierwszy mechanizm, który **ODMAWIA na ścieżce OBOWIĄZKOWEJ**. `QR-B` zapisywał
+i nigdy nie odmawiał; `QR-C` odmawiał, ale nic nie wymagało jego wywołania.
+`register` i `update` są wymagane przez `CLAUDE.md` punkt 2 — i to one odmawiają.
+
+### Status
+
+```
+SOURCE VERSIONED       YES      scripts/registry/task_registry.sh
+                                scripts/registry/task_guard.sh
+                                tests/task_registry_test.sh
+                                tests/task_guard_test.sh
+
+INSTALLED LOCAL        PARTIAL  jak QR-C — katalog rejestru dziala,
+                                `canonical_ref` pozostaje plikiem RECZNYM
+
+ACTIVE LOCAL — dwa punkty wejscia o ROZNYM dowodzie:
+  CLAUDE.md punkt 2    YES      `register` jest OBOWIAZKOWY i to ON odmawia.
+                                To jest roznica klasy wobec QR-C, gdzie
+                                odmawial guard, ktorego nic nie wolalo
+  SKILL.md             NO       nadal ZERO trafien na rejestr — otwarta
+                                pozycja odziedziczona po QR-B
+  status zbiorczy      PARTIAL  regula 3 osi LOCAL TOOLING: nie mocniejszy
+                                niz najslabszy czlon. NIE `YES` — nikt nie
+                                mierzy, czy sesje sie rejestruja
+
+TESTED                 YES      rejestr 333/0, guard 216/0, sekwencyjnie
+                                Layer 1 bez regresji, --verify rc=0
+                                Liczb asercji NIE zapisujemy — decyzja
+                                jak przy QR-A/B/C
+
+FINAL REVIEW           PASS     code, test, architecture, security
+                                Dotyczy TRESCI narzedzia i zapisu statusu,
+                                NIE stanu koordynacji miedzy sesjami
+```
+
+> **Tabela opisuje stan, który utrwala commit niosący ten wpis.**
+
+### Model — dwie różne reguły, nie jedna
+
+```
+kolizja ZAKRESU     wylacznie para WRITE <-> WRITE
+kolizja NOSNIKA     wspolny worktree, gdy CO NAJMNIEJ JEDNA strona jest WRITE
+```
+
+Macierz i uzasadnienie: sekcja `G`, blok „Zmienione `2026-09-01`".
+Nierozpoznany albo pusty `mode`, `status` czy format aktywnego wpisu liczy się
+jak kolidujący — `UNKNOWN` pozostaje fail-closed **po obu stronach porównania,**
+**także dla wpisu WŁASNEGO**.
+
+Sekcja krytyczna: jeden plik-zamek (`set -C`, O_EXCL), **bez TTL i bez
+autoretry**; usunięcie zamka należy do człowieka, a komunikat odmowy celowo
+**nie podaje polecenia usuwającego** (asercja negatywna w testach).
+
+### Czego QR-D NIE daje
+
+**Reguła OSTRZEJSZA z `CLAUDE.md` punkt 3 i DoD punkt 4 NIE JEST
+ZMECHANIZOWANA.** Zmierzone: dwa taski `WRITE` o **rozłącznych** zakresach,
+w różnych worktree, rejestrują się **oba** kodem `0`. Powód: pole `mode` nie
+odróżnia „piszę pliki repo" od „piszę do bazy albo wołam API zmieniające
+stan", a egzekwowanie po samym `mode` odrzucałoby scenę WYMAGANĄ przez DoD
+punkt 8 („delegowany implementer, INNY worktree, po handoffie -> PRZECHODZI").
+Rozstrzygnięcie — dołożyć pole czy przypisać regułę gdzie indziej — należy do
+operatora. Ujawnione w nagłówku skryptu i w `caveat_mode`, drukowanym przy
+**każdym** `list`.
+
+**Rejestr NIE JEST security boundary i NIE MA tożsamości.** `owner` jest
+wolnym tekstem, więc sesja może zwolnić **cudze** roszczenie dwoma poleceniami,
+oba kodem `0`. Jedyną kontrolą jest treść komunikatów — recepta guarda nazywa
+to CUDZYM roszczeniem i OBEJŚCIEM enforcementu, a obie odmowy wymieniają je
+wśród zakazanych uników. **To jest dyscyplina, nie mechanizm**, i była to
+świadoma decyzja operatora, nie przeoczenie.
+
+**`ENFORCEMENT EXISTS` NIE ZNACZY `SESJE PRZEZ NIEGO PRZECHODZĄ`.** Wymuszenie
+samego WEJŚCIA w ścieżkę pre-flight należy do przyszłej aktywacji control-plane,
+po `QR-D`.
+
+Poza zakresem, jawnie: kontrola review (`QR-E`), concurrency produkcyjnych
+jobów (`F-RJC`), rozdział środowisk (`F-ENV`).
+
+### Otwarte, świadomie odłożone
+
+```
+worktree porownywany bez uwzglednienia wielkosci liter — NIE jest;
+     sciezki SA porownywane case-insensitive. Kierunek fail-open
+kompletny / wpis_kompletny — dwie kopie poza WSPOLNE (W_* vs P_*),
+     bajtowa identycznosc niemozliwa, rozjazd niepilnowany
+PARA_A / PARA_B w rejestrze bez `bezpieczny` (guard owija)
+sciezka absolutna w komunikacie zamka
+procedura zdjecia OSIEROCONEGO zamka — brak w docs/07
+harness rejestru pod OBCIAZENIEM ROWNOLEGLYM bywa niedeterministyczny;
+     w izolacji 6/6 czystych przebiegow (zmierzone)
+```
 
 ---
 

@@ -48,16 +48,46 @@
 # VERSIONED = YES" nie znaczylo "CHRONIONE", a tutaj "REGISTRY EXISTS" plus
 # "CLAUDE.md WYMAGA" nadal nie znaczy "SESJE SIE REJESTRUJA".
 #
-# NIE WYKRYWA KOLIZJI zakresow ani nieaktualnej bazy — to jest QR-C.
-# NIE SERIALIZUJE writerow do bazy ani API — to jest QR-D.
+# NIE WYKRYWA nieaktualnej bazy (R1..R4) — to jest `task_guard.sh`, QR-C.
 # NIE KONTROLUJE, czy review sie odbylo — to jest QR-E.
 #
-# UWAGA DO QR-D, zeby nie powstal przez inercje ("skoro juz mamy katalog"):
-# ta lokalizacja jest STRUKTURALNIE NIEPRZYDATNA na writer-lock. Nocny writer
-# na hostingu (03:00 -> koniec buildera) nie ma ani sesji, ani repozytorium,
-# wiec z definicji nigdy sie tu nie pojawi. Pusta kolumna `mode` NIE JEST
-# dowodem, ze nikt nie pisze. `CLAUDE.md` punkt 3 nadal wymaga DWOCH osobnych
-# pytan do operatora i ten rejestr zadnego z nich nie zastepuje.
+# OD QR-D WYKRYWA KOLIZJE OWNERSHIPU i ODMAWIA: `register` oraz `update`
+# koncza sie kodem 1, a wpis NIE POWSTAJE, jesli inny AKTYWNY wpis w trybie
+# WRITE rosci sobie kolidujacy zakres. Kolizje ZAKRESU tworzy WYLACZNIE para
+# WRITE <-> WRITE — rozpoznany READ-ONLY nie blokuje zakresu.
+# UWAGA, DWIE ROZNE REGULY: wspolny WORKTREE to kolizja NOSNIKA i blokuje juz
+# wtedy, gdy CO NAJMNIEJ JEDNA strona jest WRITE — commit jednej sesji zabiera
+# prace drugiej niezaleznie od rozlacznosci zakresow. Skan, decyzja
+# i zapis ida w SEKCJI KRYTYCZNEJ (jeden plik-zamek, `set -C`, bez TTL
+# i bez autoretry). Logika porownania zakresow jest wspolna z guardem —
+# blok WSPOLNE-C, porownywany bajtowo przez test.
+#
+# CZEGO TO NADAL NIE ROBI, i to jest granica QR-D:
+# rejestr widzi WYLACZNIE to, co ktos ZADEKLAROWAL. Nic nie wymusza samej
+# rejestracji, wiec sesja niezarejestrowana jest tu niewidzialna, a produkcyjny
+# job na hostingu nie ma ani sesji, ani repozytorium i nigdy sie tu nie pojawi.
+# Pusta kolumna `mode` NIE JEST dowodem, ze nikt nie pisze. `CLAUDE.md` punkt 3
+# wymaga ponadto dwoch PRECONDITIONS przed taskiem WRITE, a zgoda na sama
+# mutacje DB/API jest OSOBNA bramka z punktu 8 — rejestr nie zastepuje zadnego
+# z nich.
+#
+# NIE EGZEKWUJE REGULY OSTRZEJSZEJ z `CLAUDE.md` punkt 3 i `docs/06` DoD QR-D
+# punkt 4: "JEDEN WRITE TASK NA RAZ WSROD AKTOROW CONTROL-PLANE, NIEZALEZNIE
+# OD ROZLACZNOSCI ZAKRESOW". Zmierzone: dwa taski WRITE o ROZLACZNYCH
+# zakresach, w ROZNYCH worktree, rejestruja sie OBA kodem 0.
+#
+# To NIE jest przeoczenie, tylko granica obecnego schematu — i musi tu stac
+# nazwana, bo poprzednia wersja tego naglowka niosla zastrzezenie o QR-D,
+# a nowa skasowala je, nie stawiajac nic w zamian. Netto bylo wtedy MNIEJ
+# prawdy niz przed QR-D.
+#
+# Powod, dla ktorego nie da sie tego zmechanizowac na tym schemacie: pole
+# `mode` nie odroznia "pisze pliki repo" od "pisze do bazy albo wola API
+# zmieniajace stan", a `CLAUDE.md` punkt 3 mowi wprost, ze tryb WRITE dotyczy
+# TASKA, nie narzedzia. Egzekwowanie reguly ostrzejszej po samym `mode`
+# odrzucaloby scene WYMAGANA przez DoD punkt 8 ("delegowany implementer,
+# INNY worktree, po handoffie -> PRZECHODZI"). Rozstrzygniecie — dolozyc
+# pole, czy przypisac regule gdzie indziej — nalezy do operatora.
 #
 # NIE JEST DLP: zapisuje doslownie to, co dostanie. Redakcja z `CLAUDE.md` 1b
 # obowiazuje TAK SAMO tutaj — pola `scope` i `shared_files` sa zwyklym tekstem
@@ -122,7 +152,10 @@
 #   RELEASED   sesja oddala zakres; wpis mozna skasowac recznie
 #
 # `mode` to `tryb` z pre-flight (`CLAUDE.md` punkt 2): READ-ONLY albo WRITE.
-# Jest DEKLARACJA, nie serializacja — patrz uwaga do QR-D wyzej.
+# Od QR-D jest CZYTANY przy kontroli kolizji: kolizje ownershipu tworzy
+# wylacznie para WRITE <-> WRITE; wspolny worktree blokuje juz przy JEDNEJ
+# stronie WRITE. Pozostaje przy tym DEKLARACJA — patrz
+# granica QR-D wyzej.
 #
 # `scope` a `shared_files` — to sa pola wejsciowe QR-C i musza znaczyc cos
 # rozlacznego, inaczej QR-C dostanie niejednoznaczne wejscie:
@@ -154,9 +187,13 @@
 # zerowej dlugosci, ktorego `register` juz by nie przyjal — dlatego zajeta nazwa
 # jest pod `trap`em i znika przy kazdym wyjsciu innym niz udany zapis.
 #
-# NIE chronimy przed dwiema sesjami robiacymi `update` TEGO SAMEGO taska
-# jednoczesnie — wpis ma jednego wlasciciela, a szersza serializacja nalezy
-# do QR-D.
+# Od QR-D `register` ORAZ `update` biora ten sam plik-zamek, wiec dwie sesje
+# robiace `update` jednoczesnie SA serializowane. Poprzednie brzmienie tego
+# akapitu ("nie chronimy ... szersza serializacja nalezy do QR-D") opisywalo
+# stan SPRZED tej zmiany.
+#
+# Czego to NIE obejmuje: reguly ostrzejszej "jeden WRITE task na raz wsrod
+# aktorow control-plane" — patrz blok wyzej.
 #
 # ================= KODY WYJSCIA ===========================================
 #   0 = OK
@@ -183,12 +220,19 @@ FORMAT=2
 # rejestr dokladnie w chwili, w ktorej mial zaczac sluzyc do czegos wiecej.
 FORMATY_ODCZYT="1 2"
 STATUSY_DOZWOLONE="CLAIMED RUNNING PAUSED RELEASED"
+# Statusy, ktore ROSZCZA sobie zakres. `PAUSED` MUSI tu byc — wstrzymany task
+# bez roszczenia traci zakres. Ta sama lista co w `task_guard.sh`.
+STATUSY_AKTYWNE="CLAIMED RUNNING PAUSED"
 TRYBY_DOZWOLONE="READ-ONLY WRITE"
 POLA="task_id owner approved_base worktree branch mode scope shared_files status dependencies"
 MAKS_DLUGOSC=500
 
 # Nazwa zajeta przez `register`, ale jeszcze niezapisana. Trap ja sprzata.
 SPRZATAJ_PLIK=""
+
+# Zamek sekcji krytycznej. Osobny slot, bo `sprzataj` musi zwolnic OBA,
+# a kazdy z nich powstaje i znika w innym momencie.
+SPRZATAJ_ZAMEK=""
 
 awaria() {
     printf '\n[task_registry] BLAD TECHNICZNY — %s\n' "$1" >&2
@@ -203,6 +247,11 @@ odmowa() {
 sprzataj() {
     [ -z "$SPRZATAJ_PLIK" ] || rm -f "$SPRZATAJ_PLIK"
     SPRZATAJ_PLIK=""
+    # Zamek zwalniamy TAKZE przy odmowie — inaczej pierwsza kolizja zakresu
+    # zablokowalaby rejestr na trwale, a odmowa ma zatrzymac JEDNA rejestracje,
+    # nie caly mechanizm.
+    [ -z "$SPRZATAJ_ZAMEK" ] || rm -f "$SPRZATAJ_ZAMEK"
+    SPRZATAJ_ZAMEK=""
 }
 trap sprzataj EXIT
 trap 'sprzataj; exit 2' INT TERM HUP
@@ -222,9 +271,14 @@ uzycie() {
            |--scope|--shared-files|--status|--dependencies <wartosc>] ...
 
   status:   CLAIMED | RUNNING | PAUSED | RELEASED   (stan roszczenia SESJI,
-            NIE stan dostarczenia z docs/00 — nie kopiowac miedzy osiami)
+            NIE stan dostarczenia z docs/00 — nie kopiowac miedzy osiami.
+            `register` przyjmuje WYLACZNIE statusy AKTYWNE: CLAIMED,
+            RUNNING, PAUSED — nowy claim nie moze powstac jako oddany.
+            RELEASED ustawia sie przez `update`)
   mode:     READ-ONLY | WRITE                       (tryb z pre-flight;
-            DEKLARACJA, nie serializacja — one-writer to QR-D)
+            od QR-D CZYTANY przy kontroli kolizji — kolizje ownershipu
+            ZAKRESU tworzy wylacznie para WRITE <-> WRITE; wspolny worktree
+            blokuje juz przy JEDNEJ stronie WRITE)
   worktree: KROTKA NAZWA worktree, np. `allegro-v2`. NIE sciezka absolutna.
   scope:    wlasny zakres taska: LISTA SCIEZEK rozdzielona spacja
             albo literal `none`
@@ -500,6 +554,133 @@ sprawdz_sciezki() {
 }
 # --- WSPOLNE-B END --------------------------------------------------------
 
+# --- WSPOLNE-C START ------------------------------------------------------
+# Porownywanie zakresow. Od QR-D uzywa go TAKZE `task_registry.sh`, ktory
+# odmawia rejestracji drugiego konfliktujacego MAIN OWNERA. Blok jest
+# porownywany BAJTOWO przez tests/task_guard_test.sh — trzecia niezalezna
+# kopia tej logiki byla jawnie odrzucona, bo kopie w tym projekcie juz raz
+# rozjechaly sie w pierwszym commicie duplikacji.
+
+# WIELKOSC LITER: porownanie jest CELOWO nieczule. Stacja operatora jest
+# windowsowa, wiec `Docs/x.md` i `docs/x.md` to JEDEN plik — a bez tego dwa
+# taski deklarujace go rozna pisownia dostawaly "zakres rozlaczny" i mogly
+# pisac do niego rownolegle. To bylo jedyne miejsce w porownywaniu sciezek
+# idace w strone fail-OPEN.
+#
+# CENA, NAZWANA WPROST: na systemie plikow rozrozniajacym wielkosc liter
+# `Docs/x.md` i `docs/x.md` to DWA rozne pliki i guard zglosi tam kolizje,
+# ktorej nie ma. Wybieramy ten kierunek swiadomie — blokada nadmiarowa jest
+# odwracalna rozmowa z koordynatorem, przeoczona kolizja na wspolnym pliku
+# nie jest. Rejestr jest zreszta wspolny dla wszystkich worktree JEDNEJ stacji,
+# wiec o jego wielkosci liter decyduje ta stacja, a nie zdalne repo.
+#
+# GDZIE ta normalizacja jest wykonywana: RAZ NA CALA LISTE, w `przetnij`.
+# Pierwsza wersja robila `| tr` wewnatrz `norm()` wolanego z `obejmuje()`,
+# czyli DWA forki na kazde porownanie pary, w najglebszej petli. Zmierzone
+# na stacji: `6 wpisow x 12 sciezek` bez kolizji szlo `2 m 47 s` wobec `36 s`
+# bez `tr`. Narzedzie, ktorego NIC nie wymusza (`ACTIVE LOCAL = NO`), a ktore
+# chodzi minuty, po prostu nie bedzie wolane — a wtedy QR-C zostaje odhaczone
+# jako wykonane i martwe. To bylo ryzyko ADOPCYJNE, nie korektnosciowe,
+# ale skutek ten sam.
+#
+# Dlatego `obejmuje()` jest dzis CZYSTE — zero podstawien polecen, zero forkow.
+
+# Czy sciezka A obejmuje sciezke B? Obie MUSZA byc juz znormalizowane.
+#
+#   rowne:    cron/x.php      vs cron/x.php       -> TAK
+#   prefiks:  cron            vs cron/x.php       -> TAK  (doklejamy "/")
+#   NIE:      cron/x.php      vs cron/x.php.bak   -> NIE
+#   NIE:      cron            vs cronjobs/y.php   -> NIE
+#
+# Doklejenie "/" przed testem prefiksu jest istota: bez niego `cron` zlapaloby
+# `cronjobs/`, czyli katalog, ktorego nikt nie deklarowal. Dzieki tej postaci
+# NIE MUSIMY WIEDZIEC, czy `cron` jest plikiem czy katalogiem — obie
+# interpretacje daja ten sam, bezpieczny werdykt.
+obejmuje() {
+    _a=${1%/}
+    _b=${2%/}
+    [ "$_a" = "$_b" ] && return 0
+    case "$_b" in
+        "$_a"/*) return 0 ;;
+    esac
+    return 1
+}
+
+# N-ty element listy (liczac od 1). Wolane WYLACZNIE po trafieniu, zeby
+# odzyskac ORYGINALNA pisownie sciezki do komunikatu — porownanie idzie po
+# wersji zmalowanej, ale operator ma zobaczyc to, co faktycznie zadeklarowano.
+#
+# NIEZMIENNIK, NA KTORYM TO STOI: `tr 'A-Z' 'a-z'` jest odwzorowaniem
+# znak-w-znak i nie rusza bialych znakow, wiec lista zmalowana i oryginalna
+# maja TE SAMA liczbe elementow w TEJ SAMEJ kolejnosci. Dlatego indeks
+# policzony na liscie zmalowanej indeksuje poprawnie liste oryginalna.
+# Gdyby normalizacja kiedykolwiek zaczela scalac albo dzielic tokeny,
+# ta funkcja zaczelaby wskazywac NIE TEN element — i werdykt zostalby
+# poprawny, a komunikat klamalby. Pokryte testem (T-CASE, T-G1d).
+element() {
+    _szukany=$2
+    _i=0
+    set -f
+    for _e in $1; do
+        _i=$((_i + 1))
+        if [ "$_i" = "$_szukany" ]; then
+            set +f
+            printf '%s' "$_e"
+            return 0
+        fi
+    done
+    set +f
+    return 1
+}
+
+# Pierwsza kolidujaca para z dwoch list. Wynik w $PARA_A / $PARA_B.
+#
+# NORMALIZACJA WIELKOSCI LITER IDZIE RAZ NA CALA LISTE, przed petlami —
+# dwa forki `tr` na wywolanie zamiast dwoch na kazde porownanie pary.
+# Uzasadnienie i zmierzony koszt poprzedniej wersji: komentarz przy `obejmuje`.
+#
+# `set -f` w podpowloce nie wystarczy — potrzebujemy wartosci NA ZEWNATRZ,
+# a podpowloka by je zgubila. Dlatego `set -f` jest tu w powloce glownej
+# i zdejmowany na KAZDEJ sciezce wyjscia. Skrypt nie wlacza `-f` nigdzie
+# indziej, wiec przywrocenie do `+f` jest bezpieczne.
+PARA_A=""
+PARA_B=""
+przetnij() {
+    PARA_A=""
+    PARA_B=""
+    [ "$1" = "none" ] && return 1
+    [ "$2" = "none" ] && return 1
+
+    # `awaria` stoi PO przypisaniu, w powloce glownej — nie w `$( )`.
+    _na=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+    _nb=$(printf '%s' "$2" | tr 'A-Z' 'a-z')
+    [ -n "$_na" ] || awaria "normalizacja listy scope zwrocila pusty wynik"
+    [ -n "$_nb" ] || awaria "normalizacja listy scope zwrocila pusty wynik"
+
+    set -f
+    _ia=0
+    for _x in $_na; do
+        _ia=$((_ia + 1))
+        _ib=0
+        for _y in $_nb; do
+            _ib=$((_ib + 1))
+            if obejmuje "$_x" "$_y" || obejmuje "$_y" "$_x"; then
+                set +f
+                # Do komunikatu wracamy po ORYGINALNA pisownie — operator ma
+                # zobaczyc to, co zadeklarowano, a nie wersje zmalowana.
+                PARA_A=$(element "$1" "$_ia")
+                PARA_B=$(element "$2" "$_ib")
+                [ -n "$PARA_A" ] || PARA_A=$_x
+                [ -n "$PARA_B" ] || PARA_B=$_y
+                return 0
+            fi
+        done
+    done
+    set +f
+    return 1
+}
+# --- WSPOLNE-C END --------------------------------------------------------
+
 # Wartosc BEZPIECZNA do wydrukowania na terminal. Nazwy nieznanych kluczy
 # i nazwy plikow ida z DYSKU, nie z argv — czyli omijaja `sprawdz_wartosc`.
 # Bez tego filtra klucz z tabulatorem rozbija kolumny TSV, a sekwencja ESC
@@ -519,13 +700,21 @@ bezpieczny() {
 # przy dziesiatym wywolaniu.
 caveat_mode() {
     printf '\n'
-    printf 'UWAGA: `mode` to DEKLARACJA sesji, NIE serializacja.\n'
+    printf 'UWAGA: `mode` to DEKLARACJA sesji, NIE detektor faktow.\n'
+    printf 'Od QR-D `register` i `update` ODMAWIAJA przy kolizji ZAKRESU WRITE <-> WRITE,\n'
+    printf 'a przy WSPOLNYM WORKTREE juz przy JEDNEJ stronie WRITE.\n'
+    printf 'Wszystko ponizej wylacznie na podstawie tego, co ZADEKLAROWANO.\n'
+    printf 'Rejestr NIE EGZEKWUJE reguly ostrzejszej: jeden WRITE task na raz\n'
+    printf 'wsrod aktorow control-plane, niezaleznie od rozlacznosci zakresow\n'
+    printf '(CLAUDE.md punkt 3). Dwa rozlaczne taski WRITE zarejestruja sie OBA.\n'
     printf 'Brak wiersza WRITE NIE dowodzi, ze nikt nie pisze:\n'
-    printf '  1. nocny writer na hostingu nie ma sesji ani repozytorium\n'
+    printf '  1. produkcyjny job na hostingu nie ma sesji ani repozytorium\n'
     printf '     i NIGDY sie tu nie pojawi,\n'
     printf '  2. rejestracja nie jest przez nic wymuszona,\n'
     printf '  3. `mode` moze byc zadeklarowany blednie.\n'
-    printf 'CLAUDE.md punkt 3 nadal wymaga DWOCH osobnych pytan do operatora.\n'
+    printf 'CLAUDE.md punkt 3: przed taskiem WRITE ustal dwa PRECONDITIONS\n'
+    printf '(P1 control-plane, P2 runtime). UNKNOWN liczy sie jak KONFLIKT.\n'
+    printf 'Zgoda na sama mutacje DB/API to OSOBNA bramka z punktu 8.\n'
 }
 
 sprawdz_z_listy() {
@@ -554,6 +743,278 @@ KAT_GIT=$(git rev-parse --path-format=absolute --git-common-dir) \
 
 REJESTR="$KAT_GIT/solarli-task-registry"
 KAT_TASKI="$REJESTR/tasks"
+
+# --- SEKCJA KRYTYCZNA (QR-D) ----------------------------------------------
+#
+# CZEGO ZAMEK BRONI, a czego nie broni `set -C` na nazwie wpisu: tamto czyni
+# atomowym zajecie JEDNEJ NAZWY. NIE czyni atomowym skanu POZOSTALYCH wpisow.
+# Dwie sesje rejestrujace ROZNE `task_id` o kolidujacym zakresie moglyby obie
+# zobaczyc czysty rejestr i obie zapisac. Zamek zamyka dokladnie to okno.
+#
+# TEN SAM PRYMITYW co przy zajmowaniu nazwy (`set -C`, czyli `O_EXCL`).
+# Swiadomie nie wprowadzamy drugiego (np. `mkdir`) do jednego skryptu.
+#
+# BEZ TTL i BEZ AUTORETRY — dokladnie JEDNA proba zajecia. Petla ponawiania
+# wymaga parametru czasowego, a parametr czasowy jest poczatkiem myslenia
+# o TTL, ktore ten projekt odrzucil. Zajety zamek znaczy "inna sesja wlasnie
+# rejestruje" i odmowa jest wtedy poprawna.
+#
+# RECOVERY NALEZY DO CZLOWIEKA. Sesja, ktora dostala odmowe, NIE MOZE uznac
+# zamka za stale ani go usunac: bylo by to obejscie enforcementu, ktory ten
+# zamek realizuje, a roznica miedzy "zamek stale" a "inna sesja wlasnie
+# pracuje" jest z jej perspektywy NIEROZSTRZYGALNA. Dlatego komunikat jest
+# DIAGNOSTYCZNY i CELOWO NIE ZAWIERA wykonywalnego polecenia usuwajacego.
+zajmij_zamek() {
+    _zamek="$REJESTR/.rejestr.lock"
+    if ( set -C; : > "$_zamek" ) 2>/dev/null; then
+        SPRZATAJ_ZAMEK="$_zamek"
+        return 0
+    fi
+    _czas_zamka=$(date -u -r "$_zamek" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null) \
+        || _czas_zamka="nieznany"
+    odmowa "rejestr jest zajety przez inna sesje. Zamek: $_zamek (zmodyfikowany: $_czas_zamka).
+  Nie ponawiaj automatycznie i NIE USUWAJ zamka samodzielnie — sesja, ktora
+  dostala te odmowe, NIE MOZE odroznic zamka porzuconego od trwajacej pracy.
+  Usuniecie wymaga jawnej decyzji koordynatora albo operatora, PO potwierdzeniu,
+  ze zadna rejestracja ani aktualizacja nie trwa. Ten komunikat celowo nie
+  podaje polecenia usuwajacego."
+}
+
+# --- KOLIZJA OWNERSHIPU (QR-D) --------------------------------------------
+#
+# Kolizje tworzy WYLACZNIE para WRITE <-> WRITE. READ-ONLY NIE BLOKUJE:
+# `CLAUDE.md` punkt 3 zezwala na odczyt diagnostyczny w trakcie cudzego WRITE,
+# a blokowanie go bylo nadmiarowoscia wobec kontraktu — nazwana w docs/06 jako
+# otwarta pozycja i zamknieta tutaj.
+#
+# Porownanie idzie na SUMIE `scope` i `shared_files` obu wpisow, przez blok
+# WSPOLNE-C — te sama logike ma `task_guard.sh`, bajtowo.
+#
+# Czyta pola CUDZEGO wpisu przez `wczytaj_wpis`, ktory pisze do tych samych
+# `P_*`. Dlatego wlasne pola sa snapshotowane i przywracane — bez tego
+# rejestracja zapisalaby czyjs wpis pod wlasna nazwa.
+#
+# Zwraca 0 = KOLIZJA (opis w `KOLIZJA_POWOD`), 1 = brak kolizji.
+# Odpowiednik `kompletny()` z `task_guard.sh`, na zmiennych `P_*`.
+#
+# NIE MOZE trafic do bloku WSPOLNE: guard czyta wpis do `W_*`, rejestr do
+# `P_*`, wiec bajtowa identycznosc jest niemozliwa. Rozjazd tych dwoch kopii
+# NIE JEST pilnowany — to ta sama otwarta pozycja, co przy `sprawdz_z_listy`
+# i `bezpieczny` (docs/06). Zapisane tu wprost, zeby nie udawac parytetu.
+#
+# Bez tej kontroli sciezka OBOWIAZKOWA byla SLABSZA niz guard: cudzy wpis
+# `format: 2`, aktywny, WRITE, z USUNIETA linia `worktree:` dawal
+# `P_worktree=""`, ktore nigdy nie zrownalo sie z moim worktree — wiec regula
+# NOSNIKA milkla, a `register` konczyl sie kodem 0. Guard ten sam wpis
+# blokowal. Zmierzone; zgloszone niezaleznie przez trzech reviewerow.
+POWOD_NIEKOMPLETNY=""
+wpis_kompletny() {
+    POWOD_NIEKOMPLETNY=""
+    for _pk in $POLA; do
+        case "$_pk" in
+            task_id)       _pw=$P_task_id ;;
+            owner)         _pw=$P_owner ;;
+            approved_base) _pw=$P_approved_base ;;
+            worktree)      _pw=$P_worktree ;;
+            branch)        _pw=$P_branch ;;
+            mode)          _pw=$P_mode ;;
+            scope)         _pw=$P_scope ;;
+            shared_files)  _pw=$P_shared_files ;;
+            status)        _pw=$P_status ;;
+            dependencies)  _pw=$P_dependencies ;;
+            # Galaz nieosiagalna przy obecnej liscie $POLA. Degradacja jest
+            # fail-closed: pusta wartosc zatrzyma wpis linijke nizej.
+            *)             _pw="" ;;
+        esac
+        if [ -z "$_pw" ]; then
+            POWOD_NIEKOMPLETNY="brak pola: $_pk"
+            return 1
+        fi
+    done
+    return 0
+}
+
+KOLIZJA_POWOD=""
+sprawdz_kolizje_ownership() {
+    KOLIZJA_POWOD=""
+    # WLASNY tryb NIE BRAMKUJE calej funkcji. Bramkowal — i to bylo
+    # naruszenie niezmiennika: ponizej stoja kontrole, ktore od trybu NIE
+    # ZALEZA (format, gramatyka, WSPOLNY WORKTREE), wiec `return 1` przy
+    # trybie READ-ONLY wylaczal je wszystkie naraz. Wspolny worktree to
+    # wspolne drzewo robocze, indeks i HEAD; commit jednej sesji zabiera
+    # zmiany drugiej niezaleznie od tego, jaki tryb zadeklarowala.
+    # Tryb zawęża WYLACZNIE porownanie ZAKRESOW — brama stoi przy nim.
+    # Ta sama kolejnosc co w `task_guard.sh`; rozjazd miedzy tymi plikami
+    # znaczylby, ze sciezka OBOWIAZKOWA (register/update) jest slabsza
+    # niz sciezka, ktorej nie wymusza nic.
+    #
+    # WLASNY `mode` jest tu juz ZWALIDOWANY: `waliduj_wszystkie_pola` biegnie
+    # przed ta funkcja w OBU sciezkach (`register` i `update`), wiec wartosc
+    # spoza `TRYBY_DOZWOLONE` nie dochodzi do tego miejsca. W `task_guard.sh`
+    # tak NIE jest — tam wpis wlasny jest czytany z dysku i musi miec wlasna
+    # brame fail-closed.
+    #
+    # WLASNY status musi byc AKTYWNY. Bez tego `update --status RELEASED`
+    # na wpisie, ktory JUZ koliduje, dostawal ODMOWE — czyli kolizji nie dalo
+    # sie zlikwidowac narzedziem, a recepta migracyjna drukowana przez
+    # `task_guard.sh` (`update --scope ... --status RELEASED`) stawala sie
+    # MARTWA. Operatorowi zostawala reczna edycja pliku albo `rm`, czyli
+    # dokladnie ten skutek, przed ktorym QR-C sie bronilo.
+    # Wpis, ktory oddaje zakres, nie moze byc blokowany przez zakres,
+    # ktory wlasnie oddaje.
+    sprawdz_z_listy "$P_status" "$STATUSY_AKTYWNE" || return 1
+    [ -d "$KAT_TASKI" ] || return 1
+
+    _s_id=$P_task_id;      _s_owner=$P_owner
+    _s_base=$P_approved_base; _s_wt=$P_worktree
+    _s_branch=$P_branch;   _s_mode=$P_mode
+    _s_scope=$P_scope;     _s_shared=$P_shared_files
+    _s_status=$P_status;   _s_dep=$P_dependencies
+    _s_created=$P_created_at; _s_updated=$P_updated_at
+    # `_plik` TEZ jest snapshotowane, i to NIE jest ostroznosc: `wczytaj_wpis`
+    # przypisuje `_plik=$1`, czyli tej samej nazwy uzywaja bloki `register`
+    # i `update`. Bez tego skan zostawialby `_plik` wskazujacy OSTATNI cudzy
+    # wpis — `register` probowalby zajac cudza nazwe, a `update` zapisalby
+    # wynik DO CUDZEGO PLIKU. Zmierzone: bez tej linii harness wywracal sie
+    # na "register T2 z innego worktree".
+    _s_plik=${_plik:-}
+
+    _wynik=1
+
+    for _kp in "$KAT_TASKI"/*.task; do
+        [ -e "$_kp" ] || continue
+        _kn=${_kp##*/}; _kn=${_kn%.task}
+        [ "$_kn" != "$_s_id" ] || continue
+
+        if ! wczytaj_wpis "$_kp"; then
+            KOLIZJA_POWOD="wpis $(bezpieczny "$_kn") jest nieczytelny albo w nieobslugiwanym formacie — zakresu nie da sie bezpiecznie porownac"
+            _wynik=0
+            break
+        fi
+
+        # KOLEJNOSC BRAM JEST TRESCIOWA, nie kosmetyczna.
+        #
+        # Najpierw status ZNANY, potem aktywny, potem tryb ZNANY, dopiero
+        # potem pominiecie po READ-ONLY. Odwrotna kolejnosc — brama trybu
+        # przed kontrolami fail-closed — powodowala, ze wartosc NIEZNANA
+        # (literowka `RUNNNING`, puste `mode:`, `write` malymi literami)
+        # byla traktowana jak READ-ONLY i wpis PRZECHODZIL. Zmierzone:
+        # `task_guard.sh` z HEAD taki wpis BLOKOWAL, wiec byla to regresja
+        # wobec QR-C, a nie tylko luka nowej sciezki.
+        #
+        # "READ-ONLY nie blokuje" dotyczy trybu ROZPOZNANEGO. "Niepoprawne"
+        # to nie "READ-ONLY" — caveat tego narzedzia mowi wprost, ze UNKNOWN
+        # liczy sie jak KONFLIKT.
+        if ! sprawdz_z_listy "$P_status" "$STATUSY_DOZWOLONE"; then
+            KOLIZJA_POWOD="wpis $(bezpieczny "$_kn") ma NIEROZPOZNANY status '$(bezpieczny "$P_status")' — liczy sie jak kolidujacy"
+            _wynik=0
+            break
+        fi
+        sprawdz_z_listy "$P_status" "$STATUSY_AKTYWNE" || continue
+
+        if ! sprawdz_z_listy "$P_mode" "$TRYBY_DOZWOLONE"; then
+            KOLIZJA_POWOD="wpis $(bezpieczny "$_kn") jest AKTYWNY i ma NIEROZPOZNANY tryb '$(bezpieczny "$P_mode")' — liczy sie jak kolidujacy"
+            _wynik=0
+            break
+        fi
+        # BRAMA WRITE <-> WRITE STOI NIZEJ, PRZY POROWNANIU ZAKRESOW — patrz
+        # komentarz na poczatku funkcji. Kontrole ponizej sa od trybu
+        # NIEZALEZNE i wczesniej byly przez nia wylaczane.
+
+        # KOMPLETNOSC i TOZSAMOSC — lustro guarda. Aktywny wpis, ktorego pol
+        # nie da sie odczytac albo ktory klamie o wlasnym identyfikatorze,
+        # jest NIEROZSTRZYGALNY, wiec liczy sie jak kolidujacy.
+        if ! wpis_kompletny; then
+            KOLIZJA_POWOD="wpis $(bezpieczny "$_kn") jest AKTYWNY, ale niekompletny — $POWOD_NIEKOMPLETNY. Liczy sie jak kolidujacy"
+            _wynik=0
+            break
+        fi
+        if [ "$P_task_id" != "$_kn" ]; then
+            KOLIZJA_POWOD="wpis $(bezpieczny "$_kn") niesie task_id '$(bezpieczny "$P_task_id")' niezgodny z nazwa pliku — liczy sie jak kolidujacy"
+            _wynik=0
+            break
+        fi
+
+        if [ "$WCZYTAJ_FORMAT" != "2" ]; then
+            KOLIZJA_POWOD="wpis $(bezpieczny "$_kn") jest AKTYWNY i ma format $WCZYTAJ_FORMAT — jego scope jest opisowy, wiec nie da sie go bezpiecznie porownac. Zmigruj go przez 'update --scope'"
+            _wynik=0
+            break
+        fi
+
+        if ! sprawdz_sciezki "$P_scope" || ! sprawdz_sciezki "$P_shared_files"; then
+            KOLIZJA_POWOD="wpis $(bezpieczny "$_kn") jest AKTYWNY i ma niepoprawna gramatyke scope/shared_files — liczy sie jak kolidujacy"
+            _wynik=0
+            break
+        fi
+
+        # WSPOLNY WORKTREE — kolizja NOSNIKA, nie zakresu. Blokuje, gdy
+        # CO NAJMNIEJ JEDNA strona jest WRITE.
+        #
+        # To NIE jest ani "bezwarunkowo", ani regula zakresu (WRITE <-> WRITE).
+        # Zagrozeniem jest wspolny indeks i HEAD: commit albo zmiana w drzewie
+        # zabiera prace drugiej sesji. Do tego wystarczy JEDEN piszacy —
+        # ale przy DWOCH czytajacych nie ma czego zabrac.
+        #
+        # Dlaczego nie "bezwarunkowo": canonical DoD punkt 7 nazywa blokowanie
+        # dwoch taskow READ-ONLY DEFEKTEM do naprawy, a `CLAUDE.md` punkt 3
+        # zezwala na dowolna liczbe rownoleglych sesji READ-ONLY. Wariant
+        # bezwarunkowy lamal oba i — zmierzone — wywracal 10 asercji, w ktorych
+        # obie strony byly READ-ONLY.
+        #
+        # Dlaczego nie WRITE <-> WRITE: wtedy sesja READ-ONLY wchodzilaby do
+        # worktree, w ktorym ktos WLASNIE PISZE, czyli tryb READ-ONLY
+        # WYLACZALBY te kontrole — wprost zakazane przez niezmiennik kontraktu.
+        if [ "$P_worktree" = "$_s_wt" ] \
+           && { [ "$_s_mode" = "WRITE" ] || [ "$P_mode" = "WRITE" ]; }; then
+            KOLIZJA_POWOD="wpis $(bezpieczny "$_kn") ($P_status, $P_mode) deklaruje TEN SAM worktree '$_s_wt', a co najmniej jedna ze stron jest WRITE (twoj tryb: $_s_mode). Dzielicie drzewo robocze, indeks i HEAD"
+            _wynik=0
+            break
+        fi
+
+        # Dopiero TU tryb ma znaczenie: ownership ZAKRESU tworzy wylacznie
+        # para WRITE <-> WRITE. Rozpoznany READ-ONLY nie rosci sobie zakresu.
+        [ "$_s_mode" = "WRITE" ] || continue
+        [ "$P_mode" = "WRITE" ] || continue
+
+        # CZTERY OSOBNE PARY POL, nie sklejka `scope`+`shared_files`.
+        # To NIE jest kosmetyka: `przetnij` traktuje `none` jako literal
+        # alternatywy TYLKO wtedy, gdy jest CALA lista. W sklejce
+        # "cron/x.php none" token `none` staje sie zwykla sciezka i koliduje
+        # z cudzym `none` — czyli KAZDE dwa wpisy bez shared_files
+        # raportowaly kolizje. Zmierzone: sceny QD-3 i QD-7.
+        # `task_guard.sh` porownuje dokladnie te cztery pary i z tego samego
+        # powodu; suma zbiorow jest ich NADZBIOREM tylko na papierze.
+        _kolizja_pary=""
+        for _para in "scope:scope" "scope:shared" "shared:scope" "shared:shared"; do
+            case $_para in
+                scope:scope)   _pa=$_s_scope;  _pb=$P_scope ;;
+                scope:shared)  _pa=$_s_scope;  _pb=$P_shared_files ;;
+                shared:scope)  _pa=$_s_shared; _pb=$P_scope ;;
+                shared:shared) _pa=$_s_shared; _pb=$P_shared_files ;;
+                *) awaria "nieznana para pol: $_para" ;;
+            esac
+            if przetnij "$_pa" "$_pb"; then
+                _kolizja_pary=$_para
+                break
+            fi
+        done
+        if [ -n "$_kolizja_pary" ]; then
+            KOLIZJA_POWOD="wpis $(bezpieczny "$_kn") ($P_status, WRITE) rosci sobie '$PARA_B' [$_kolizja_pary], co koliduje z twoim '$PARA_A'"
+            _wynik=0
+            break
+        fi
+    done
+
+    P_task_id=$_s_id;      P_owner=$_s_owner
+    P_approved_base=$_s_base; P_worktree=$_s_wt
+    P_branch=$_s_branch;   P_mode=$_s_mode
+    P_scope=$_s_scope;     P_shared_files=$_s_shared
+    P_status=$_s_status;   P_dependencies=$_s_dep
+    P_created_at=$_s_created; P_updated_at=$_s_updated
+    _plik=$_s_plik
+
+    return $_wynik
+}
 
 przygotuj_katalog() {
     mkdir -p "$KAT_TASKI" || awaria "nie mozna utworzyc katalogu rejestru"
@@ -614,9 +1075,10 @@ skryptu na swojej galezi.
 Tokeny sa celowo inne niz `DONE` / `BLOCKED` / `PLANNED` i NIE WOLNO ich
 przenosic miedzy osiami.
 
-`mode` jest DEKLARACJA, nie serializacja. Pusta kolumna `mode` NIE JEST
-dowodem, ze nikt nie pisze do bazy — nocny writer na hostingu nie ma sesji
-ani repozytorium i nigdy sie tu nie pojawi.
+`mode` jest DEKLARACJA. Od QR-D `register` i `update` odmawiaja przy kolizji
+WRITE <-> WRITE, ale wylacznie na podstawie deklaracji. Pusta kolumna `mode`
+NIE JEST dowodem, ze nikt nie pisze do bazy — produkcyjny job na hostingu nie
+ma sesji ani repozytorium i nigdy sie tu nie pojawi.
 
 TO JEST REJESTR DEKLARACJI, NIE DETEKTOR FAKTOW. Nic nie wymusza rejestracji
 i nic nie sprawdza, czy wpis jest zgodny z rzeczywistoscia. Wpis ze starym
@@ -739,6 +1201,21 @@ wczytaj_wpis() {
     WCZYTAJ_NIEZNANE=""
     WCZYTAJ_FORMAT=""
     _widziany_format=""
+
+    # ZEROWANIE WSZYSTKICH `P_*` — od QR-D warunek konieczny poprawnosci,
+    # nie higiena. Do QR-D funkcje wolano RAZ na wpis, wiec brak zerowania
+    # nie mial konsekwencji. Od QR-D `sprawdz_kolizje_ownership` wola ja
+    # W PETLI po cudzych wpisach, a wtedy wpis pozbawiony pola dziedziczy
+    # wartosc POPRZEDNIKA: wpis bez `mode:` dostawal cudze `READ-ONLY`
+    # i byl POMIJANY, a przy pustej petli — `WRITE` wolajacego, przez co
+    # komunikat przypisywal mu tryb, ktorego nie deklaruje.
+    # Guardowe `wczytaj()` zeruje `W_*` z tego samego powodu.
+    #
+    # BEZPIECZNE dla `update`: blok `update` zapisuje wartosci z argv
+    # do `_n_*` PRZED wywolaniem tej funkcji i odtwarza je po niej.
+    P_task_id=""; P_owner=""; P_approved_base=""; P_worktree=""; P_branch=""
+    P_mode=""; P_scope=""; P_shared_files=""; P_status=""; P_dependencies=""
+    P_created_at=""; P_updated_at=""
 
     # `-f` OBOK `-r`, nie zamiast. Katalog o nazwie `<cos>.task` przechodzi
     # zarowno `[ -e ]` w petli `list`, jak i samo `[ -r ]` — a potem `read`
@@ -962,7 +1439,7 @@ case "$POLECENIE" in
                    else
                        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
                            "$P_task_id" "$P_status" "$P_mode" "$P_owner" \
-                           "$P_branch" "$P_worktree" "$P_updated_at"
+                           "$P_branch" "$P_worktree" "$(bezpieczny "$P_updated_at")"
                    fi ;;
                 3) _uszkodzone=$((_uszkodzone + 1))
                    printf '%s\t?NIEOBSLUGIWANY-FORMAT\t-\t-\t-\t-\t-\n' \
@@ -1015,9 +1492,37 @@ case "$POLECENIE" in
         done
         waliduj_wszystkie_pola
 
+        # NOWY CLAIM POWSTAJE JAKO AKTYWNY. `RELEASED` sluzy do ODDANIA
+        # istniejacego roszczenia przez `update` — nie da sie oddac zakresu,
+        # ktory dopiero sie deklaruje.
+        #
+        # Bez tej bramy `register --status RELEASED` tworzyl wpis MIMO kolizji
+        # (zmierzone: rc=0, `mode: WRITE`, kolidujacy `scope`), bo
+        # `sprawdz_kolizje_ownership` wychodzi na nieaktywnym WLASNYM statusie.
+        # Ten wyjatek jest potrzebny WYLACZNIE sciezce `update`; przyznany
+        # obu, dawal wpis mylacy w `list`. Ownershipu tak nie zdobywasz —
+        # podniesienie do RUNNING jest lapane — ale kontrakt stanow
+        # z `CLAUDE.md` punkt 2 (CLAIMED -> RUNNING -> PAUSED / RELEASED)
+        # nie przewiduje claimu POWSTAJACEGO jako nieaktywny.
+        sprawdz_z_listy "$P_status" "$STATUSY_AKTYWNE" \
+            || odmowa "polecenie 'register' wymaga statusu AKTYWNEGO (dozwolone: $STATUSY_AKTYWNE), a dostalo '$(bezpieczny "$P_status")'.
+  Nowy claim powstaje jako aktywny. Status '$P_status' oddaje istniejace
+  roszczenie i ustawia sie go przez 'update --task-id <ID> --status $P_status'."
+
         przygotuj_katalog
+        # SEKCJA KRYTYCZNA: skan cudzych wpisow, decyzja o kolizji i zajecie
+        # nazwy musza byc atomowe WOBEC INNYCH REJESTRACJI. Zamek obejmuje
+        # wszystkie trzy; `set -C` nizej chroni tylko trzecia z nich.
+        zajmij_zamek
         _plik="$KAT_TASKI/$P_task_id.task"
         [ ! -e "$_plik" ] || odmowa "task juz zarejestrowany: $P_task_id"
+        if sprawdz_kolizje_ownership; then
+            odmowa "KOLIZJA OWNERSHIPU — $KOLIZJA_POWOD.
+  Wpis NIE POWSTAL. Nie obchodz tej odmowy zmiana \`task_id\`, zawezeniem
+  deklarowanego \`scope\` ponizej faktycznego zakresu, ZWOLNIENIEM ALBO ZAWEZENIEM
+  CUDZEGO WPISU, ani POMINIECIEM REJESTRACJI — wlasciwa reakcja jest
+  synchronizacja z koordynatorem (CLAUDE.md punkt 4)."
+        fi
         # Atomowe zajecie nazwy. Bez tego dwie sesje moglyby uznac, ze kazda
         # zarejestrowala ten sam task_id jako pierwsza.
         ( set -C; : > "$_plik" ) 2>/dev/null \
@@ -1053,6 +1558,13 @@ case "$POLECENIE" in
 
         _plik="$KAT_TASKI/$P_task_id.task"
         [ -f "$_plik" ] || odmowa "task nie jest zarejestrowany: $P_task_id"
+
+        # SEKCJA KRYTYCZNA obejmuje odczyt wpisu, decyzje o kolizji i zapis.
+        # Bez tego `update` podnoszacy `mode` do WRITE mogl przejsc rownolegle
+        # z cudza rejestracja, czyli bramka bylaby omijalna dwoma poleceniami
+        # zamiast jednego.
+        przygotuj_katalog
+        zajmij_zamek
 
         # Nowe wartosci sa juz w P_*; reszte dociagamy z pliku, nie nadpisujac ich.
         _n_owner=$P_owner; _n_approved_base=$P_approved_base
@@ -1090,7 +1602,17 @@ case "$POLECENIE" in
         waliduj_wszystkie_pola
         [ -n "$P_created_at" ] || odmowa "wpis $_plik nie ma created_at — napraw albo usun go recznie"
 
-        przygotuj_katalog
+        # Kolizje liczymy na WYNIKOWYM wpisie, nie na tym z dysku — inaczej
+        # podniesienie `mode` do WRITE albo poszerzenie `scope` przechodziloby
+        # bez kontroli.
+        if sprawdz_kolizje_ownership; then
+            odmowa "KOLIZJA OWNERSHIPU po tej zmianie — $KOLIZJA_POWOD.
+  Wpis NIE ZOSTAL zmieniony. Nie obchodz tej odmowy zawezeniem deklarowanego
+  \`scope\` ponizej faktycznego zakresu, ZWOLNIENIEM ALBO ZAWEZENIEM CUDZEGO
+  WPISU, ani POMINIECIEM REJESTRACJI — wlasciwa reakcja jest synchronizacja
+  z koordynatorem (CLAUDE.md punkt 4)."
+        fi
+
         pobierz_czas
         P_updated_at=$CZAS
         zapisz_wpis "$_plik"

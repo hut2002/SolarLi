@@ -412,9 +412,26 @@ echo "== 4d. SPOJNOSC, CAVEAT I ODPORNOSC WYJSCIA 'list' =="
 # CAVEAT o `mode` musi stac w WYJSCIU, nie tylko w naglowku i README — `list`
 # jest jedyna powierzchnia czytana w momencie decyzji "czy ktos inny pisze".
 uruchom "$REPO" list
-sprawdz "list drukuje caveat o mode" "TAK" "$(ma_wzorzec "$OUT" "DEKLARACJA sesji, NIE serializacja")"
-sprawdz "list caveat wskazuje nocnego writera" "TAK" "$(ma_wzorzec "$OUT" "nocny writer")"
-sprawdz "list caveat odsyla do dwoch pytan" "TAK" "$(ma_wzorzec "$OUT" "DWOCH osobnych pytan")"
+sprawdz "list drukuje caveat o mode" "TAK" "$(ma_wzorzec "$OUT" "DEKLARACJA sesji, NIE detektor faktow")"
+sprawdz "list caveat wskazuje produkcyjnego joba" "TAK" "$(ma_wzorzec "$OUT" "produkcyjny job na hostingu")"
+sprawdz "list caveat odsyla do PRECONDITIONS" "TAK" "$(ma_wzorzec "$OUT" "dwa PRECONDITIONS")"
+sprawdz "list caveat oddziela bramke z punktu 8" "TAK" "$(ma_wzorzec "$OUT" "OSOBNA bramka z punktu 8")"
+sprawdz "list caveat mowi, ze odmowa ZAKRESU dotyczy WRITE <-> WRITE" "TAK" \
+    "$(ma_wzorzec "$OUT" "ODMAWIAJA przy kolizji ZAKRESU")"
+# Caveat idzie na stdout przy KAZDYM `list`, czyli na sciezce OBOWIAZKOWEJ.
+# Do tej rundy opisywal regule WEZIEJ niz kod: milczal o regule WORKTREE
+# i o tym, ze regula ostrzejsza z CLAUDE.md punkt 3 NIE jest zmechanizowana.
+sprawdz "list caveat nazywa regule WORKTREE" "TAK" \
+    "$(ma_wzorzec "$OUT" "WSPOLNYM WORKTREE juz przy JEDNEJ stronie WRITE")"
+sprawdz "list caveat przyznaje, ze regula ostrzejsza NIE jest egzekwowana" "TAK" \
+    "$(ma_wzorzec "$OUT" "NIE EGZEKWUJE reguly ostrzejszej")"
+
+# ASERCJA NEGATYWNA — regresja wsteczna. Stare brzmienie ("DWOCH osobnych
+# pytan do operatora") opisywalo model punktu 3 SPRZED QR-D i bylo drukowane
+# sesji na OBOWIAZKOWEJ sciezce pre-flight. Bez tej asercji cofniecie tekstu
+# przeszloby harness bez ani jednego FAIL.
+sprawdz "list caveat NIE cytuje juz starego modelu dwoch pytan" "NIE" \
+    "$(ma_wzorzec "$OUT" "DWOCH osobnych pytan")"
 
 # Uszkodzenie SEMANTYCZNE: struktura poprawna, ale `list` pokazywalby wpis jako
 # zdrowy, mimo ze zaden `show` ani `update` by go nie przyjal.
@@ -922,6 +939,480 @@ sprawdz "update: mode nietkniety" "TAK" "$(ma_linie "$OUT" "mode: READ-ONLY")"
 
 # =========================================================================
 echo ""
+echo "== 10. QR-D: KOLIZJA OWNERSHIPU I SEKCJA KRYTYCZNA =="
+#
+# Sceny wprost z docs/06, DoD QR-D punkt 8. Rdzeniem jest SCIEZKA NEGATYWNA:
+# harness, ktory sprawdza wylacznie, ze rejestracja sie udaje, nie odroznilby
+# QR-D od QR-B.
+
+ZAMEK="$P_REPO/.rejestr.lock"
+
+# Czysty stan wyjsciowy dla tej sekcji — wczesniejsze sekcje zostawiaja wpisy.
+rm -f "$P_REPO"/tasks/*.task
+SHA_Q=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+# --- OWNER bazowy: WRITE, worktree `wtA`, zakres `cron/` -------------------
+zarejestruj "$REPO" QD-OWNER owner-a "$SHA_Q" wtA gal WRITE "cron" none RUNNING none
+sprawdz "QD-OWNER rejestruje sie" "0" "$KOD"
+
+# --- 1. drugi MAIN OWNER na kolidujacym zakresie -> DENY -------------------
+zarejestruj "$REPO" QD-DRUGI owner-b "$SHA_Q" wtB gal WRITE "cron/x.php" none RUNNING none
+sprawdz "QD-1 drugi MAIN OWNER na kolidujacym zakresie -> DENY" "1" "$KOD"
+sprawdz "QD-1 wpis NIE POWSTAL" "NIE" "$(istnieje "$P_REPO/tasks/QD-DRUGI.task")"
+sprawdz "QD-1 powod nazywa kolizje ownershipu" "TAK" "$(ma_wzorzec "$ERR" "KOLIZJA OWNERSHIPU")"
+# Mitygacja B1 (security) jest KONTROLA WYLACZNIE TEKSTOWA — rejestr nie ma
+# tozsamosci, wiec zwolnienie CUDZEGO roszczenia jest technicznie wykonalne.
+# Bez tych asercji skasowanie zdania z komunikatu zdejmuje jedyna kontrole
+# otwartego blockera i przechodzi harness bez ani jednego FAIL.
+sprawdz "QD-1 odmowa zakazuje zwolnienia CUDZEGO wpisu" "TAK" \
+    "$(ma_wzorzec "$ERR" "ZWOLNIENIEM ALBO ZAWEZENIEM")"
+sprawdz "QD-1 odmowa zakazuje POMINIECIA REJESTRACJI" "TAK" \
+    "$(ma_wzorzec "$ERR" "POMINIECIEM REJESTRACJI")"
+sprawdz "QD-1 powod wskazuje kolidujacy wpis" "TAK" "$(ma_wzorzec "$ERR" "QD-OWNER")"
+
+# --- 2. reviewer READ-ONLY na tym samym zakresie -> PRZECHODZI -------------
+# DoD punkt 7: kolizje tworzy WYLACZNIE para WRITE <-> WRITE. To jest scena,
+# ktora odroznia QR-D od zachowania guarda sprzed tej zmiany.
+zarejestruj "$REPO" QD-RO reviewer "$SHA_Q" wtB gal READ-ONLY "cron/x.php" none RUNNING none
+sprawdz "QD-2 READ-ONLY na tym samym zakresie NIE BLOKUJE" "0" "$KOD"
+sprawdz "QD-2 wpis READ-ONLY powstal" "TAK" "$(istnieje "$P_REPO/tasks/QD-RO.task")"
+
+# --- 3. delegowany implementer, INNY worktree, po handoffie -> PRZECHODZI --
+# Handoff: owner NAJPIERW zweza wlasny zakres, dopiero potem child go bierze.
+uruchom "$REPO" update --task-id QD-OWNER --scope "cron/build.php"
+sprawdz "QD-3 owner zweza wlasny zakres (handoff)" "0" "$KOD"
+zarejestruj "$REPO" QD-CHILD child "$SHA_Q" wtC gal WRITE "cron/x.php" none RUNNING QD-OWNER
+sprawdz "QD-3 child w INNYM worktree po handoffie -> PRZECHODZI" "0" "$KOD"
+
+# --- 4. delegowany implementer, TEN SAM worktree -> DENY -------------------
+zarejestruj "$REPO" QD-SAMEWT child2 "$SHA_Q" wtA gal WRITE "zupelnie/inny.php" none RUNNING QD-OWNER
+sprawdz "QD-4 child w TYM SAMYM worktree -> DENY" "1" "$KOD"
+sprawdz "QD-4 powodem jest WORKTREE" "TAK" "$(ma_wzorzec "$ERR" "TEN SAM worktree")"
+sprawdz "QD-4 wpis NIE POWSTAL" "NIE" "$(istnieje "$P_REPO/tasks/QD-SAMEWT.task")"
+
+# --- 5. child z wpisem, owner ZACHOWUJE szerszy scope -> DENY -------------
+# Odwrotnosc sceny 3: bez handoffu zakres ownera nadal zawiera podzakres childa,
+# wiec to jest DRUGI OWNER, nie delegacja.
+#
+# Kazda scena od tego miejsca startuje z CZYSTEGO rejestru. Powod jest
+# konkretny: poprzednia wersja tej sekcji dziedziczyla wpisy miedzy scenami
+# i probowala POSZERZYC zakres ownera, gdy child trzymal juz podzakres —
+# co narzedzie POPRAWNIE odmawia. Blad byl w scenariuszu, nie w kodzie,
+# ale kosztowal szesc falszywych FAIL.
+rm -f "$P_REPO"/tasks/*.task
+zarejestruj "$REPO" QD-OWNER5 owner-a "$SHA_Q" wtA gal WRITE "cron" none RUNNING none
+sprawdz "QD-5 owner z szerokim zakresem" "0" "$KOD"
+zarejestruj "$REPO" QD-CHILD2 child3 "$SHA_Q" wtD gal WRITE "cron/y.php" none RUNNING QD-OWNER5
+sprawdz "QD-5 child przy zachowanym szerszym zakresie ownera -> DENY" "1" "$KOD"
+sprawdz "QD-5 wpis NIE POWSTAL" "NIE" "$(istnieje "$P_REPO/tasks/QD-CHILD2.task")"
+
+# --- 6. update podnoszacy `mode` do WRITE w konflikcie -> DENY ------------
+# Bez tej kontroli bramka bylaby omijalna DWOMA poleceniami zamiast jednego:
+# zarejestruj sie jako READ-ONLY, potem podnies tryb.
+rm -f "$P_REPO"/tasks/*.task
+zarejestruj "$REPO" QD-OWNER6 owner-a "$SHA_Q" wtA gal WRITE "cron" none RUNNING none
+zarejestruj "$REPO" QD-RO6 reviewer "$SHA_Q" wtB gal READ-ONLY "cron/x.php" none RUNNING none
+sprawdz "QD-6 READ-ONLY rejestruje sie mimo cudzego WRITE" "0" "$KOD"
+uruchom "$REPO" update --task-id QD-RO6 --mode WRITE
+sprawdz "QD-6 update podnoszacy mode do WRITE w konflikcie -> DENY" "1" "$KOD"
+sprawdz "QD-6 mode NIE zostal zmieniony" "TAK" "$(ma_linie "$P_REPO/tasks/QD-RO6.task" "mode: READ-ONLY")"
+
+# --- 7. update poszerzajacy `scope` w konflikt -> DENY --------------------
+rm -f "$P_REPO"/tasks/*.task
+zarejestruj "$REPO" QD-OWNER7 owner-a "$SHA_Q" wtA gal WRITE "cron" none RUNNING none
+zarejestruj "$REPO" QD-WASKI w "$SHA_Q" wtE gal WRITE "lib/waski.php" none RUNNING none
+sprawdz "QD-7 wpis o rozlacznym zakresie rejestruje sie" "0" "$KOD"
+uruchom "$REPO" update --task-id QD-WASKI --scope "cron/z.php"
+sprawdz "QD-7 update poszerzajacy scope w konflikt -> DENY" "1" "$KOD"
+sprawdz "QD-7 scope NIE zostal zmieniony" "TAK" "$(ma_linie "$P_REPO/tasks/QD-WASKI.task" "scope: lib/waski.php")"
+sprawdz "QD-7 odmowa update tez zakazuje zwolnienia CUDZEGO wpisu" "TAK" \
+    "$(ma_wzorzec "$ERR" "ZWOLNIENIEM ALBO ZAWEZENIEM")"
+
+# --- 8. wpis RELEASED nie blokuje -> PRZECHODZI ---------------------------
+rm -f "$P_REPO"/tasks/*.task
+zarejestruj "$REPO" QD-OWNER8 owner-a "$SHA_Q" wtA gal WRITE "cron/x.php" none RUNNING none
+uruchom "$REPO" update --task-id QD-OWNER8 --status RELEASED
+sprawdz "QD-8 owner zwalnia roszczenie" "0" "$KOD"
+zarejestruj "$REPO" QD-PO-RELEASE nowy "$SHA_Q" wtF gal WRITE "cron/x.php" none RUNNING none
+sprawdz "QD-8 wpis RELEASED NIE BLOKUJE" "0" "$KOD"
+
+# --- 9-13. SEKCJA KRYTYCZNA ----------------------------------------------
+rm -f "$P_REPO"/tasks/*.task
+sprawdz "QD-9 zamka nie ma przed testem" "NIE" "$(istnieje "$ZAMEK")"
+
+: > "$ZAMEK"
+zarejestruj "$REPO" QD-ZAMEK z "$SHA_Q" wtZ gal WRITE "cron" none RUNNING none
+sprawdz "QD-9 zajety zamek -> rejestracja ODMAWIA" "1" "$KOD"
+sprawdz "QD-9 wpis NIE POWSTAL" "NIE" "$(istnieje "$P_REPO/tasks/QD-ZAMEK.task")"
+sprawdz "QD-9 komunikat podaje sciezke zamka" "TAK" "$(ma_wzorzec "$ERR" ".rejestr.lock")"
+sprawdz "QD-9 komunikat podaje czas modyfikacji" "TAK" "$(ma_wzorzec "$ERR" "zmodyfikowany:")"
+sprawdz "QD-9 komunikat kieruje do decyzji czlowieka" "TAK" \
+    "$(ma_wzorzec "$ERR" "decyzji koordynatora albo operatora")"
+
+# ASERCJA NEGATYWNA — sedno recovery fail-closed. Komunikat NIE MOZE podawac
+# wykonywalnej recepty usuniecia: sesja, ktora dostala te odmowe, nie odrozni
+# zamka porzuconego od trwajacej pracy, a gotowe polecenie do wklejenia
+# nauczyloby jej obchodzenia wlasnej kontroli.
+sprawdz "QD-12 komunikat NIE zawiera 'rm'" "NIE" "$(ma_wzorzec "$ERR" "rm ")"
+sprawdz "QD-12 komunikat NIE zawiera 'rm -f'" "NIE" "$(ma_wzorzec "$ERR" "rm -f")"
+sprawdz "QD-12 komunikat NIE zawiera 'del '" "NIE" "$(ma_wzorzec "$ERR" "del ")"
+sprawdz "QD-12 komunikat NIE zawiera 'mv '" "NIE" "$(ma_wzorzec "$ERR" "mv ")"
+
+# CUDZEGO zamka odmawiajaca sesja NIE USUWA — inaczej kazde DENY dawaloby
+# narzedzie do zdjecia wlasnej blokady.
+sprawdz "QD-10 cudzy zamek PRZETRWAL odmowe" "TAK" "$(istnieje "$ZAMEK")"
+rm -f "$ZAMEK"
+
+# --- 10. zamek zwolniony po SUKCESIE oraz po ODMOWIE Z KOLIZJI ------------
+zarejestruj "$REPO" QD-L1 l "$SHA_Q" wtL gal WRITE "cron" none RUNNING none
+sprawdz "QD-10 rejestracja po zdjeciu zamka udaje sie" "0" "$KOD"
+sprawdz "QD-10 zamek zwolniony po SUKCESIE" "NIE" "$(istnieje "$ZAMEK")"
+
+zarejestruj "$REPO" QD-L2 l "$SHA_Q" wtM gal WRITE "cron/x.php" none RUNNING none
+sprawdz "QD-10 kolizja -> DENY" "1" "$KOD"
+sprawdz "QD-10 zamek zwolniony takze po ODMOWIE Z KOLIZJI" "NIE" "$(istnieje "$ZAMEK")"
+
+# --- 11. PRZERWANIE SYGNALEM W SEKCJI KRYTYCZNEJ -> zamek zwolniony -------
+#
+# DoD punkt 8 wymaga tej sceny WPROST. Jest trudna, bo naturalne okno sekcji
+# krytycznej trwa milisekundy — dlatego SPOWALNIAMY skan, zapelniajac rejestr
+# atrapami. To ta sama technika co atrapa `date` w QD-13: nie rezygnujemy
+# ze sceny, tylko czynimy okno mierzalnym.
+#
+# DLACZEGO TO NIE JEST FORMALNOSC — zmierzone, nie zalozone:
+# bez jawnego `trap ... INT TERM HUP` powloka `dash`, ktora ten harness
+# testuje przez POWLOKA=dash, NIE URUCHAMIA trapu EXIT po SIGTERM. Skutkiem
+# jest TRWALE zawieszony `.rejestr.lock`, blokujacy KAZDA przyszla rejestracje
+# WRITE w calym projekcie i wymagajacy recznej interwencji operatora.
+# Usuniecie samej tej linii przechodzilo caly harness bez ani jednego FAIL.
+#
+# `exec` w podpowloce jest ISTOTA, nie ozdoba: bez niego `$!` wskazuje PID
+# PODPOWLOKI, a sygnal nie dochodzi do skryptu. Klasyczna pulapka tej techniki.
+rm -f "$P_REPO"/tasks/*.task "$ZAMEK"
+_d=0
+while [ "$_d" -lt 250 ]; do
+    _d=$((_d + 1))
+    printf 'format: 2\ntask_id: QD-ATRAPA-%s\nowner: o\napproved_base: %s\nworktree: wt-atrapa\nbranch: b\nmode: WRITE\nscope: atrapy/%s.txt\nshared_files: none\nstatus: RELEASED\ndependencies: none\ncreated_at: 2026-01-01T00:00:00Z\nupdated_at: 2026-01-01T00:00:00Z\n' \
+        "$_d" "$SHA_Q" "$_d" > "$P_REPO/tasks/QD-ATRAPA-$_d.task"
+done
+
+( cd "$REPO" && exec "$POWLOKA" "$SKRYPT" register --task-id QD-SYG --owner s \
+    --approved-base "$SHA_Q" --worktree wtS --branch gal --mode WRITE \
+    --scope "cron/syg.php" --shared-files none --status RUNNING \
+    --dependencies none ) > "$OUT" 2> "$ERR" &
+_pid=$!
+
+_czek=0
+while [ "$_czek" -lt 400 ]; do
+    [ -e "$ZAMEK" ] && break
+    _czek=$((_czek + 1))
+    sleep 0.05
+done
+sprawdz "QD-11 zamek pojawil sie w sekcji krytycznej" "TAK" "$(istnieje "$ZAMEK")"
+
+kill -TERM "$_pid" 2>/dev/null
+wait "$_pid" 2>/dev/null
+_kod_syg=$?
+sprawdz "QD-11 przerwany register NIE konczy sie zerem" "NIE" \
+    "$(if [ "$_kod_syg" = 0 ]; then echo TAK; else echo NIE; fi)"
+sprawdz "QD-11 zamek ZWOLNIONY po sygnale" "NIE" "$(istnieje "$ZAMEK")"
+sprawdz "QD-11 wpis NIE POWSTAL" "NIE" "$(istnieje "$P_REPO/tasks/QD-SYG.task")"
+
+rm -f "$P_REPO"/tasks/*.task "$ZAMEK"
+
+# --- 13. ZERO autoretry ---------------------------------------------------
+# Atrapa `date` liczy wywolania. Przy jednej probie zajecia zamka odmowa
+# odczytuje czas DOKLADNIE RAZ; petla ponawiania podbilaby licznik.
+: > "$ZAMEK"
+LICZNIK="$BAZA/licznik_date"
+: > "$LICZNIK"
+BIN_ATRAPA="$BAZA/bin_atrapa"
+mkdir -p "$BIN_ATRAPA"
+printf '#!/bin/sh\necho x >> "%s"\nexec /usr/bin/date "$@"\n' "$LICZNIK" > "$BIN_ATRAPA/date"
+chmod +x "$BIN_ATRAPA/date"
+( cd "$REPO" && PATH="$BIN_ATRAPA:$PATH" "$POWLOKA" "$SKRYPT" register \
+    --task-id QD-RETRY --owner r --approved-base "$SHA_Q" --worktree wtR \
+    --branch gal --mode WRITE --scope cron --shared-files none \
+    --status RUNNING --dependencies none ) > "$OUT" 2> "$ERR"
+sprawdz "QD-13 zajety zamek -> odmowa" "1" "$?"
+sprawdz "QD-13 ZERO autoretry: dokladnie jedno odczytanie czasu zamka" "1" \
+    "$(wc -l < "$LICZNIK" | tr -d ' ')"
+rm -f "$ZAMEK"
+
+# --- 14. N rownoleglych rejestracji o kolidujacym zakresie ---------------
+# DOKLADNIE JEDNA moze sie powiesc. Powtorzone K razy.
+#
+# OGRANICZENIE, NAZWANE WPROST: to jedyna scena w tym harnessie zalezna od
+# rzeczywistej rownoleglosci. docs/06 odnotowuje, ze harness guarda potrafi
+# dac niedeterministyczny FAIL przy obciazonej stacji — ta scena nalezy do
+# tej samej klasy i NIE WOLNO uruchamiac harnessu obok innych zadan.
+_k=0
+while [ "$_k" -lt 3 ]; do
+    _k=$((_k + 1))
+    rm -f "$P_REPO"/tasks/*.task "$ZAMEK"
+    _n=0
+    while [ "$_n" -lt 5 ]; do
+        _n=$((_n + 1))
+        ( cd "$REPO" && "$POWLOKA" "$SKRYPT" register \
+            --task-id "QD-PAR-$_k-$_n" --owner p --approved-base "$SHA_Q" \
+            --worktree "wtP$_n" --branch gal --mode WRITE --scope cron \
+            --shared-files none --status RUNNING --dependencies none \
+            > /dev/null 2>&1 ) &
+    done
+    wait
+    _ile=$(ls "$P_REPO"/tasks/ 2>/dev/null | grep -c "QD-PAR-$_k-" || true)
+    sprawdz "QD-14 przebieg $_k: DOKLADNIE JEDNA z 5 rownoleglych rejestracji" "1" "$_ile"
+done
+
+rm -f "$P_REPO"/tasks/*.task "$ZAMEK"
+
+# --- 15-19. ZNALEZISKA CODE-REVIEW ----------------------------------------
+#
+# Kazda z tych scen odpowiada BLOKEROWI zgloszonemu i ODTWORZONEMU przez
+# code-review. Wszystkie trzy byly FALSZYWYM PRZEPUSZCZENIEM albo blokada
+# uniemozliwiajaca wyjscie z kolizji — czyli dokladnie ta klasa, ktora ten
+# mechanizm ma zamykac.
+
+# Atrapa wpisu WPROST do pliku: `register` odmawia utworzenia kolidujacej
+# pary, wiec ukladow badanych nizej nie da sie zbudowac narzedziem.
+wpis_wprost() { # $1=id $2=mode $3=scope $4=status $5=worktree
+    printf 'format: 2\ntask_id: %s\nowner: o\napproved_base: %s\nworktree: %s\nbranch: b\nmode: %s\nscope: %s\nshared_files: none\nstatus: %s\ndependencies: none\ncreated_at: 2026-01-01T00:00:00Z\nupdated_at: 2026-01-01T00:00:00Z\n' \
+        "$1" "$SHA_Q" "$5" "$2" "$3" "$4" > "$P_REPO/tasks/$1.task"
+}
+
+# --- 15. kolidujacy wpis DA SIE ZWOLNIC (BLOCKER 1) -----------------------
+# Bez kontroli WLASNEGO statusu `update --status RELEASED` na wpisie, ktory
+# juz koliduje, dostawal ODMOWE — kolizji nie dalo sie zlikwidowac narzedziem,
+# a operatorowi zostawala reczna edycja pliku albo `rm`.
+rm -f "$P_REPO"/tasks/*.task
+wpis_wprost QD-A WRITE "cron/wspolny.php" RUNNING wtA
+wpis_wprost QD-B WRITE "cron/wspolny.php" RUNNING wtB
+uruchom "$REPO" update --task-id QD-B --status RELEASED
+sprawdz "QD-15 kolidujacy wpis DA SIE zwolnic (--status RELEASED)" "0" "$KOD"
+sprawdz "QD-15 status faktycznie zmieniony" "TAK" \
+    "$(ma_linie "$P_REPO/tasks/QD-B.task" "status: RELEASED")"
+
+# --- 16. recepta migracyjna guarda JEST WYKONALNA (BLOCKER 1) -------------
+# `task_guard.sh` drukuje dla wpisu `format: 1` polecenie migracji. QR-C
+# zaprojektowalo je jako WYKONALNE i opisalo dlaczego. Ta scena pilnuje,
+# ze QR-D tego nie unieważnilo.
+rm -f "$P_REPO"/tasks/*.task
+wpis_wprost QD-C WRITE "cron/wspolny.php" RUNNING wtA
+printf 'format: 1\ntask_id: QD-LEG\nowner: o\napproved_base: %s\nworktree: wtL\nbranch: b\nmode: WRITE\nscope: opis prozą (nie sciezki)\nshared_files: none\nstatus: RUNNING\ndependencies: none\ncreated_at: 2026-01-01T00:00:00Z\nupdated_at: 2026-01-01T00:00:00Z\n' \
+    "$SHA_Q" > "$P_REPO/tasks/QD-LEG.task"
+> "$P_REPO/tasks/QD-LEG.bak" cat "$P_REPO/tasks/QD-LEG.task"
+
+# Wariant BEZ `--status RELEASED` — czyli goly trzon recepty. MUSI odmowic,
+# i to jest cala przyczyna, dla ktorej parentetyka o `RELEASED` jest czescia
+# recepty, a nie uprzejmoscia. Poprzednia wersja tej sceny testowala wylacznie
+# wariant z `RELEASED` i mimo to twierdzila, ze "recepta DZIALA" — asercja
+# obiecywala wiecej, niz mierzyla.
+uruchom "$REPO" update --task-id QD-LEG --scope "cron/wspolny.php" --shared-files none
+sprawdz "QD-16 goly trzon recepty przy kolizji -> ODMOWA" "1" "$KOD"
+# Kod wyjscia sam nie dowodzi PRZYCZYNY odmowy — bez tego asercja przeszlaby
+# takze przy odmowie z zupelnie innego powodu.
+sprawdz "QD-16 odmowa pochodzi z KOLIZJI OWNERSHIPU" "TAK" \
+    "$(ma_wzorzec "$ERR" "KOLIZJA OWNERSHIPU")"
+
+cp "$P_REPO/tasks/QD-LEG.bak" "$P_REPO/tasks/QD-LEG.task"
+uruchom "$REPO" update --task-id QD-LEG --scope "cron/wspolny.php" --shared-files none --status RELEASED
+sprawdz "QD-16 recepta Z '--status RELEASED' DZIALA mimo kolizji" "0" "$KOD"
+rm -f "$P_REPO/tasks/QD-LEG.bak"
+
+# --- 17. NIEROZPOZNANY status cudzego wpisu -> DENY (BLOCKER 2) -----------
+# Literowka `RUNNNING`. Przed poprawka brama `mode` stala PRZED kontrolami
+# fail-closed, wiec taki wpis przechodzil, a guard z HEAD go BLOKOWAL.
+rm -f "$P_REPO"/tasks/*.task
+wpis_wprost QD-D WRITE "cron/wspolny.php" RUNNNING wtA
+zarejestruj "$REPO" QD-E o "$SHA_Q" wtB gal WRITE "cron/wspolny.php" none RUNNING none
+sprawdz "QD-17 nierozpoznany status cudzego wpisu -> DENY" "1" "$KOD"
+sprawdz "QD-17 powod nazywa status" "TAK" "$(ma_wzorzec "$ERR" "NIEROZPOZNANY status")"
+sprawdz "QD-17 wpis NIE POWSTAL" "NIE" "$(istnieje "$P_REPO/tasks/QD-E.task")"
+
+# --- 18. NIEROZPOZNANY tryb cudzego wpisu -> DENY (BLOCKER 2) -------------
+# `write` malymi literami. "READ-ONLY nie blokuje" dotyczy wartosci
+# ROZPOZNANEJ; "niepoprawne" to nie "READ-ONLY".
+rm -f "$P_REPO"/tasks/*.task
+wpis_wprost QD-F write "cron/wspolny.php" RUNNING wtA
+zarejestruj "$REPO" QD-G o "$SHA_Q" wtB gal WRITE "cron/wspolny.php" none RUNNING none
+sprawdz "QD-18 nierozpoznany tryb cudzego wpisu -> DENY" "1" "$KOD"
+sprawdz "QD-18 powod nazywa tryb" "TAK" "$(ma_wzorzec "$ERR" "NIEROZPOZNANY tryb")"
+
+# --- 19. wpis BEZ pola `mode` -> DENY, komunikat NIE ZMYSLA trybu (BLOCKER 3)
+# `wczytaj_wpis` nie zerowalo `P_*`, wiec wpis pozbawiony pola dziedziczyl
+# wartosc POPRZEDNIKA w petli. Pierwsza scena: dziedziczenie po cudzym
+# READ-ONLY powodowalo POMINIECIE. Druga: dziedziczenie po wolajacym
+# powodowalo, ze komunikat przypisywal wpisowi tryb, ktorego on nie deklaruje.
+rm -f "$P_REPO"/tasks/*.task
+wpis_wprost QD-H READ-ONLY "inny/plik.php" RUNNING wtH
+printf 'format: 2\ntask_id: QD-I\nowner: o\napproved_base: %s\nworktree: wtI\nbranch: b\nscope: cron/wspolny.php\nshared_files: none\nstatus: RUNNING\ndependencies: none\ncreated_at: 2026-01-01T00:00:00Z\nupdated_at: 2026-01-01T00:00:00Z\n' \
+    "$SHA_Q" > "$P_REPO/tasks/QD-I.task"
+zarejestruj "$REPO" QD-J o "$SHA_Q" wtJ gal WRITE "cron/wspolny.php" none RUNNING none
+sprawdz "QD-19 wpis bez pola mode -> DENY (brak dziedziczenia po poprzedniku)" "1" "$KOD"
+sprawdz "QD-19 komunikat NIE przypisuje mu trybu WRITE" "NIE" \
+    "$(ma_wzorzec "$ERR" "QD-I (RUNNING, WRITE)")"
+
+# --- 20..22: brama trybu NIE MOZE wylaczac kontroli od trybu NIEZALEZNYCH -
+#
+# Niezmiennik kontraktu: "kontrole integralnosci wpisu oraz wspolnego
+# worktree nie moga zostac PRZYPADKIEM wylaczone przez READ-ONLY".
+#
+# Bramy trybu staly pierwotnie PONAD kontrolami `format`, gramatyki
+# i WSPOLNEGO WORKTREE — w rejestrze az dwie: wlasny tryb konczyl CALA
+# funkcje (`return 1`), cudzy przerywal iteracje (`continue`). Skutek byl
+# powazniejszy niz w guardzie, bo `register`/`update` sa sciezka OBOWIAZKOWA
+# (CLAUDE.md punkt 2), a guarda nie wymusza dzis nic.
+#
+# ROZDZIAL, ktorego te sceny pilnuja:
+#   worktree, format, gramatyka  -> kolizja NOSNIKA/integralnosci,
+#                                   NIEZALEZNA od trybu obu stron
+#   scope                        -> ownership, WYLACZNIE para WRITE <-> WRITE
+
+# QD-20: wspolny worktree blokuje, gdy CO NAJMNIEJ JEDNA strona jest WRITE.
+# NIE "przy kazdej kombinacji trybow" — poprzednie brzmienie tego naglowka
+# przeczylo kontroli pozytywnej stojacej 25 linii nizej.
+rm -f "$P_REPO"/tasks/*.task
+wpis_wprost QD-K WRITE "cron/tylko-jego.php" RUNNING wtWSPOLNY
+zarejestruj "$REPO" QD-L o "$SHA_Q" wtWSPOLNY gal READ-ONLY "lib/moje.php" none CLAIMED none
+sprawdz "QD-20 wlasny READ-ONLY, TEN SAM worktree -> DENY" "1" "$KOD"
+sprawdz "QD-20 powodem jest WORKTREE, nie zakres" "TAK" \
+    "$(ma_wzorzec "$ERR" "TEN SAM worktree")"
+sprawdz "QD-20 wpis NIE POWSTAL" "NIE" "$(istnieje "$P_REPO/tasks/QD-L.task")"
+
+rm -f "$P_REPO"/tasks/*.task
+wpis_wprost QD-K READ-ONLY "cron/tylko-jego.php" RUNNING wtWSPOLNY
+zarejestruj "$REPO" QD-L o "$SHA_Q" wtWSPOLNY gal WRITE "lib/moje.php" none CLAIMED none
+sprawdz "QD-20 cudzy READ-ONLY, TEN SAM worktree -> DENY" "1" "$KOD"
+sprawdz "QD-20 powodem jest WORKTREE takze w te strone" "TAK" \
+    "$(ma_wzorzec "$ERR" "TEN SAM worktree")"
+
+# KONTROLA POZYTYWNA — DWIE strony READ-ONLY w TYM SAMYM worktree PRZECHODZA.
+# Bez niej obie asercje wyzej dalyby sie spelnic przez "blokuj zawsze",
+# a to lamie canonical DoD punkt 7 (blokowanie dwoch taskow READ-ONLY jest
+# tam nazwane DEFEKTEM) oraz `CLAUDE.md` punkt 3 (dowolna liczba rownoleglych
+# sesji READ-ONLY). Zagrozeniem jest wspolny indeks i HEAD — do tego potrzebny
+# jest CO NAJMNIEJ JEDEN piszacy.
+rm -f "$P_REPO"/tasks/*.task
+wpis_wprost QD-K READ-ONLY "cron/tylko-jego.php" RUNNING wtWSPOLNY
+zarejestruj "$REPO" QD-L o "$SHA_Q" wtWSPOLNY gal READ-ONLY "lib/moje.php" none CLAIMED none
+sprawdz "QD-20 OBIE strony READ-ONLY, ten sam worktree -> PASS" "0" "$KOD"
+sprawdz "QD-20 wpis READ-ONLY POWSTAL mimo wspolnego worktree" "TAK" \
+    "$(istnieje "$P_REPO/tasks/QD-L.task")"
+
+# QD-21: kontrola POZYTYWNA — READ-ONLY NADAL nie tworzy kolizji ZAKRESU.
+# Bez tej sceny poprzednia dalaby sie spelnic przez "blokuj wszystko",
+# co zlamaloby niezmiennik "rozpoznany READ-ONLY nie tworzy ownership
+# collision zakresu".
+rm -f "$P_REPO"/tasks/*.task
+wpis_wprost QD-K WRITE "cron/wspolny.php" RUNNING wtOBCY
+zarejestruj "$REPO" QD-L o "$SHA_Q" wtMOJ gal READ-ONLY "cron/wspolny.php" none CLAIMED none
+sprawdz "QD-21 READ-ONLY na TYM SAMYM zakresie, inny worktree -> PASS" "0" "$KOD"
+sprawdz "QD-21 wpis READ-ONLY POWSTAL" "TAK" "$(istnieje "$P_REPO/tasks/QD-L.task")"
+
+rm -f "$P_REPO"/tasks/*.task
+wpis_wprost QD-K WRITE "cron/wspolny.php" RUNNING wtOBCY
+zarejestruj "$REPO" QD-L o "$SHA_Q" wtMOJ gal WRITE "cron/wspolny.php" none CLAIMED none
+sprawdz "QD-21 WRITE na tym samym zakresie -> DENY (kontrola pary)" "1" "$KOD"
+
+# QD-22: cudzy AKTYWNY `format: 1` READ-ONLY blokuje mimo trybu.
+# Tabela legacy z docs/00 §G mowi `format 1 + aktywny -> BLOCK` BEZ warunku
+# na tryb. Przepuszczenie go zmienialoby regule canonical w diffie kodu.
+rm -f "$P_REPO"/tasks/*.task
+printf 'format: 1\ntask_id: QD-M\nowner: o\napproved_base: %s\nworktree: wtOBCY\nbranch: b\nmode: READ-ONLY\nscope: opis proza bez sciezek\nshared_files: none\nstatus: RUNNING\ndependencies: none\ncreated_at: 2026-01-01T00:00:00Z\nupdated_at: 2026-01-01T00:00:00Z\n' \
+    "$SHA_Q" > "$P_REPO/tasks/QD-M.task"
+zarejestruj "$REPO" QD-N o "$SHA_Q" wtMOJ gal WRITE "lib/rozlaczny.php" none CLAIMED none
+sprawdz "QD-22 cudzy aktywny format:1 READ-ONLY -> DENY" "1" "$KOD"
+sprawdz "QD-22 powodem jest FORMAT" "TAK" "$(ma_wzorzec "$ERR" "ma format 1")"
+
+# --- 23: KOMPLETNOSC i TOZSAMOSC cudzego wpisu -> DENY --------------------
+#
+# Sciezka OBOWIAZKOWA (`register`/`update`) byla SLABSZA niz guard: nie miala
+# odpowiednika `kompletny()` ani kontroli `task_id == nazwa pliku`. Zmierzone
+# przed poprawka, na tym samym stanie rejestru:
+#
+#   cudzy AKTYWNY WRITE, brak pola `worktree`   register rc=0   guard rc=1
+#   cudzy AKTYWNY WRITE, brak pola `owner`      register rc=0   guard rc=1
+#   cudzy AKTYWNY WRITE, task_id != nazwa pliku register rc=0   guard rc=1
+#
+# Pierwszy wiersz jest realnym FAIL-OPEN, nie kosmetyka: puste `P_worktree`
+# nigdy nie zrowna sie z moim, wiec regula NOSNIKA milczy — czyli dokladnie
+# ta kontrola, dla ktorej obrony powstala cala decyzja o "co najmniej jednej
+# stronie WRITE". Zgloszone niezaleznie przez trzech reviewerow.
+#
+# Takich wpisow narzedzie samo nie wyprodukuje (`sprawdz_wartosc` odrzuca
+# pusta wartosc), ale README wprost dopuszcza reczna edycje — wiec jest to
+# przewidziana klasa wejscia, nie scenariusz teoretyczny.
+
+# Wspolna atrapa: cudzy AKTYWNY WRITE, zakres ROZLACZNY, INNY worktree —
+# czyli uklad, ktory BEZ tych bram przechodzil kodem 0.
+niepelny() { # $1 = pole do POMINIECIA ("-" = zadne), $2 = task_id w tresci
+    rm -f "$P_REPO"/tasks/*.task
+    {
+        printf 'format: 2\ntask_id: %s\n' "$2"
+        [ "$1" = owner ]     || printf 'owner: o\n'
+        printf 'approved_base: %s\n' "$SHA_Q"
+        [ "$1" = worktree ]  || printf 'worktree: wtOBCY\n'
+        [ "$1" = branch ]    || printf 'branch: galobca\n'
+        printf 'mode: WRITE\nscope: cron/tylko-jego.php\nshared_files: none\n'
+        printf 'status: RUNNING\ndependencies: none\n'
+        printf 'created_at: 2026-01-01T00:00:00Z\nupdated_at: 2026-01-01T00:00:00Z\n'
+    } > "$P_REPO/tasks/QD-NP.task"
+}
+
+niepelny worktree QD-NP
+zarejestruj "$REPO" QD-O o "$SHA_Q" wtMOJ gal WRITE "lib/rozlaczny.php" none CLAIMED none
+sprawdz "QD-23 cudzy aktywny bez pola worktree -> DENY" "1" "$KOD"
+sprawdz "QD-23 powodem jest NIEKOMPLETNOSC" "TAK" \
+    "$(ma_wzorzec "$ERR" "niekompletny")"
+sprawdz "QD-23 komunikat nazywa BRAKUJACE pole" "TAK" \
+    "$(ma_wzorzec "$ERR" "brak pola: worktree")"
+sprawdz "QD-23 wpis NIE POWSTAL" "NIE" "$(istnieje "$P_REPO/tasks/QD-O.task")"
+
+niepelny owner QD-NP
+zarejestruj "$REPO" QD-O o "$SHA_Q" wtMOJ gal WRITE "lib/rozlaczny.php" none CLAIMED none
+sprawdz "QD-23 cudzy aktywny bez pola owner -> DENY" "1" "$KOD"
+sprawdz "QD-23 komunikat nazywa pole owner" "TAK" \
+    "$(ma_wzorzec "$ERR" "brak pola: owner")"
+
+niepelny - QD-CALKIEM-INNY
+zarejestruj "$REPO" QD-O o "$SHA_Q" wtMOJ gal WRITE "lib/rozlaczny.php" none CLAIMED none
+sprawdz "QD-23 cudzy aktywny z task_id != nazwa pliku -> DENY" "1" "$KOD"
+sprawdz "QD-23 powodem jest niezgodny task_id" "TAK" \
+    "$(ma_wzorzec "$ERR" "niezgodny z nazwa pliku")"
+
+# KONTROLA POZYTYWNA — ta sama atrapa, ale KOMPLETNA i z poprawnym task_id.
+# Bez niej trzy asercje wyzej dalyby sie spelnic przez "blokuj wszystko",
+# a nowa brama zablokowalaby kazda rejestracje przy jakimkolwiek cudzym wpisie.
+niepelny - QD-NP
+zarejestruj "$REPO" QD-O o "$SHA_Q" wtMOJ gal WRITE "lib/rozlaczny.php" none CLAIMED none
+sprawdz "QD-23 wpis KOMPLETNY i spojny -> PASS" "0" "$KOD"
+sprawdz "QD-23 wpis POWSTAL" "TAK" "$(istnieje "$P_REPO/tasks/QD-O.task")"
+
+# --- 24: NOWY CLAIM POWSTAJE JAKO AKTYWNY --------------------------------
+# `register --status RELEASED` tworzyl wpis MIMO kolizji (zmierzone: rc=0,
+# mode WRITE, kolidujacy scope), bo kontrola kolizji wychodzi na nieaktywnym
+# WLASNYM statusie. Wyjatek jest potrzebny WYLACZNIE `update` (oddanie
+# zakresu, zeby recepta guarda nie byla martwa) — `register` nie ma czego
+# oddawac. Kontrakt stanow: CLAIMED -> RUNNING -> PAUSED / RELEASED.
+rm -f "$P_REPO"/tasks/*.task
+wpis_wprost QD-P WRITE "cron/wspolny.php" RUNNING wtOBCY
+zarejestruj "$REPO" QD-R o "$SHA_Q" wtMOJ gal WRITE "cron/wspolny.php" none RELEASED none
+sprawdz "QD-24 register --status RELEASED -> DENY" "1" "$KOD"
+sprawdz "QD-24 wpis NIE POWSTAL" "NIE" "$(istnieje "$P_REPO/tasks/QD-R.task")"
+sprawdz "QD-24 powod nazywa wymagany status aktywny" "TAK" \
+    "$(ma_wzorzec "$ERR" "wymaga statusu AKTYWNEGO")"
+# Ta sama brama NIE MOZE dotknac zakresu ROZLACZNEGO ani statusu aktywnego.
+zarejestruj "$REPO" QD-R o "$SHA_Q" wtMOJ gal WRITE "lib/rozlaczny.php" none CLAIMED none
+sprawdz "QD-24 register --status CLAIMED, zakres rozlaczny -> PASS" "0" "$KOD"
+# KONTROLA POZYTYWNA: `update --status RELEASED` NADAL oddaje roszczenie —
+# inaczej recepta migracyjna guarda stalaby sie martwa.
+uruchom "$REPO" update --task-id QD-R --status RELEASED
+sprawdz "QD-24 update --status RELEASED nadal oddaje roszczenie" "0" "$KOD"
+
+rm -f "$P_REPO"/tasks/*.task "$ZAMEK"
+
+# =========================================================================
+echo ""
 echo "== 9. IZOLACJA OD PRAWDZIWEJ STACJI (asercja koncowa) =="
 
 if [ -n "$REJESTR_STACJI" ] && [ -e "$REJESTR_STACJI" ]; then
@@ -940,10 +1431,12 @@ echo "  NIEPOKRYTE SWIADOMIE (pokryte wylacznie przez review):"
 echo "   - wyscig dwoch rownoczesnych 'register' na tym samym task_id"
 echo "     (noclobber jest atomowy, ale testu wyscigu nie da sie uczynic"
 echo "      deterministycznym bez zewnetrznej synchronizacji)"
-echo "   - przerwanie SYGNALEM miedzy zajeciem nazwy a zapisem tresci:"
+echo "   - przerwanie SYGNALEM miedzy ZAJECIEM NAZWY a zapisem tresci:"
 echo "     skutek (plik zerowej dlugosci) JEST pokryty w 4b, ale sama"
 echo "     sciezka trapu nie — wymagalaby wyslania sygnalu w oknie"
-echo "     kilku milisekund, czyli testu niedeterministycznego"
+echo "     kilku milisekund, czyli testu niedeterministycznego."
+echo "     UWAGA: to INNY przypadek niz sygnal w SEKCJI KRYTYCZNEJ —"
+echo "     tamten JEST pokryty scena QD-11 i nie nalezy do tej listy"
 echo "   - awaria 'mv' albo 'mkdir' w polowie zapisu (wymaga uszkodzenia"
 echo "     systemu plikow; 'date' jest pokryte atrapa w 4c)"
 echo "   - brak 'tr' w PATH (kontrola srodowiskowa na starcie skryptu)"
