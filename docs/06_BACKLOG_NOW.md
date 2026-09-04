@@ -25,6 +25,61 @@ Nadrzędny ciąg prac. Kolejność jest kontrolowana i **nie wolno jej wyprzedza
 > Od tego wpisu aktualną kolejnością jest kolejka `QR-` poniżej, a nie porządek
 > pozostałych sekcji. Zdanie w `Cel` pozostaje niezmienione.
 
+### Q8 — TARGET: Solarli adapter vs GLOBAL AI-Stack (decyzja `2026-09-04`)
+
+Status: **Q8 PASS / CLOSED na poziomie decyzji architektonicznej.**
+To jest **decyzja kierunkowa**, NIE pozycja kolejki `QR-`. Kolejka `QR-`
+poniżej pozostaje w mocy i **nie jest wyprzedzana** tym wpisem.
+
+**TARGET (wiążący, decyzja operatora):**
+
+```
+Solarli                            = czyste repo PROJEKTU (domena + polityka)
+generic AI engineering             = GLOBAL AI-STACK (repo poza Solarli)
+stary custom control-plane Solarli = LEGACY / FROZEN BASELINE
+```
+
+**Zero dalszego rozwoju w Solarli** funkcji generic: registry, guard, task
+gate, orchestration, memory, pre-flight, code-intelligence. Nie refaktorujemy
+ich i nie ulepszamy. `CURRENT POLICY` (`CLAUDE.md` + docs canonical) obowiązuje
+bez zmian do czasu osobno bramkowanego „thin CLAUDE.md".
+
+**Legacy zostaje FIZYCZNIE do `Q12`.** Nic nie jest usuwane ani przenoszone
+przed `replacement proof` z `Q9`/`Q10`. `Sunk cost != KEEP`, ale
+`brak proof != DELETE`.
+
+**`QR-E` (Review Enforcement):** NIE rozwijamy jako historycznego custom
+build item. **FROZEN / REPLACEMENT PENDING.** Wymaganie bezpieczeństwa
+(obowiązkowe review + zakaz cichego `--no-verify`) **zachowujemy** do czasu
+replacement proof; nośnik docelowy to polityka adaptera + natywne review
+(plugin reviewers, `/code-review`, helper Codex), nie nowy mechanizm.
+
+**`QR-E0` (task gate):** **FROZEN AS DESIGN / LEGACY BASELINE.** Praca żyje
+w gałęzi `feat/qr-e0-preflight-gate` (NIE wpięta, NIE zmergowana). Nie
+implementować `G3a`, nie wpinać `task_gate`, nie rozwijać dalej.
+Cleanup/archive dopiero `Q12`. Claim `QR-E0-IMPL` zawężony `2026-09-04` do
+`scripts/registry/` + testów legacy, `shared_files: none`, `PAUSED`.
+
+**Ścieżka migracji adaptera** (osobna od kolejki `QR-`):
+
+```
+Q8   TARGET CONTRACT + granica GLOBAL vs PROJECT     CLOSED (2026-09-04)
+Q9   REAL SOLARLI PILOT — jeden realny task Solarli  <- kolejny aktywny etap
+Q10  GLOBAL STACK V1 ACCEPTANCE — replacement proof
+Q11  RECOVERY REBASE — klasyfikacja starych QR:
+     STILL REAL / REPLACED / OBSOLETE / CLOSED
+Q12  CLEANUP — usuniecie/przeniesienie/archiwum starego control-plane
+     z aktywnego repo Solarli
+```
+
+`docs/10` i `docs/11` pozostają **DRAFT** i **NIE są importowane do canonical**
+tym wpisem.
+
+> Pełny kontrakt granicy (7 pól na mechanizm, file-level target, wymagania
+> `Q9`/`Q10`, zakres `Q12`) powstał jako **artefakt roboczy** w
+> `.claude/reports/` — wg `CLAUDE.md` 1b NIE jest źródłem prawdy ani
+> zależnością. Treść wiążąca to ten wpis oraz sekcja `Q8` w `docs/00`.
+
 ### DONE
 
 ```
@@ -119,6 +174,9 @@ QR-D  Task Ownership dla kontrolowanych zapisow (control plane)
       WYKONANE — status i granice w bloku DONE wyzej
       oraz w docs/00 sekcja H; nastepny jest QR-E
 QR-E  Review Enforcement / wykrywanie obejsc
+      FROZEN / REPLACEMENT PENDING (decyzja Q8, 2026-09-04) — nie rozwijamy
+      jako custom build item; wymaganie bezpieczenstwa zachowane.
+      Patrz sekcja "Q8 — TARGET" wyzej
 QR-F  FIX-FORWARD pozycji CRITICAL/HIGH z retro-audytu
 QR-G  odzyskanie read-only verification DB i SSH
 QR-H  pelna weryfikacja regresyjna i runtime
