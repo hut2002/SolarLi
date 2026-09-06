@@ -9,7 +9,7 @@ Zadania zakończone nie są tu powtarzane — stan wykonany opisuje
 
 ## Ostatnia aktualizacja
 
-`2026-08-31`
+`2026-09-07`
 
 Statusy zgodnie ze słownikiem z `docs/00_CURRENT_STATE.md`:
 `DONE` / `LOCAL COMMITTED` / `MERGED` / `DEPLOYED` / `VERIFIED RUNTIME` / `PLANNED / POC`.
@@ -64,8 +64,8 @@ Cleanup/archive dopiero `Q12`. Claim `QR-E0-IMPL` zawężony `2026-09-04` do
 
 ```
 Q8   TARGET CONTRACT + granica GLOBAL vs PROJECT     CLOSED (2026-09-04)
-Q9   REAL SOLARLI PILOT — jeden realny task Solarli  <- kolejny aktywny etap
-Q10  GLOBAL STACK V1 ACCEPTANCE — replacement proof
+Q9   REAL SOLARLI PILOT — jeden realny task Solarli  CLOSED (2026-09-07)
+Q10  GLOBAL STACK V1 ACCEPTANCE — replacement proof  <- NEXT
 Q11  RECOVERY REBASE — klasyfikacja starych QR:
      STILL REAL / REPLACED / OBSOLETE / CLOSED
 Q12  CLEANUP — usuniecie/przeniesienie/archiwum starego control-plane
@@ -79,6 +79,40 @@ tym wpisem.
 > `Q9`/`Q10`, zakres `Q12`) powstał jako **artefakt roboczy** w
 > `.claude/reports/` — wg `CLAUDE.md` 1b NIE jest źródłem prawdy ani
 > zależnością. Treść wiążąca to ten wpis oraz sekcja `Q8` w `docs/00`.
+
+### Q9 — REAL SOLARLI PILOT: CLOSED (`2026-09-07`)
+
+Status: **Q9 PASS / CLOSED.** Realny, mały task Solarli przeszedł **cały**
+workflow: implementacja + testy + review (code + test) + poprawka REQUIRED +
+targeted re-review + PASS + evidence + FREEZE DIFF + commit + push + merge + push
++ claim RELEASED. To jest **fakt wykonania**; pełny status i evidence żyją w
+`docs/00`, sekcja `Q9`, i tam się je koryguje.
+
+```
+task           test paginacji fetchera producentow (3 czyste funkcje,
+               cron/shoper_fetch_producers.php) — marker-extraction, prawdziwy kod
+commit Q9      2fc8e87
+merge canonical 94b92ffc3944c2af1b3f5d2ea14bd281ac7c1fc7  (merge --no-ff)
+origin         feat/allegro-v2-322024 == 94b92ff (PUSHED)
+claim          Q9-PRODUCERS-PARSE-TESTS = RELEASED
+skutek         ZERO deploy / DB / API / schema
+```
+
+Kluczowe evidence Q9 (pełne w `docs/00` §Q9): mechanizm subagentow = **GLOBAL**;
+definicje `code-reviewer`/`test-reviewer` = **SOLARLI PROJECT ADAPTER**
+(`.claude/agents`, opus-5 / sonnet-5); legacy **registry + guard nadal potrzebne**;
+reviewerzy zuzywali bardzo duzy budzet context/token; `.agents/.codex/AGENTS.md`
+**nie uzyte** jako fallback.
+
+GAP-y do oceny w **Q10** (NIE naprawiane): brak globalnego test-harnessu dla
+czesci top-level PHP; brak globalnej koordynacji taskow (nadal legacy registry);
+tooling Edit/Write psuje pliki cp1250/Latin-1; CLI/eval security finding w nowym
+`tests/` zostawiony poza scope Q9; nieprzewidywalne permissions dla `git push`;
+efektywnosc review/context/token do optymalizacji; **proba reformulacji komendy
+w celu przejscia deny-po-podciagu — finding do Q10, NIE zaakceptowany workaround.**
+
+Ścieżka migracji: **Q8 CLOSED → Q9 CLOSED → Q10 GLOBAL STACK V1 ACCEPTANCE
+(NEXT) → Q11 → Q12.** Kolejka `QR-` bez zmian.
 
 ### DONE
 

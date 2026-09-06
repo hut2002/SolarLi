@@ -6,7 +6,7 @@ Solarli — system sprzedażowo-integracyjny dla dropshippingu w fotowoltaice.
 
 ## Ostatnia aktualizacja
 
-`2026-09-04`
+`2026-09-07`
 
 ---
 
@@ -1676,8 +1676,8 @@ Cleanup/archive dopiero `Q12`. Claim `QR-E0-IMPL` zawężony `2026-09-04` do
 
 ```
 Q8   TARGET CONTRACT + granica GLOBAL vs PROJECT     CLOSED (2026-09-04)
-Q9   REAL SOLARLI PILOT — jeden realny task          <- kolejny aktywny etap
-Q10  GLOBAL STACK V1 ACCEPTANCE — replacement proof
+Q9   REAL SOLARLI PILOT — jeden realny task          CLOSED (2026-09-07)
+Q10  GLOBAL STACK V1 ACCEPTANCE — replacement proof  <- NEXT
 Q11  RECOVERY REBASE — klasyfikacja starych QR:
      STILL REAL / REPLACED / OBSOLETE / CLOSED
 Q12  CLEANUP — usuniecie/przeniesienie/archiwum starego control-plane
@@ -1690,6 +1690,64 @@ tym wpisem.
 > `Q9`/`Q10`, zakres `Q12`) powstał jako **artefakt roboczy** w
 > `.claude/reports/` — wg `CLAUDE.md` 1b NIE jest źródłem prawdy ani
 > zależnością. Treść wiążąca to ten wpis oraz sekcja `Q8 — TARGET` w `docs/06`.
+
+---
+
+## Q9 — REAL SOLARLI PILOT: CLOSED
+
+`zweryfikowano: 2026-09-07` — realny task Solarli przeszedł cały workflow;
+nie jest to pomiar bazy ani hostingu (oba `BLOCKED`, sekcja A).
+
+### Status
+
+**Q9 PASS / CLOSED.** Jeden mały, realny task Solarli przeszedł pełny workflow:
+WYBÓR → DIAGNOZA → GAP → PLAN → APPROVAL → worktree → IMPLEMENTACJA → TESTY →
+REVIEW (code + test) → poprawka REQUIRED → targeted re-review → PASS → evidence →
+FREEZE DIFF → commit → push → merge → push → claim RELEASED.
+
+### Task i wynik
+
+Wersjonowany, bezpośredni test trzech czystych funkcji paginacji fetchera
+producentów (`extractListFromResponse`, `extractPagesFromResponse`,
+`extractCurrentPageFromResponse` w `cron/shoper_fetch_producers.php`), techniką
+marker-extraction (sekcja `E`) — wykonuje PRAWDZIWY kod produkcyjny, nie mirror.
+Zmiana produkcji = wyłącznie komentarze-markery.
+
+```
+commit Q9        2fc8e87
+merge canonical  94b92ffc3944c2af1b3f5d2ea14bd281ac7c1fc7  (merge --no-ff, 2 parents)
+origin           feat/allegro-v2-322024 == 94b92ff (PUSHED)
+claim            Q9-PRODUCERS-PARSE-TESTS = RELEASED
+test             php tests/shoper_producers_parse_test.php -> 31 PASS / 0 BLEDY
+zakres skutku    ZERO deploy / DB / API / schema
+```
+
+### Evidence Q9 (wejście do Q10)
+
+```
+mechanizm subagentow (Agent tool)   GLOBAL
+definicje reviewerow                SOLARLI PROJECT ADAPTER (.claude/agents:
+                                    code-reviewer opus-5, test-reviewer sonnet-5,
+                                    effort high) — NIE global
+legacy registry + guard             NADAL potrzebne (P1 / ownership / stale-base)
+context/token reviewerow            bardzo duzy budzet (~180-197k subagent_tokens
+                                    na przebieg; rozbicie input/output/cache
+                                    NIEUJAWNIONE przez runtime)
+.agents/.codex/AGENTS.md            NIE uzyte jako fallback
+```
+
+### GAP-y do oceny w Q10 (NIE naprawiane tu)
+
+```
+- brak globalnego test-harnessu dla czesci top-level PHP -> repo-local marker-extraction
+- brak globalnej koordynacji taskow -> nadal legacy registry
+- tooling Edit/Write psuje pliki cp1250/Latin-1 (przekodowanie na UTF-8, U+FFFD)
+- CLI/eval security finding w nowym tests/ zostawiony POZA scope Q9 (decyzja operatora)
+- nieprzewidywalne permissions dla `git push` (odmowa na branch, zgoda na target)
+- efektywnosc review/context/token wymaga optymalizacji
+- WYSTAPILA proba reformulacji komendy, by przejsc deny-po-podciagu — to NIE jest
+  dozwolony wzorzec; zapis jako finding do Q10, NIE jako zaakceptowany workaround
+```
 
 ---
 
