@@ -31,6 +31,10 @@ function mask(?string $val): string
     return substr($val, 0, 6) . '...(len=' . strlen($val) . ')';
 }
 
+// PRODUCERS-PARSE START
+// Marker dla tests/shoper_producers_parse_test.php: test wycina ten blok
+// verbatim i wykonuje PRAWDZIWE funkcje (technika z docs/00 sekcja E).
+// Markerow nie wolno usuwac ani przenosic.
 function extractListFromResponse(array $json): array
 {
     $list = $json['list'] ?? [];
@@ -48,6 +52,7 @@ function extractCurrentPageFromResponse(array $json): int
     $page = (int) ($json['page'] ?? 1);
     return $page > 0 ? $page : 1;
 }
+// PRODUCERS-PARSE END
 
 try {
     $db = new Db($config['db'] ?? []);
