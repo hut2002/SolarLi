@@ -114,6 +114,42 @@ w celu przejscia deny-po-podciagu — finding do Q10, NIE zaakceptowany workarou
 Ścieżka migracji: **Q8 CLOSED → Q9 CLOSED → Q10 GLOBAL STACK V1 ACCEPTANCE
 (NEXT) → Q11 → Q12.** Kolejka `QR-` bez zmian.
 
+### Rozjazdy wobec `CLAUDE.md` — przeniesione z `CLAUDE.md` (`2026-09-07`, Q10 G5)
+
+Lista żyła dotąd w `CLAUDE.md` punkt 3 i sekcji v2. Od G5 `CLAUDE.md` niesie
+tylko regułę pierwszeństwa („do czasu wyrównania obowiązuje brzmienie
+`CLAUDE.md`"), a otwarte pozycje są tutaj. Wyrównanie każdej pozycji wymaga
+osobnej decyzji i osobnej bramki; nie poprawiać przy okazji innej pracy.
+Zweryfikowano LIVE `2026-09-07` wyłącznie delta (grep po cytowanych
+frazach), bez audytu całości.
+
+**LIVE — otwarte:**
+
+- [ ] `docs/00` sekcja F, akapit o pustym rejestrze: „`CLAUDE.md` punkt 3 nadal
+      wymaga **dwóch osobnych pytań** do operatora" — punkt 3 mówi dziś o dwóch
+      PRECONDITIONS (P1/P2) i jednej bramce
+- [ ] `docs/10` (Layer 4 „One Writer Lock", NIGHT MODE z oknem `03:00`) oraz
+      `docs/11` (sekcja NIGHT MODE) niosą usunięte okno czasowe; oba to DRAFT-y
+      z klauzulą podporządkowania canonical — decyzja A8 (archiwum)
+- [ ] warstwa pamięci sesji Claude niesie wpis „wolno uruchamiać zatwierdzone
+      crony przez PHP"; punkt 3 tego nie potwierdza (ręczny run = WRITE + bramka
+      8). Warstwa niewersjonowana — wymaga decyzji operatora, nie merge'a
+- [ ] `docs/02` Zasada 7 („v2 nie jest już kierunkiem rozwoju") wobec sekcji v2
+      w `CLAUDE.md` (v2 aktywnie stabilizowany); `docs/01` §5 wyrównany
+- [ ] `.claude/skills/solarli-task/SKILL.md` sekcja 0 i 2: bramka zbiorcza
+      obejmuje autoryzację, nie preconditions — interakcja do przeliczania,
+      nie rozjazd; zapisane, żeby nikt nie „wyrównywał"
+
+**HISTORICAL — wyrównane przez `QR-D` (`2026-09-01`), zostawione dla kontekstu:**
+nagłówki `scripts/registry/task_registry.sh` i `task_guard.sh` oraz caveat
+wyjścia `list` cytowały wcześniej „dwóch osobnych pytań" i okno `03:00`; dziś
+mówią o dwóch PRECONDITIONS i `F-RJC`. Pozycja `architecture-reviewer.md`
+(„v2 tylko referencją") zamknięta w G5 przez nową definicję agenta.
+
+**UNKNOWN — pominięte, bez researchu:** `docs/00` akapit „Doprecyzowane
+`2026-08-29`", `docs/11` sekcja 25, kierunek asercji w
+`tests/task_registry_test.sh` o starym brzmieniu caveatu.
+
 ### DONE
 
 ```
