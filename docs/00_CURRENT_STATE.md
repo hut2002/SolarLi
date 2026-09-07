@@ -1678,10 +1678,9 @@ Cleanup/archive dopiero `Q12`. Claim `QR-E0-IMPL` zawężony `2026-09-04` do
 Q8   TARGET CONTRACT + granica GLOBAL vs PROJECT     CLOSED (2026-09-04)
 Q9   REAL SOLARLI PILOT — jeden realny task          CLOSED (2026-09-07)
 Q10  GLOBAL STACK V1 ACCEPTANCE — replacement proof  CLOSED (2026-09-07)
-Q11  RECOVERY REBASE — klasyfikacja starych QR:      <- NEXT
-     STILL REAL / REPLACED / OBSOLETE / CLOSED;
-     pierwsza czesc: migracja canonical -> main
-Q12  CLEANUP — usuniecie/przeniesienie/archiwum starego control-plane
+Q11  RECOVERY REBASE — klasyfikacja starych QR       CLOSED (2026-09-07)
+     + migracja canonical -> main (sekcja Q11 + Q12 nizej)
+Q12  CLEANUP — tylko elementy z replacement proof    CLOSED (2026-09-07)
 ```
 
 `docs/10` i `docs/11` pozostają **DRAFT** i **NIE są importowane do canonical**
@@ -1828,11 +1827,87 @@ helper benchmark V1 (n=1 na model, evidence nie gwarancja): Codex Astra low =
   potencjalny dryf sha256 briefu przez re-injekcje bloku CodeGraph
 ```
 
-### Q11 — NEXT
+### Q11 — patrz sekcja `Q11 + Q12` niżej
 
-`RECOVERY REBASE`: klasyfikacja starych `QR-` jako STILL REAL / REPLACED /
-OBSOLETE / CLOSED, z pierwszą kontrolowaną częścią = migracja canonical
-`feat/allegro-v2-322024` -> `main`. Nie rozpoczęte tym wpisem.
+---
+
+## Q11 + Q12 — RECOVERY REBASE + LEGACY CLEANUP: CLOSED
+
+`zweryfikowano: 2026-09-07` — operacje na lokalnym repo i lokalnych workerach;
+nie jest to pomiar bazy ani hostingu (oba `BLOCKED`, sekcja A).
+
+### Status
+
+**Q11 PASS / CLOSED. Q12 PASS / CLOSED w zakresie cleanupu z replacement proof.**
+Jedna zbiorcza bramka operatora `2026-09-07`. Od tego wpisu **bazą kanoniczną
+jest `main`**; `feat/allegro-v2-322024` przestaje być canonical (pozostaje jako
+gałąź historyczna, nieusunięta — usunięcie gałęzi NIE było w bramce).
+
+### Migracja canonical -> main (G-13 z `QR-I`)
+
+```
+stan wejsciowy   main 07b99d7 (squash PR #21) vs canonical ec99e8a: 1 / 69
+dowod tresci     07b99d7 = 7 commitow bedacych przodkami canonical; roznica drzewa
+                 09f1198..07b99d7 = 1 trailing newline w .claude/settings.json
+history join     git merge -s ours --no-ff main  -> 53a2600 (rodzice ec99e8a + 07b99d7)
+                 drzewo 53a2600 == drzewo ec99e8a (git diff --stat pusty)
+                 hook pre-merge-commit Layer 1: PASS
+promocja         git fetch . feat/allegro-v2-322024:main (ff-only) -> main == 53a2600
+zapis            LOCAL COMMITTED; origin/main == 07b99d7 (ZERO push w tej bramce)
+```
+
+### Klasyfikacja `QR-` (Q11)
+
+```
+QR-A   CLOSED      Layer 1 wersjonowany i aktywny lokalnie; mechanizm zostaje
+QR-B   CLOSED      rejestr dostarczony; brak zamiennika GLOBAL -> mechanizm zostaje
+QR-C   CLOSED      guard dostarczony; nikt go nie wola; brak replacement proof
+QR-D   CLOSED      odmowa ownershipu aktywna w register/update; bez zamiennika
+QR-E   REPLACED    nosnik = polityka adaptera + review-generic + reviewerzy adaptera
+                   + helper-codex (Q10); zakaz cichego --no-verify zostaje polityka
+QR-E0  REPLACED    pre-flight gate zastapiony GLOBAL skillem task-preflight (Q10 G2)
+QR-F   STILL REAL  <- NEXT po Q12
+QR-G   STILL REAL  DB i SSH nadal BLOCKED (sekcja A)
+QR-H   STILL REAL  322024 wypchniete, nie wdrozone
+QR-I   STILL REAL  G-13 awans main WYKONANY w Q11; zostaje rename/usuniecie galezi
+                   (osobna bramka) i przeglad backupu 2026-09-30
+QR-J   STILL REAL  nightly PAUSED, brak horyzontu
+```
+
+### Cleanup Q12 — wykonane (replacement proof)
+
+```
+worktree SolarLi-q9-producers        USUNIETY  (clean, zmergowany 94b92ff, claim RELEASED)
+worktree SolarLi-qr-e0               USUNIETY --force; 7 commitow galezi = przodki main;
+                                     dirty WIP QR-E0 (+1430 linii) i 3 stare pliki
+                                     .agents/.codex/AGENTS.md UTRACONE — swiadoma decyzja
+                                     operatora (QR-E0 = REPLACED)
+folder SolarLi-Q0-FROZEN-20260903    USUNIETY caly (non-git archiwum WIP QR-E0, 12 plikow)
+claim QR-E0-IMPL                     RELEASED
+git worktree prune                   wykonany; jedyny worktree = Control Room na main
+w drzewie repo                       0 plikow usunietych — zaden plik legacy control-plane
+                                     nie ma replacement proof
+```
+
+### Legacy bez replacement proof — KEEP / DEFER, bez rozwijania
+
+```
+KEEP    scripts/githooks/* + tests/githooks_layer1_test.sh (Layer 1)
+        scripts/registry/task_registry.sh + tests/task_registry_test.sh (CLAUDE.md p.2)
+        .claude/agents/*, .claude/settings.json, .claude/skills/solarli-task/SKILL.md
+DEFER   scripts/registry/task_guard.sh + tests/task_guard_test.sh (CLAUDE.md p.3 cytuje;
+        usuniecie = zmiana pliku sterujacego, osobna bramka)
+        docs/10, docs/11 (DRAFT, decyzja A8), docs/03
+        zastane w Control Room: niezacommitowany .gitignore, untracked .agents/ .codex/
+        AGENTS.md — poza bramka Q11/Q12, decyzja operatora
+        galezie lokalne w pelni zmergowane — usuniecie = osobna opcjonalna bramka
+        NON-BLOCKING z Q10 (bez zmian)
+```
+
+### NEXT po Q12
+
+**`QR-F`** — FIX-FORWARD pozycji CRITICAL/HIGH z retro-audytu, wg `docs/06`
+(krok pierwszy: lista CRITICAL/HIGH do canonical). Nie „ogólny development".
 
 ---
 

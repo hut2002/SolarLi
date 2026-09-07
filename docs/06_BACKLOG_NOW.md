@@ -66,11 +66,10 @@ Cleanup/archive dopiero `Q12`. Claim `QR-E0-IMPL` zawężony `2026-09-04` do
 Q8   TARGET CONTRACT + granica GLOBAL vs PROJECT     CLOSED (2026-09-04)
 Q9   REAL SOLARLI PILOT — jeden realny task Solarli  CLOSED (2026-09-07)
 Q10  GLOBAL STACK V1 ACCEPTANCE — replacement proof  CLOSED (2026-09-07)
-Q11  RECOVERY REBASE — klasyfikacja starych QR:      <- NEXT
-     STILL REAL / REPLACED / OBSOLETE / CLOSED;
-     pierwsza czesc: migracja canonical -> main
-Q12  CLEANUP — usuniecie/przeniesienie/archiwum starego control-plane
-     z aktywnego repo Solarli
+Q11  RECOVERY REBASE — klasyfikacja starych QR       CLOSED (2026-09-07)
+     + migracja canonical -> main
+Q12  CLEANUP — tylko elementy z replacement proof    CLOSED (2026-09-07)
+     (patrz "Q11 + Q12" nizej; NEXT = QR-F)
 ```
 
 `docs/10` i `docs/11` pozostają **DRAFT** i **NIE są importowane do canonical**
@@ -115,6 +114,27 @@ w celu przejscia deny-po-podciagu — finding do Q10, NIE zaakceptowany workarou
 Ścieżka migracji: **Q8 CLOSED → Q9 CLOSED → Q10 CLOSED → Q11 RECOVERY REBASE
 (NEXT) → Q12.** Kolejka `QR-` bez zmian. Q10 domknięty `2026-09-07` — status,
 evidence i granice w `docs/00` sekcja `Q10`.
+
+### Q11 + Q12 — RECOVERY REBASE + LEGACY CLEANUP: CLOSED (`2026-09-07`)
+
+Status: **Q11 PASS / CLOSED. Q12 PASS / CLOSED w zakresie cleanupu z replacement
+proof.** Jedna zbiorcza bramka operatora. To jest **fakt wykonania**; pełny
+status, dowody migracji i lista KEEP / DEFER żyją w `docs/00`, sekcja
+`Q11 + Q12`, i tam się je koryguje.
+
+```
+baza kanoniczna     main (od 2026-09-07); feat/allegro-v2-322024 NIE jest juz canonical
+history join        53a2600 = merge -s ours (ec99e8a + 07b99d7), drzewo == ec99e8a
+main                53a2600 LOCAL COMMITTED; origin/main == 07b99d7 (ZERO push)
+klasyfikacja QR     A/B/C/D CLOSED, E i E0 REPLACED, F/G/H/I/J STILL REAL
+cleanup wykonany    worktree q9-producers, worktree qr-e0 (--force, WIP utracony
+                    decyzja operatora), folder SolarLi-Q0-FROZEN-20260903,
+                    claim QR-E0-IMPL RELEASED; w drzewie repo 0 plikow
+legacy bez proof    KEEP / DEFER, bez rozwijania — lista w docs/00 sekcja Q11 + Q12
+NIE w bramce        push, usuwanie galezi, DB/API/deploy, AI-Stack, NON-BLOCKING,
+                    zastane .gitignore/.agents/.codex/AGENTS.md w Control Room
+NEXT                QR-F
+```
 
 ### Rozjazdy wobec `CLAUDE.md` — przeniesione z `CLAUDE.md` (`2026-09-07`, Q10 G5)
 
@@ -246,13 +266,14 @@ QR-D  Task Ownership dla kontrolowanych zapisow (control plane)
       WYKONANE — status i granice w bloku DONE wyzej
       oraz w docs/00 sekcja H; nastepny jest QR-E
 QR-E  Review Enforcement / wykrywanie obejsc
-      FROZEN / REPLACEMENT PENDING (decyzja Q8, 2026-09-04) — nie rozwijamy
-      jako custom build item; wymaganie bezpieczenstwa zachowane.
-      Patrz sekcja "Q8 — TARGET" wyzej
-QR-F  FIX-FORWARD pozycji CRITICAL/HIGH z retro-audytu
+      REPLACED (Q11, 2026-09-07) — nosnik: polityka adaptera + review-generic
+      + reviewerzy adaptera + helper-codex; wymaganie bezpieczenstwa zachowane
+      jako polityka. Patrz sekcja "Q8 — TARGET" i "Q11 + Q12" wyzej
+QR-F  FIX-FORWARD pozycji CRITICAL/HIGH z retro-audytu      <- NEXT (po Q12)
 QR-G  odzyskanie read-only verification DB i SSH
 QR-H  pelna weryfikacja regresyjna i runtime
-QR-I  GOLDEN CHECKPOINT
+QR-I  GOLDEN CHECKPOINT — G-13 (awans main) WYKONANE w Q11; zostaje
+      rename/usuniecie galezi (osobna bramka) i przeglad backupu 2026-09-30
 QR-J  kontrolowane wznowienie nightly automation
 ```
 
@@ -263,7 +284,8 @@ wyłącznie w pliku roboczym poza repo, który wolno skasować bez śladu — cz
 w antywzorcu opisanym w kroku pierwszym `QR-F`.
 
 ```
-baza kanoniczna    feat/allegro-v2-322024
+baza kanoniczna    main (od 2026-09-07, Q11 — G-13 wykonane)
+                   do 2026-09-07: feat/allegro-v2-322024 (zapis historyczny nizej)
 ```
 
 Nazwa gałęzi jest **świadomie myląca** — zakotwicza jeden kanał i jedną kategorię
