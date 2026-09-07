@@ -65,9 +65,10 @@ Cleanup/archive dopiero `Q12`. Claim `QR-E0-IMPL` zawężony `2026-09-04` do
 ```
 Q8   TARGET CONTRACT + granica GLOBAL vs PROJECT     CLOSED (2026-09-04)
 Q9   REAL SOLARLI PILOT — jeden realny task Solarli  CLOSED (2026-09-07)
-Q10  GLOBAL STACK V1 ACCEPTANCE — replacement proof  <- NEXT
-Q11  RECOVERY REBASE — klasyfikacja starych QR:
-     STILL REAL / REPLACED / OBSOLETE / CLOSED
+Q10  GLOBAL STACK V1 ACCEPTANCE — replacement proof  CLOSED (2026-09-07)
+Q11  RECOVERY REBASE — klasyfikacja starych QR:      <- NEXT
+     STILL REAL / REPLACED / OBSOLETE / CLOSED;
+     pierwsza czesc: migracja canonical -> main
 Q12  CLEANUP — usuniecie/przeniesienie/archiwum starego control-plane
      z aktywnego repo Solarli
 ```
@@ -111,8 +112,9 @@ tooling Edit/Write psuje pliki cp1250/Latin-1; CLI/eval security finding w nowym
 efektywnosc review/context/token do optymalizacji; **proba reformulacji komendy
 w celu przejscia deny-po-podciagu — finding do Q10, NIE zaakceptowany workaround.**
 
-Ścieżka migracji: **Q8 CLOSED → Q9 CLOSED → Q10 GLOBAL STACK V1 ACCEPTANCE
-(NEXT) → Q11 → Q12.** Kolejka `QR-` bez zmian.
+Ścieżka migracji: **Q8 CLOSED → Q9 CLOSED → Q10 CLOSED → Q11 RECOVERY REBASE
+(NEXT) → Q12.** Kolejka `QR-` bez zmian. Q10 domknięty `2026-09-07` — status,
+evidence i granice w `docs/00` sekcja `Q10`.
 
 ### Rozjazdy wobec `CLAUDE.md` — przeniesione z `CLAUDE.md` (`2026-09-07`, Q10 G5)
 

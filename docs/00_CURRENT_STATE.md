@@ -1677,9 +1677,10 @@ Cleanup/archive dopiero `Q12`. Claim `QR-E0-IMPL` zawężony `2026-09-04` do
 ```
 Q8   TARGET CONTRACT + granica GLOBAL vs PROJECT     CLOSED (2026-09-04)
 Q9   REAL SOLARLI PILOT — jeden realny task          CLOSED (2026-09-07)
-Q10  GLOBAL STACK V1 ACCEPTANCE — replacement proof  <- NEXT
-Q11  RECOVERY REBASE — klasyfikacja starych QR:
-     STILL REAL / REPLACED / OBSOLETE / CLOSED
+Q10  GLOBAL STACK V1 ACCEPTANCE — replacement proof  CLOSED (2026-09-07)
+Q11  RECOVERY REBASE — klasyfikacja starych QR:      <- NEXT
+     STILL REAL / REPLACED / OBSOLETE / CLOSED;
+     pierwsza czesc: migracja canonical -> main
 Q12  CLEANUP — usuniecie/przeniesienie/archiwum starego control-plane
 ```
 
@@ -1748,6 +1749,90 @@ context/token reviewerow            bardzo duzy budzet (~180-197k subagent_token
 - WYSTAPILA proba reformulacji komendy, by przejsc deny-po-podciagu — to NIE jest
   dozwolony wzorzec; zapis jako finding do Q10, NIE jako zaakceptowany workaround
 ```
+
+---
+
+## Q10 — GLOBAL STACK V1 ACCEPTANCE: CLOSED
+
+`zweryfikowano: 2026-09-07` — decyzja architektoniczna + replacement proof
+lokalnego narzędzia i repo; nie jest to pomiar bazy ani hostingu (oba `BLOCKED`,
+sekcja A).
+
+### Status
+
+**Q10 PASS / CLOSED.** GLOBAL AI-Stack V1 dostarczył wystarczający replacement
+proof, by Solarli stało się cienkim PROJECT ADAPTEREM. Warstwa generyczna
+(prawda, zakres, kontekst, uprawnienia, routing modeli, mechanika helperów)
+żyje w GLOBAL; Solarli niesie wyłącznie politykę i domenę i może zasady GLOBAL
+tylko zaostrzać.
+
+### Wynik warstwami
+
+```
+G2 GLOBAL   AI-Stack: standing brief (bootstrap/global-CLAUDE.md jako
+            wersjonowane zrodlo), skille task-preflight / review-generic /
+            helper-codex / helper-antigravity, routing V1. Commit 70b1989
+            (LOCAL COMMITTED w repo AI-Stack, bez remote). Runtime:
+            ~/.claude/CLAUDE.md + ~/.claude/skills (parity sha256 = zrodlo).
+            Security SAFE, architecture APPROVE
+G5 ADAPTER  thin Solarli CLAUDE.md (1271 -> 445 linii; 9 @import -> 1),
+            architecture-reviewer jako cienki adapter nad review-generic,
+            blok rozjazdow w docs/06. Commit 4291173, merge --no-ff 975c69f.
+            Security SAFE, architecture PASS. 0 BLOCKER / 0 REQUIRED
+```
+
+### Zapis (osie z `CLAUDE.md` §9)
+
+```
+G2 (AI-Stack)   LOCAL COMMITTED 70b1989 — repo AI-Stack bez remote, NIE pushed
+G5 (adapter)    commit 4291173; MERGED do canonical jako 975c69f (merge --no-ff)
+PUSHED          origin/feat/allegro-v2-322024 == 975c69f (zweryfikowano 2026-09-07)
+DEPLOYED        NIE DOTYCZY — .claude/ i docs/ sa na liscie wykluczen deployu
+```
+
+### Replacement proof — kluczowe evidence
+
+```
+context (sonda no-op subagenta, haiku, 0 narzedzi, z canonical Control Room):
+  wejscie lacznie        131 696 -> 37 548 tokenow  (-71,5%)
+  blok instrukcji        114 038 -> 15 785 tokenow  (-86,2%)
+  docs w kontekscie      9 w calosci -> tylko docs/02 (import) + routing na zadanie
+  polityka Solarli       HARD RULE (xeto7t_cloude), HUMAN_GATE, UNKNOWN=STOP,
+                         redakcja 1b, WRITE/P1/P2 — nadal widoczne
+  GLOBAL floor           Precedence/Truth/Scope/Permissions/Subagents + secret
+                         floor widoczne z nowej sesji
+correctness (code-reviewer opus-4-8 high, diff 2fc8e87): werdykt rownowazny
+  wersji sprzed odchudzenia; polityka nadal cytowana
+routing modeli: subagent z jawnym model/effort; Agent bez `model` dziedziczy
+  sesje (dowod, ze regula jest potrzebna); preload `skills:` dziala na sciezce
+  Agent tool, nie w trybie `--agent` jako sesja glowna
+helper benchmark V1 (n=1 na model, evidence nie gwarancja): Codex Astra low =
+  default reviewer; Astra medium = eskalacja; Flash 3.8 medium = cross-vendor
+  drugie oko; Sol/Pro poza default. Kazdy run poza repo, diff-only, bramka
+  wychodzaca. Pelne liczby: `.claude/reports/` Q10
+```
+
+### Granice i decyzje
+
+```
+- feat/allegro-v2-322024 jest TEMPORARY CANONICAL. main NIE jest ustanowiony
+  jako canonical w Q10. Migracja canonical -> main jest PIERWSZA czescia Q11
+  (LIVE GitHub: divergence current +68 / -1 wzgledem main)
+- G2 (AI-Stack) pozostaje LOCAL COMMITTED — repo AI-Stack nie ma remote;
+  push/backup AI-Stack to osobna decyzja poza Solarli
+- replacement proof nie zwalnia legacy: registry/guard/Layer 1 pozostaja
+  ACTIVE do klasyfikacji w Q11 i cleanupu w Q12 (Q8 TARGET bez zmian)
+- NON-BLOCKING odlozone (nie ruszane tym wpisem): synchronizacja dwoch kopii
+  agent-matrix (CLAUDE.md p.5 vs SKILL.md), resztki generyczne w thin
+  CLAUDE.md, wpis pamieci sprzeczny z p.3, drift wersji agy w docs AI-Stack,
+  potencjalny dryf sha256 briefu przez re-injekcje bloku CodeGraph
+```
+
+### Q11 — NEXT
+
+`RECOVERY REBASE`: klasyfikacja starych `QR-` jako STILL REAL / REPLACED /
+OBSOLETE / CLOSED, z pierwszą kontrolowaną częścią = migracja canonical
+`feat/allegro-v2-322024` -> `main`. Nie rozpoczęte tym wpisem.
 
 ---
 
