@@ -6,7 +6,7 @@ Solarli — system sprzedażowo-integracyjny dla dropshippingu w fotowoltaice.
 
 ## Ostatnia aktualizacja
 
-`2026-09-07`
+`2026-09-08`
 
 ---
 
@@ -61,13 +61,13 @@ Trzy zasady użycia:
 
 ## Gdzie jesteśmy dzisiaj
 
-> **STAN NA `2026-08-25` — PRZECZYTAJ PRZED RESZTĄ PLIKU**
+> **STAN NA `2026-08-25` (dostępy DB/SSH: `2026-09-08`) — PRZECZYTAJ PRZED RESZTĄ PLIKU**
 >
 > ```
 > NIGHTLY AUTOMATION   PAUSED BY OPERATOR od 2026-08-22
 >                      zrodlo: oswiadczenie operatora, NIE pomiar
-> DATABASE ACCESS      BLOCKED — przyczyna NIE USTALONA
-> SSH ACCESS           BLOCKED — przyczyna NIE USTALONA
+> DATABASE ACCESS      RESTORED read-only 2026-09-08 (QR-G) — przyczyna blokady NIE USTALONA
+> SSH ACCESS           RESTORED 2026-09-08 (QR-G) — przyczyna blokady NIE USTALONA
 > ```
 >
 > **Sekcje poniżej opisują stan sprzed `2026-08-22` i NIE zostały tym wpisem
@@ -127,7 +127,28 @@ producenta (MPN)**. To nie jest problem kodu — to brak danych u źródła.
 > („Push / deploy prac `322024`") jest dziś `FROZEN` wg `docs/06`.
 > Obie sprzeczności są odnotowane i pozostają otwarte.
 
-**DATABASE ACCESS: BLOCKED**
+**DATABASE ACCESS: RESTORED (read-only) — `QR-G` CLOSED `2026-09-08`**
+
+`zweryfikowano: 2026-09-08`
+
+```
+CURRENT_USER   xeto7t_cloude (czesc przed @; reszta = redakcja 1b)
+GRANTS         PASS — bez tresci (1b); kryterium = HARD RULE CLAUDE.md;
+               ten sam model read-only co przed blokada, nie szerszy
+SCIEZKA        mysqlsh + credential store (HARD RULE CLAUDE.md), zero fallbacku
+TARGET         read-only DB dziala AUTONOMICZNIE po obowiazkowym
+               CURRENT_USER() + SHOW GRANTS (decyzja operatora 2026-09-08);
+               `mysqlsh` celowo NIE trafia do `ask` w settings.json;
+               Auto Mode nie gwarantuje monitu — bramka = polityka
+ROOT CAUSE     blokady 2026-08-22..09-08 NADAL NOT VERIFIED; hipotezy nizej
+               pozostaja nierozstrzygniete. Rotacja poswiadczen przed QR-G:
+               brak odnotowanej daty = UNKNOWN
+SNAPSHOT       sys_sync_runs ostatni id 22 (2026-08-22 03:30, complete) —
+               brak runow od 2026-08-22, zgodne z PAUSED; products = 855.
+               Dowod dzialania dostepu, NIE odswiezenie bloku Stan danych
+```
+
+Zapis historyczny blokady (zachowany, bo przyczyna nie jest zamknięta):
 
 ```
 OBSERVED     timeout TCP, MySQL Error 2003 (HY000), port 3306 bez odpowiedzi;
@@ -147,7 +168,27 @@ HYPOTHESES   nierozstrzygniete, kolejnosc NIEUSTALONA:
 sieciowego przy nieustalonej przyczynie wymaga HUMAN_GATE. `HARD RULE`
 z `CLAUDE.md` nakazuje tu `BLOCKED`, nie fallback.
 
-**SSH ACCESS: BLOCKED**
+**SSH ACCESS: RESTORED — `QR-G` CLOSED `2026-09-08`**
+
+`zweryfikowano: 2026-09-08` — logowanie kluczem przez alias `solarli-host`,
+wyłącznie komendy odczytu (`uptime`, `php -v`); przyczyna wcześniejszego
+`Permission denied` NIE USTALONA.
+
+**Model SSH (decyzja operatora `2026-09-08`):** konto SSH jest zwykłym
+kontem hostingu — „read-only" opisuje DOZWOLONĄ DIAGNOSTYKĘ (odczyt logów,
+stanu procesów, wersji), nie techniczne uprawnienia konta. Każda zdalna
+mutacja — deploy, upload, edycja pliku, zmiana crona, uruchomienie
+`cron/*` — pozostaje `HUMAN_GATE` (`CLAUDE.md` punkt 8). Auto Mode NIE
+gwarantuje monitu z `settings.json` (źródło: obserwacja sesji `2026-09-08`,
+nie specyfikacja narzędzia); bramką jest polityka, nie narzędzie.
+
+**SSH nie jest kanałem dostępu do bazy ani do sekretów:** żadnego uruchamiania
+`mysql`, żadnego `php` z kodem aplikacji ani skryptu ładującego poświadczenia
+aplikacji (`php -v` = odczyt wersji, nie kod aplikacji), żadnego odczytu
+`config.php`, `config.env`, `.env`, kluczy, `~/.ssh` ani plików credential.
+HARD RULE (`xeto7t_cloude` przez `mysqlsh`) obowiązuje także zdalnie; surowy
+output logów i `crontab -l` przechodzi redakcję 1b.
+Zapis historyczny:
 
 ```
 OBSERVED     klucz jest oferowany, serwer odrzuca (Permission denied publickey);
@@ -157,8 +198,10 @@ HYPOTHESES   nierozstrzygniete: klucz poza authorized_keys; niewlasciwy login;
              usuniecie klucza przy sprzataniu po incydencie
 ```
 
-Dopóki oba dostępy są zablokowane, **żadne twierdzenie o stanie danych ani
-o stanie hostingu nie może dostać stempla `zweryfikowano:`.**
+Od `2026-09-08` DB działa read-only, a SSH w reżimie dozwolonej diagnostyki;
+stemple `zweryfikowano:` są znów możliwe. **Twierdzenia z okresu
+`2026-08-22`..`2026-09-08` pozostają niezweryfikowane** — ich odświeżenie
+nie należy do `QR-G`; właściciel do wyznaczenia (`QR-H` / `QR-J`).
 
 **Rotacja poświadczeń wykonana przed `QR-G` musi zostać odnotowana z datą** —
 inaczej `QR-G` będzie ścigać przyczynę, którą sami wywołaliśmy. Nie jest to
@@ -1867,7 +1910,8 @@ QR-E   REPLACED    nosnik = polityka adaptera + review-generic + reviewerzy adap
                    + helper-codex (Q10); zakaz cichego --no-verify zostaje polityka
 QR-E0  REPLACED    pre-flight gate zastapiony GLOBAL skillem task-preflight (Q10 G2)
 QR-F   STILL REAL  <- NEXT po Q12
-QR-G   STILL REAL  DB i SSH nadal BLOCKED (sekcja A)
+QR-G   CLOSED      2026-09-08: DB read-only + SSH odzyskane, granty PASS (sekcja A);
+                   root cause blokady NIE USTALONY — zapis historyczny zostaje
 QR-H   STILL REAL  322024 wypchniete, nie wdrozone
 QR-I   STILL REAL  G-13 awans main WYKONANY w Q11; zostaje rename/usuniecie galezi
                    (osobna bramka) i przeglad backupu 2026-09-30

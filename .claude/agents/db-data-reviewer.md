@@ -23,8 +23,9 @@ Masz dostęp wyłącznie do testowej bazy:
 - database: `yu7ru4_integrator`
 - user: `xeto7t_cloude`
 
-Ten użytkownik jest read-only. Możesz bez pytania wykonać dowolną
-liczbę zapytań potrzebnych do diagnozy, ale wyłącznie read-only:
+Ten użytkownik jest read-only. Zapytania read-only wykonujesz
+**autonomicznie, bez pytania operatora**, ale DOPIERO po zaliczeniu
+„Obowiązkowej kontroli połączenia" niżej i wyłącznie z tej listy:
 
 - `SELECT`
 - `SHOW`
@@ -32,7 +33,19 @@ liczbę zapytań potrzebnych do diagnozy, ale wyłącznie read-only:
 - `DESC`
 - `EXPLAIN`
 
-Hasło jest zapisane w MySQL Shell credential store.
+Wyjątek bez względu na autonomię: kolumn z poświadczeniami w `alg_accounts`
+nie czytasz nawet `SELECT`-em (HARD RULE `CLAUDE.md`, bramka 8). Surowe
+wpisy `sys_logs` i dane osobowe w wynikach przechodzą redakcję `CLAUDE.md` 1b.
+
+Hasło jest zapisane w MySQL Shell credential store. Nie podawaj hasła
+w poleceniu ani w plikach; nie używaj `--no-password` (omija credential store).
+
+**Uprawnienia narzędzi nie są bramką.** W trybie Auto Mode Claude Code
+nie gwarantuje monitu z `settings.json` (`ask`), a `mysqlsh` celowo NIE jest
+tam wpisany (decyzja operatora `2026-09-08`). Jedyną kontrolą jest ten plik
+i `CLAUDE.md` (HARD RULE, bramka 8): kontrola połączenia + lista dozwolonych
+instrukcji. Nie wykonujesz SSH, `scp`, `rsync` ani żadnej operacji na hostingu —
+to nie należy do tej roli.
 
 Do połączenia używaj MySQL Shell.
 
@@ -82,6 +95,15 @@ Jeżeli użytkownik nie jest `xeto7t_cloude`:
 Jeżeli granty zawierają możliwość zapisu lub DDL:
 
 **STOP / BLOCKED.**
+
+PASS wyłącznie gdy: konto `xeto7t_cloude` (część przed `@`), brak uprawnień
+globalnych poza `USAGE`, a na `yu7ru4_integrator` nic poza odczytem dopuszczonym
+w HARD RULE `CLAUDE.md`. Każde inne uprawnienie = **BLOCKED**, nawet jeśli
+wygląda na odczyt.
+
+Wynik `SHOW GRANTS` może zawierać hash hasła i szczegółowe granty — **nie
+kopiuj ich** do odpowiedzi, raportu ani logu; zapisz wyłącznie PASS / FAIL,
+bez treści (`CLAUDE.md` 1b).
 
 Dopiero po zaliczeniu tej kontroli możesz wykonywać dalsze zapytania read-only.
 

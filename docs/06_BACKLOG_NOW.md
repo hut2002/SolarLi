@@ -9,7 +9,7 @@ Zadania zakończone nie są tu powtarzane — stan wykonany opisuje
 
 ## Ostatnia aktualizacja
 
-`2026-09-07`
+`2026-09-08`
 
 Statusy zgodnie ze słownikiem z `docs/00_CURRENT_STATE.md`:
 `DONE` / `LOCAL COMMITTED` / `MERGED` / `DEPLOYED` / `VERIFIED RUNTIME` / `PLANNED / POC`.
@@ -175,6 +175,17 @@ mówią o dwóch PRECONDITIONS i `F-RJC`. Pozycja `architecture-reviewer.md`
 ### DONE
 
 ```
+QR-G  odzyskanie read-only verification DB i SSH
+  — WYKONANE 2026-09-08. Warunek zamkniecia spelniony: SELECT CURRENT_USER()
+    = xeto7t_cloude, kontrola grantow = PASS (bez tresci, 1b), model
+    read-only NIE szerszy. SSH kluczem PASS. Zero zapisu zdalnego
+  — root cause blokady 2026-08-22..09-08 NIE USTALONY; rotacja poswiadczen
+    przed QR-G bez odnotowanej daty = UNKNOWN
+  — NIE wykonano: pomiar runtime F-1 (monit), odswiezenie bloku Stan danych,
+    pomiar pauzy nightly przez SSH
+  — TO JEST JEDYNE MIEJSCE w tym pliku z warunkiem zamkniecia i granicami
+    QR-G; MASTER, F-1 i pozycja db-data-reviewer.md tylko odsylaja tutaj.
+    PELNY status zyje w docs/00 sekcja A
 Workflow Foundation / checkpoint CLAUDE.md
 Retro-audit okresu bez reviewerow
   — wynik zyje dzis w artefakcie gitignored; przeniesienie listy CRITICAL/HIGH
@@ -271,6 +282,8 @@ QR-E  Review Enforcement / wykrywanie obejsc
       jako polityka. Patrz sekcja "Q8 — TARGET" i "Q11 + Q12" wyzej
 QR-F  FIX-FORWARD pozycji CRITICAL/HIGH z retro-audytu      <- NEXT (po Q12)
 QR-G  odzyskanie read-only verification DB i SSH
+      WYKONANE — fakt i granice w bloku DONE wyzej; pelny status w docs/00
+      sekcja A; sync db-data-reviewer.md: pozycja w sekcji BEZPIECZENSTWO
 QR-H  pelna weryfikacja regresyjna i runtime
 QR-I  GOLDEN CHECKPOINT — G-13 (awans main) WYKONANE w Q11; zostaje
       rename/usuniecie galezi (osobna bramka) i przeglad backupu 2026-09-30
@@ -1592,6 +1605,9 @@ F-1  szeroki `mysqlsh` w warstwie uprawnien                        KRYTYCZNY
              RUNTIME: NIEZWERYFIKOWANE i dzis NIEWERYFIKOWALNE — dostep do bazy
              ma status BLOCKED (docs/00 sekcja A). Brak monitow w najblizszych
              sesjach NIE jest dowodem. Najwczesniejszy moment: QR-G
+             2026-09-08: dostep odzyskany (QR-G), pomiar NADAL niewykonany;
+             Auto Mode nie gwarantuje monitu (pozycja db-data-reviewer.md
+             nizej) — wplyw na MITIGATED do oceny przez security-reviewer
              ZAKRES POMIARU: tylko worktree feat/allegro-v2-322024.
              Warstwy lokalne pozostalych czterech worktree NIEZMIERZONE
 
@@ -1831,8 +1847,15 @@ Decyzja należy do operatora.
       na mechanizmie. To świadome ograniczenie WARIANTU A, nie przeoczenie.
       **Pozycja `KRYTYCZNA` zamknięta; finding `F-1` pozostaje `MITIGATED`,
       nie `CLOSED`** — przyczyną nadal żyjącą jest `F-3` (pozycja niżej)
-- [ ] **`.claude/agents/db-data-reviewer.md` wymaga synchronizacji z aktualną
-      polityką uprawnień PRZED przywróceniem dostępu do bazy w `QR-G`.** Plik
+- [x] **`.claude/agents/db-data-reviewer.md` wymaga synchronizacji z aktualną
+      polityką uprawnień PRZED przywróceniem dostępu do bazy w `QR-G`.**
+      **WYKONANE `2026-09-08`** pod bramką operatora (fakt zamknięcia `QR-G`:
+      blok DONE): plik mówi teraz „autonomicznie, ale dopiero po kontroli
+      połączenia", powtarza wyjątek `alg_accounts`, zakazuje `--no-password`
+      i kopiowania hasha/treści grantów z `SHOW GRANTS`, i zapisuje, że
+      Auto Mode nie gwarantuje monitu z `settings.json` (obserwacja sesji,
+      nie specyfikacja). Decyzja operatora: `mysqlsh` NIE trafia do `ask`;
+      `settings.json` nietknięty. Zapis historyczny pozycji: plik
       deklaruje, że zapytania diagnostyczne wolno wykonywać **bez pytania**,
       i podaje dosłownie komendę, której `allow` usunięto w `F-1` — po zmianie
       ta ścieżka idzie z monitem. Plik nigdy nie nadawał uprawnień, tylko je
