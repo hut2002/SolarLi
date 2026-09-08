@@ -285,6 +285,9 @@ QR-G  odzyskanie read-only verification DB i SSH
       WYKONANE — fakt i granice w bloku DONE wyzej; pelny status w docs/00
       sekcja A; sync db-data-reviewer.md: pozycja w sekcji BEZPIECZENSTWO
 QR-H  pelna weryfikacja regresyjna i runtime
+      PASS/CLOSED 2026-09-09 — safe regression sweep 0 regresji; fresh php83
+      operator-run dry-run canary EXIT=0, zero DB mutation (post-check); core 0 UNKNOWN;
+      QR-F nadal STILL REAL (osobno); 322024 niewdrozone, poza zakresem
 QR-I  GOLDEN CHECKPOINT — G-13 (awans main) WYKONANE w Q11; zostaje
       rename/usuniecie galezi (osobna bramka) i przeglad backupu 2026-09-30
 QR-J  kontrolowane wznowienie nightly automation

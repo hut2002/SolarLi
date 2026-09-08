@@ -1912,7 +1912,10 @@ QR-E0  REPLACED    pre-flight gate zastapiony GLOBAL skillem task-preflight (Q10
 QR-F   STILL REAL  <- NEXT po Q12
 QR-G   CLOSED      2026-09-08: DB read-only + SSH odzyskane, granty PASS (sekcja A);
                    root cause blokady NIE USTALONY — zapis historyczny zostaje
-QR-H   STILL REAL  322024 wypchniete, nie wdrozone
+QR-H   CLOSED      2026-09-09: safe regression sweep PASS (0 regresji); fresh php83
+                   operator-run dry-run canary EXIT=0, zero DB mutation (post-check);
+                   krytyczny core 0 UNKNOWN. QR-F nadal STILL REAL (osobno);
+                   322024 NIEWDROZONE, poza zakresem QR-H
 QR-I   STILL REAL  G-13 awans main WYKONANY w Q11; zostaje rename/usuniecie galezi
                    (osobna bramka) i przeglad backupu 2026-09-30
 QR-J   STILL REAL  nightly PAUSED, brak horyzontu
