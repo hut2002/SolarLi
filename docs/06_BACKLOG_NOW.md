@@ -20,6 +20,12 @@ Statusy zgodnie ze słownikiem z `docs/00_CURRENT_STATE.md`:
 
 Nadrzędny ciąg prac. Kolejność jest kontrolowana i **nie wolno jej wyprzedzać**.
 
+> **GOLDEN CHECKPOINT osiągnięty `2026-09-09` — `QR-I` CLOSED.** Ciąg QR-A..QR-I
+> rozstrzygnięty; FROZEN „do Golden Checkpoint" (MPN, generator v3, deploye spoza
+> Quality Recovery) **zdjęty**. Otwarte pozostają wyłącznie pozycje post-golden:
+> `QR-J` (nightly) oraz standing items z `QR-I` (rename gałęzi, backup review
+> 2026-09-30) — żadna z nich nie jest częścią kolejki Quality Recovery.
+
 > **Rozjazd odnotowany, nierozstrzygany tym wpisem:** sekcja `Cel` na górze tego
 > pliku mówi „Lista realnie otwartych zadań **w aktualnej kolejności**".
 > Od tego wpisu aktualną kolejnością jest kolejka `QR-` poniżej, a nie porządek
@@ -288,12 +294,26 @@ QR-H  pelna weryfikacja regresyjna i runtime
       PASS/CLOSED 2026-09-09 — safe regression sweep 0 regresji; fresh php83
       operator-run dry-run canary EXIT=0, zero DB mutation (post-check); core 0 UNKNOWN;
       QR-F wowczas STILL REAL, zamkniete 2026-09-09 (osobno); 322024 niewdrozone, poza zakresem
-QR-I  GOLDEN CHECKPOINT — G-13 (awans main) WYKONANE w Q11; zostaje
-      rename/usuniecie galezi (osobna bramka) i przeglad backupu 2026-09-30
+QR-I  GOLDEN CHECKPOINT — CLOSED 2026-09-09. Ciag QR-A..H rozstrzygniety
+      (QR-F CLOSED+PUSHED); G-13 awans main WYKONANY w Q11. Post-golden, NIE
+      blokery: rename/usuniecie galezi (osobna bramka), backup review 2026-09-30,
+      QR-J (nightly), R14 (-> BEZPIECZENSTWO). Golden zdejmuje FROZEN z MPN / v3 /
+      deployow spoza Quality Recovery
 QR-J  kontrolowane wznowienie nightly automation
 ```
 
 ### `QR-I` — treść canonical przeniesiona `2026-08-27`
+
+**Status: CLOSED (GOLDEN CHECKPOINT, `2026-09-09`).** Ciąg Quality Recovery
+QR-A..QR-H rozstrzygnięty; `QR-F` CLOSED i wypchnięty (`0a996f4` na `origin/main`);
+G-13 (awans `main` do bazy kanonicznej) wykonany w Q11. Pozycje przeniesione jako
+**post-golden standing items — NIE blokery golden:** rename/usunięcie gałęzi
+(osobna bramka HUMAN_GATE; historia zabezpieczona tagami `archive/p11-*`,
+`deployed/2026-08-21` na `origin`), przegląd backupu `2026-09-30` (koordynator,
+przegląd — nie kasacja), `QR-J` (kontrolowane wznowienie nightly), `R14` (lista
+wykluczeń deployu → sekcja BEZPIECZEŃSTWO). Golden **zdejmuje FROZEN** z MPN /
+product identity, generatora v3 i deployów spoza Quality Recovery — dalszy
+kierunek prac = decyzja operatora. Treść poniżej pozostaje jako zapis historyczny.
 
 Zapisane **teraz**, nie „gdy dojdziemy do `QR-I`". Powód: te decyzje żyły dotąd
 wyłącznie w pliku roboczym poza repo, który wolno skasować bez śladu — czyli

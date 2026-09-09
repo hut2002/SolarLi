@@ -1922,8 +1922,12 @@ QR-H   CLOSED      2026-09-09: safe regression sweep PASS (0 regresji); fresh ph
                    krytyczny core 0 UNKNOWN. QR-F wowczas STILL REAL, zamkniete
                    2026-09-09 (osobno);
                    322024 NIEWDROZONE, poza zakresem QR-H
-QR-I   STILL REAL  G-13 awans main WYKONANY w Q11; zostaje rename/usuniecie galezi
-                   (osobna bramka) i przeglad backupu 2026-09-30
+QR-I   CLOSED      2026-09-09: GOLDEN CHECKPOINT osiagniety. Ciag QR-A..H
+                   rozstrzygniety (QR-F CLOSED+PUSHED 0a996f4); G-13 awans main
+                   = baza kanoniczna WYKONANY w Q11. Post-golden, NIE blokery:
+                   rename/usuniecie galezi (osobna bramka HUMAN_GATE), backup
+                   review 2026-09-30 (koordynator), QR-J (nightly), R14 (-> BEZP.).
+                   Golden zdejmuje FROZEN z MPN / generator v3 / deployow spoza QR.
 QR-J   STILL REAL  nightly PAUSED, brak horyzontu
 ```
 
