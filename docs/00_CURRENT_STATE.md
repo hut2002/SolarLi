@@ -617,9 +617,10 @@ nie stanu bazy ani hostingu (te pozostają `BLOCKED`, patrz sekcja A).
 Techniczna bramka Gita blokująca **zestage'owaną** treść artefaktów roboczych
 i plików z sekretami. Pierwsza warstwa enforcementu z `CLAUDE.md` punkt 9a.
 
-> **Ta sekcja NIE zamyka retro-audytu.** Wszystkie pozycje CRITICAL i HIGH
-> pozostają otwarte — patrz `docs/06`, pozycja `QR-F`. Layer 1 nie naprawił
-> żadnej z nich; dołożył kontrolę na inne ryzyko.
+> **Ta sekcja NIE zamyka retro-audytu.** Layer 1 nie naprawił żadnej pozycji
+> CRITICAL/HIGH; dołożył kontrolę na inne ryzyko. Rozstrzygnięcie findingów
+> nastąpiło później — patrz `docs/06`, pozycja `QR-F` (C5/H9 CLOSED; C2/C3 →
+> BEZPIECZEŃSTWO; reszta rozdysponowana poza QR-F).
 
 ### Status
 
@@ -1909,12 +1910,17 @@ QR-D   CLOSED      odmowa ownershipu aktywna w register/update; bez zamiennika
 QR-E   REPLACED    nosnik = polityka adaptera + review-generic + reviewerzy adaptera
                    + helper-codex (Q10); zakaz cichego --no-verify zostaje polityka
 QR-E0  REPLACED    pre-flight gate zastapiony GLOBAL skillem task-preflight (Q10 G2)
-QR-F   STILL REAL  <- NEXT po Q12
+QR-F   CLOSED      2026-09-09: QR-F proper = C5 + H9, obie naprawione (w working
+                   tree, przed commitem); review code+test PASS (2 rundy).
+                   C2 i C3 MOVED OUT do BEZPIECZENSTWO (decyzja operatora);
+                   reszta w Q11/QR-G/QR-J/BEZPIECZENSTWO — nie blokuje QR-F.
+                   Szczegoly: docs/06 sekcja QR-F
 QR-G   CLOSED      2026-09-08: DB read-only + SSH odzyskane, granty PASS (sekcja A);
                    root cause blokady NIE USTALONY — zapis historyczny zostaje
 QR-H   CLOSED      2026-09-09: safe regression sweep PASS (0 regresji); fresh php83
                    operator-run dry-run canary EXIT=0, zero DB mutation (post-check);
-                   krytyczny core 0 UNKNOWN. QR-F nadal STILL REAL (osobno);
+                   krytyczny core 0 UNKNOWN. QR-F wowczas STILL REAL, zamkniete
+                   2026-09-09 (osobno);
                    322024 NIEWDROZONE, poza zakresem QR-H
 QR-I   STILL REAL  G-13 awans main WYKONANY w Q11; zostaje rename/usuniecie galezi
                    (osobna bramka) i przeglad backupu 2026-09-30
@@ -1953,8 +1959,10 @@ DEFER   scripts/registry/task_guard.sh + tests/task_guard_test.sh (CLAUDE.md p.3
 
 ### NEXT po Q12
 
-**`QR-F`** — FIX-FORWARD pozycji CRITICAL/HIGH z retro-audytu, wg `docs/06`
-(krok pierwszy: lista CRITICAL/HIGH do canonical). Nie „ogólny development".
+**`QR-F`** — CLOSED (2026-09-09). FIX-FORWARD retro-audytu = C5 + H9, obie
+naprawione (przed commitem); C2 i C3 MOVED OUT do BEZPIECZEŃSTWO; reszta
+rozdysponowana poza QR-F i nie blokuje go. Szczegoly i disposition pozostalych
+findingow: `docs/06` sekcja QR-F „Zamkniecie QR-F".
 
 ---
 

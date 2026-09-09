@@ -16,6 +16,7 @@ function mask(?string $val): string
 $httpCode = 0;
 $finalUrl = 'N/A';
 $durationMs = 0;
+$exitCode = 0;
 
 try {
     $config = require __DIR__ . '/../config.php';
@@ -241,6 +242,14 @@ try {
 
 } catch (Throwable $e) {
     $durationMs = (int) round((microtime(true) - $start) * 1000);
+    // H9: wyjatek (Throwable) musi dac niezerowy kod wyjscia, zeby cron nie
+    // raportowal sukcesu. Kod ustawiamy tu, ale exit() wolamy na koncu pliku,
+    // po ob_get_clean() i zapisie linii logu — inaczej stracilibysmy zebrane
+    // wyjscie i wpis do logu.
+    // ZAKRES: H9 obejmuje TYLKO sciezke Throwable. Bledy bez wyjatku — HTTP != 200
+    // i niepoprawny JSON (patrz $errors + break wyzej) — nadal koncza sie kodem 0.
+    // To osobny, niezamkniety finding ("silent success przy HTTP error"), poza H9.
+    $exitCode = 1;
     echo "ERROR: " . $e->getMessage() . "\n";
 
     if (isset($logger)) {
@@ -256,3 +265,5 @@ $line = "[" . date('Y-m-d H:i:s') . "] HTTP: " . ($httpCode ?? 'null') . " | URL
 file_put_contents($logFile, $line . "\n", FILE_APPEND);
 
 echo $output;
+
+exit($exitCode);

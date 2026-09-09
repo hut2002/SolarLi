@@ -69,7 +69,7 @@ Q10  GLOBAL STACK V1 ACCEPTANCE — replacement proof  CLOSED (2026-09-07)
 Q11  RECOVERY REBASE — klasyfikacja starych QR       CLOSED (2026-09-07)
      + migracja canonical -> main
 Q12  CLEANUP — tylko elementy z replacement proof    CLOSED (2026-09-07)
-     (patrz "Q11 + Q12" nizej; NEXT = QR-F)
+     (patrz "Q11 + Q12" nizej; QR-F CLOSED 2026-09-09)
 ```
 
 `docs/10` i `docs/11` pozostają **DRAFT** i **NIE są importowane do canonical**
@@ -133,7 +133,7 @@ cleanup wykonany    worktree q9-producers, worktree qr-e0 (--force, WIP utracony
 legacy bez proof    KEEP / DEFER, bez rozwijania — lista w docs/00 sekcja Q11 + Q12
 NIE w bramce        push, usuwanie galezi, DB/API/deploy, AI-Stack, NON-BLOCKING,
                     zastane .gitignore/.agents/.codex/AGENTS.md w Control Room
-NEXT                QR-F
+NEXT                QR-F CLOSED 2026-09-09 (kolejne: decyzja operatora)
 ```
 
 ### Rozjazdy wobec `CLAUDE.md` — przeniesione z `CLAUDE.md` (`2026-09-07`, Q10 G5)
@@ -188,8 +188,8 @@ QR-G  odzyskanie read-only verification DB i SSH
     PELNY status zyje w docs/00 sekcja A
 Workflow Foundation / checkpoint CLAUDE.md
 Retro-audit okresu bez reviewerow
-  — wynik zyje dzis w artefakcie gitignored; przeniesienie listy CRITICAL/HIGH
-    do tego pliku jest pierwszym krokiem QR-F
+  — QR-F CLOSED 2026-09-09: C5/H9 skanonikalizowane w sekcji QR-F, reszta
+    rozdysponowana; pelna lista werbatim pozostaje w artefakcie gitignored
 Technical Enforcement Layer 1
   — zainstalowany lokalnie i WERSJONOWANY od QR-A
 QR-A  canonical source Layer 1 + instalacja + weryfikacja
@@ -280,14 +280,14 @@ QR-E  Review Enforcement / wykrywanie obejsc
       REPLACED (Q11, 2026-09-07) — nosnik: polityka adaptera + review-generic
       + reviewerzy adaptera + helper-codex; wymaganie bezpieczenstwa zachowane
       jako polityka. Patrz sekcja "Q8 — TARGET" i "Q11 + Q12" wyzej
-QR-F  FIX-FORWARD pozycji CRITICAL/HIGH z retro-audytu      <- NEXT (po Q12)
+QR-F  FIX-FORWARD retro-audytu — CLOSED 2026-09-09 (C5+H9; C2/C3 -> BEZPIECZENSTWO)
 QR-G  odzyskanie read-only verification DB i SSH
       WYKONANE — fakt i granice w bloku DONE wyzej; pelny status w docs/00
       sekcja A; sync db-data-reviewer.md: pozycja w sekcji BEZPIECZENSTWO
 QR-H  pelna weryfikacja regresyjna i runtime
       PASS/CLOSED 2026-09-09 — safe regression sweep 0 regresji; fresh php83
       operator-run dry-run canary EXIT=0, zero DB mutation (post-check); core 0 UNKNOWN;
-      QR-F nadal STILL REAL (osobno); 322024 niewdrozone, poza zakresem
+      QR-F wowczas STILL REAL, zamkniete 2026-09-09 (osobno); 322024 niewdrozone, poza zakresem
 QR-I  GOLDEN CHECKPOINT — G-13 (awans main) WYKONANE w Q11; zostaje
       rename/usuniecie galezi (osobna bramka) i przeglad backupu 2026-09-30
 QR-J  kontrolowane wznowienie nightly automation
@@ -1051,10 +1051,15 @@ Architektury w tej pozycji nie projektujemy.
 
 ### QR-F. FIX-FORWARD pozycji CRITICAL/HIGH z retro-audytu
 
-Status: **OTWARTE**
+Status: **CLOSED** — QR-F proper obejmował dwie pozycje kod-rozstrzygalne (C5, H9);
+obie naprawione. C2 i C3 rozstrzygnięte przez operatora jako MOVED OUT do sekcji
+BEZPIECZEŃSTWO; pozostałe historyczne findingi przypisane do właściwych obszarów
+(Q11 / QR-G / QR-J / BEZPIECZEŃSTWO) i **nie blokują QR-F**. Patrz „Zamknięcie
+QR-F — C5 + H9" niżej.
 
 Layer 1 **nie naprawił żadnej** pozycji z retro-audytu — dołożył kontrolę na inne
-ryzyko. Wszystkie pozycje CRITICAL i HIGH pozostają otwarte.
+ryzyko. Pozycje CRITICAL/HIGH zostały rozstrzygnięte dopiero później: C5 i H9
+przez QR-F (niżej), reszta rozdysponowana poza QR-F.
 
 - [ ] **KROK PIERWSZY: przenieść listę CRITICAL/HIGH do tego pliku jako treść
       canonical.** Dziś wynik retro-audytu żyje w artefakcie gitignored, który
@@ -1088,6 +1093,60 @@ uznano go za rozstrzygalny bez runtime.
 rotacja `client_secret`, rotacja lub zablokowanie konta write-capable oraz
 decyzja RODO są wykonalne bez dostępu Claude do bazy i SSH. `QR-G` nie może
 być uzasadnieniem ich odkładania.
+
+#### Zamknięcie QR-F — C5 + H9
+
+`zweryfikowano: 2026-09-09` (statycznie + testy lokalne, bez bazy i bez sieci).
+Recovery rebase retro-audytu (`.claude/reports/20260822-233814-retro-audit-etap-2b.md`,
+artefakt gitignored — NIE źródło prawdy) sklasyfikował pozycje CRITICAL/HIGH wobec
+LIVE kodu na `main`. Do FIX-FORWARD w QR-F kwalifikują się tylko dwie: kod-rozstrzygalne
+i testowalne bez bazy/hostingu. Kwalifikacja przez **HUMAN_GATE** (task operatora
+„QR-F MINIMAL FIX", wskazał C5 i H9 jako zakres) — sesja nie kwalifikowała sama.
+
+**C5 — CLOSED — niekotwiczone markery LOCKED/NO_WORK w `scripts/cron/build_until_no_work.sh`.**
+Wrapper wykrywał markery buildera przez `case "$wyjscie" in *LOCKED*` / `*NO_WORK*`
+(dopasowanie substringu na CAŁYM wyjściu). Przypadkowy tekst w zwykłym wyjściu
+buildera (np. nazwa/SKU produktu ze Shopera — builder wypisuje je surowo,
+`cron/shoper_build_products.php:931`) dawał fałszywy exit 0 przy niedokończonym
+buildzie. Podstawa „bez runtime": czysty shell, test bez bazy/hostingu.
+Fix: dopasowanie zakotwiczone do linii (`^LOCKED$`, `^NO_WORK_(BUILD|REFRESH)`),
+zgodne z realnym formatem markerów (`shoper_build_products.php:68,158,163`).
+Test: `tests/build_wrapper_test.sh` sekcje I (fałszywe markery, dyskryminujące
+oba kotwice) + J (kontrakt markerów po stronie buildera) — 53/53.
+
+**H9 — CLOSED — cichy sukces po wyjątku w `cron/shoper_fetch_option_values.php`.**
+Błąd łapany w `catch (Throwable)` nie zmieniał kodu wyjścia → proces kończył
+exit 0 = cron raportował sukces przy awarii. Podstawa „bez runtime": ścieżka
+wyjątku, test bez bazy/hostingu (throwing config przy `require`).
+Fix: `$exitCode` = 1 w catch, `exit($exitCode)` na końcu pliku (po `ob_get_clean()`
+i zapisie logu); ścieżka LOCKED `exit(0)` i happy-path exit 0 zachowane.
+Test: `tests/option_values_exit_test.sh` — 6/6.
+**ZAKRES:** H9 obejmuje TYLKO ścieżkę `Throwable`. Błędy bez wyjątku (HTTP != 200,
+zły JSON — `$errors` + `break`) NADAL kończą się exit 0 — osobny, niezamknięty
+finding „silent success przy HTTP error", poza QR-F.
+
+**C2 — MOVED OUT → BEZPIECZEŃSTWO** (rozstrzygnięcie operatora). Rdzeń C2 (uncaught
+fatal `255` z bloku `finally`/`catch` w `shoper_reconcile_products.php`) jest już
+canonical w sekcji BEZPIECZEŃSTWO („opakować awaryjne logowanie w blokach catch
+w try/catch — 6 plików"), która jawnie NIE podlega kolejce QR-. Plik jest też
+pierwszym `--apply` w łańcuchu nocnym (powierzchnia C1/QR-J). Nie blokuje QR-F.
+
+**C3 — MOVED OUT → BEZPIECZEŃSTWO** (rozstrzygnięcie operatora). Bramka CLI dla
+plików `cron/` jest osobnym canonical security itemem w sekcji BEZPIECZEŃSTWO,
+poza kolejką QR-. Nie blokuje QR-F. (Szczegół dowodowy: 6 plików `cron/` nadal
+bez `php_sapi_name` — śledzone w tamtej sekcji, nie tutaj.)
+
+**Reszta retro-audytu — przypisana do właściwych obszarów, NIE blokuje QR-F:**
+- H6 (4 wrappery `--apply` poza HEAD), H8 (3 commity Allegro bez dowodu w VCS)
+  — CLOSED przez Q11 (scalenie historii; `e643023` i `97a9837` są przodkami `main`).
+- C1 (nocny bezobsługowy `--apply`) — QR-J (nightly PAUSED) + decyzja operatora.
+- H1 (getMessage na stdout), H3 (RODO) — sekcja BEZPIECZEŃSTWO (poza kolejką QR-).
+- C4 (testy nie wykonują kodu prod.), H4, H5, H7 (pricing), H10 (322024) — BLOCKED
+  do QR-G / bramkowane runtime/pricing/generator.
+
+**Status kodu:** C5 i H9 naprawione w working tree, przed commitem (commit pod
+bramką operatora). Wynikowi nie nadaje się `DEPLOYED`/`VERIFIED RUNTIME` przed
+QR-G/QR-H. Review: code-reviewer + test-reviewer — PASS (dwie rundy).
 
 ---
 

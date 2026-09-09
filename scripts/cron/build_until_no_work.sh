@@ -131,12 +131,14 @@ while [ "$iteracja" -lt "$MAX_ITER" ]; do
         exit "$kod"
     fi
 
-    case "$wyjscie" in
-        *LOCKED*)
-            echo "BUILD_WRAPPER: LOCKED na iteracji $iteracja — inna instancja buildera pracuje. Koniec bez pracy."
-            exit 0
-            ;;
-    esac
+    # Marker LOCKED buildera to CALA linia "LOCKED" (cron/shoper_build_products.php:68).
+    # Dopasowanie kotwiczymy do poczatku i konca linii, zeby przypadkowy tekst
+    # zawierajacy "LOCKED" w zwyklym wyjsciu (np. nazwa/SKU produktu) nie dawal
+    # falszywego sukcesu. Wzorzec jak przy licznikach nizej (sed z kotwica ^).
+    if printf '%s\n' "$wyjscie" | grep -q '^LOCKED$'; then
+        echo "BUILD_WRAPPER: LOCKED na iteracji $iteracja — inna instancja buildera pracuje. Koniec bez pracy."
+        exit 0
+    fi
 
     # Akumulacja licznikow. Sciezka NO_WORK konczy sie PRZED ich wypisaniem,
     # wiec przy ostatniej iteracji tych linii po prostu nie ma — grep zwroci pusto.
@@ -145,12 +147,13 @@ while [ "$iteracja" -lt "$MAX_ITER" ]; do
     [ -n "${u:-}" ] && suma_upsertow=$((suma_upsertow + u))
     [ -n "${s:-}" ] && suma_status_writes=$((suma_status_writes + s))
 
-    case "$wyjscie" in
-        *NO_WORK*)
-            echo "BUILD_WRAPPER: OK — NO_WORK po $iteracja iteracjach; upsertow=$suma_upsertow, status_writes=$suma_status_writes"
-            exit 0
-            ;;
-    esac
+    # Markery NO_WORK to linie zaczynajace sie od "NO_WORK_BUILD"/"NO_WORK_REFRESH"
+    # (cron/shoper_build_products.php:158,163). Kotwica na poczatek linii chroni
+    # przed przypadkowym "NO_WORK" w zwyklym wyjsciu buildera.
+    if printf '%s\n' "$wyjscie" | grep -qE '^NO_WORK_(BUILD|REFRESH)'; then
+        echo "BUILD_WRAPPER: OK — NO_WORK po $iteracja iteracjach; upsertow=$suma_upsertow, status_writes=$suma_status_writes"
+        exit 0
+    fi
 done
 
 echo "BUILD_WRAPPER: STOP — wyczerpano MAX_ITER=$MAX_ITER bez NO_WORK; upsertow=$suma_upsertow, status_writes=$suma_status_writes"

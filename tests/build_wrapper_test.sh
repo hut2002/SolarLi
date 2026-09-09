@@ -66,6 +66,14 @@ $tryb = getenv('STUB_MODE') ?: 'never';
 
 echo "MODE: refresh\nLAST_ID: 0\nPRODUCERS_MAP_FILE_EXISTS: 1\n";
 
+// C5: zwykle wyjscie buildera zawierajace "LOCKED"/"NO_WORK" jako SUBSTRING
+// (np. w nazwie/SKU produktu), NIE jako zakotwiczony marker. Iteracja przebiega
+// normalnie (falls-through do DONE), wiec petla nie powinna sie falszywie zamknac.
+if ($tryb === 'false_marker') { echo "PRODUKT 5116: opis ma slowo NO_WORK i LOCKED wewnatrz linii\n"; }
+// Wariant tylko z substringiem NO_WORK (bez LOCKED): pod starym kodem case *NO_WORK*
+// zapalilby sie, wiec ta sciezka niezaleznie dowodzi kotwicy NO_WORK.
+if ($tryb === 'false_noword') { echo "PRODUKT 5116: opis ma slowo NO_WORK wewnatrz linii, bez markera\n"; }
+
 if (strpos($tryb, 'locked') === 0) { echo "LOCKED\n"; exit(0); }
 
 if (strpos($tryb, 'fail_at:') === 0 && $n === (int) substr($tryb, 8)) {
@@ -186,6 +194,34 @@ else
     echo "  FAIL  H3 precheck poza petla"; bledy=$((bledy+1))
 fi
 if grep -q "CronLock" "$WRAPPER" && ! grep -q "GET_LOCK" "$WRAPPER"; then echo "  PASS  H4 brak wlasnej blokady (W4)"; zaliczone=$((zaliczone+1)); else echo "  FAIL  H4"; bledy=$((bledy+1)); fi
+
+echo ""
+echo "=== I. FALSZYWE MARKERY W ZWYKLYM WYJSCIU (C5) ==="
+# Builder zwraca zwykle wyjscie z substringiem LOCKED/NO_WORK (nie-marker) przez
+# wszystkie iteracje. Poprawny wrapper NIE moze tego uznac za marker: ma dojsc
+# do MAX_ITER (kod 4), a nie zakonczyc sie falszywym sukcesem po 1 iteracji.
+# Wariant z LOCKED (poisoned output zawiera tez slowo LOCKED) dowodzi kotwicy LOCKED:
+przygotuj falszywe "false_marker" ok
+kod=$(uruchom falszywe "false_marker")
+sprawdz "I1 substring LOCKED NIE konczy sukcesem -> MAX_ITER kod 4"          "4"    "$kod"
+sprawdz "I2 builder wywolany MAX_ITER=40 razy (bez falszywego STOP)"         "40"   "$(wywolan falszywe)"
+sprawdz "I3 brak falszywego komunikatu LOCKED"                               "nie"  "$(zawiera falszywe 'LOCKED na iteracji')"
+# Wariant tylko z NO_WORK (bez LOCKED) dowodzi NIEZALEZNIE kotwicy NO_WORK
+# (pod starym case *NO_WORK* ta sciezka dala by falszywy exit 0 po 1 iteracji):
+przygotuj falszywenw "false_noword" ok
+kod=$(uruchom falszywenw "false_noword")
+sprawdz "I4 substring NO_WORK (bez LOCKED) NIE konczy sukcesem -> kod 4"     "4"    "$kod"
+sprawdz "I5 builder wywolany 40 razy"                                        "40"   "$(wywolan falszywenw)"
+sprawdz "I6 brak falszywego podsumowania NO_WORK"                            "nie"  "$(zawiera falszywenw 'NO_WORK po')"
+
+echo ""
+echo "=== J. KONTRAKT MARKEROW PO STRONIE BUILDERA (C5) ==="
+# Po C5 wrapper wymaga DOKLADNYCH markerow. Jesli builder je przemianuje, rozjazd
+# ma wyjsc TU, a nie po 40 przebiegach na hostingu. Test greppuje realny builder.
+BUILDER_REAL="$ZRODLO/cron/shoper_build_products.php"
+if [ -f "$BUILDER_REAL" ] && grep -q 'echo "LOCKED' "$BUILDER_REAL"; then echo "  PASS  J1 builder emituje marker LOCKED"; zaliczone=$((zaliczone+1)); else echo "  FAIL  J1 builder nie emituje LOCKED"; bledy=$((bledy+1)); fi
+if [ -f "$BUILDER_REAL" ] && grep -q 'echo "NO_WORK_BUILD' "$BUILDER_REAL"; then echo "  PASS  J2 builder emituje NO_WORK_BUILD"; zaliczone=$((zaliczone+1)); else echo "  FAIL  J2 builder nie emituje NO_WORK_BUILD"; bledy=$((bledy+1)); fi
+if [ -f "$BUILDER_REAL" ] && grep -q 'echo "NO_WORK_REFRESH' "$BUILDER_REAL"; then echo "  PASS  J3 builder emituje NO_WORK_REFRESH"; zaliczone=$((zaliczone+1)); else echo "  FAIL  J3 builder nie emituje NO_WORK_REFRESH"; bledy=$((bledy+1)); fi
 
 echo ""
 echo "=================================================="
