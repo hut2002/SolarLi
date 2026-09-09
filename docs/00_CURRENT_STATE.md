@@ -64,8 +64,10 @@ Trzy zasady użycia:
 > **STAN NA `2026-08-25` (dostępy DB/SSH: `2026-09-08`) — PRZECZYTAJ PRZED RESZTĄ PLIKU**
 >
 > ```
-> NIGHTLY AUTOMATION   PAUSED BY OPERATOR od 2026-08-22
->                      zrodlo: oswiadczenie operatora, NIE pomiar
+> NIGHTLY AUTOMATION   RESUMED 2026-09-09 (QR-J) — VERIFIED RUNTIME: pelny 9-jobowy
+>                      cykl 06:11-07:10 complete, 0 error/fatal, 0 exit 5
+>                      (sys_sync_runs 23-25). Wczesniej PAUSED BY OPERATOR
+>                      2026-08-22..2026-09-09 (oswiadczenie operatora + zmierzona cisza)
 > DATABASE ACCESS      RESTORED read-only 2026-09-08 (QR-G) — przyczyna blokady NIE USTALONA
 > SSH ACCESS           RESTORED 2026-09-08 (QR-G) — przyczyna blokady NIE USTALONA
 > ```
@@ -1928,7 +1930,13 @@ QR-I   CLOSED      2026-09-09: GOLDEN CHECKPOINT osiagniety. Ciag QR-A..H
                    rename/usuniecie galezi (osobna bramka HUMAN_GATE), backup
                    review 2026-09-30 (koordynator), QR-J (nightly), R14 (-> BEZP.).
                    Golden zdejmuje FROZEN z MPN / generator v3 / deployow spoza QR.
-QR-J   STILL REAL  nightly PAUSED, brak horyzontu
+QR-J   CLOSED      2026-09-09: kontrolowane wznowienie nightly. VERIFIED RUNTIME —
+                   pelny 9-jobowy cykl 06:11-07:10 complete (sys_sync_runs 23-25),
+                   0 error/fatal, 0 exit 5, delty +1/+3/+8 < SAFETY_LIMIT; build
+                   odswiezyl products (5116=4.05/0, orphan attrs 0, mapa producentow
+                   OK: 0 Solarli fallback /215). POZA ZAKRESEM (nie blokery):
+                   suspect=1 pierwszy live (prod 6625, stock 0); product_attributes
+                   i option_values poza cyklem (osobne joby)
 ```
 
 ### Cleanup Q12 — wykonane (replacement proof)

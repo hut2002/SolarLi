@@ -300,6 +300,11 @@ QR-I  GOLDEN CHECKPOINT — CLOSED 2026-09-09. Ciag QR-A..H rozstrzygniety
       QR-J (nightly), R14 (-> BEZPIECZENSTWO). Golden zdejmuje FROZEN z MPN / v3 /
       deployow spoza Quality Recovery
 QR-J  kontrolowane wznowienie nightly automation
+      CLOSED 2026-09-09 — VERIFIED RUNTIME: pelny 9-jobowy cykl 06:11-07:10 complete
+      (sys_sync_runs 23-25), 0 error/fatal, 0 exit 5, delty +1/+3/+8 < SAFETY_LIMIT;
+      build odswiezyl products (5116=4.05/0, orphan attrs 0, mapa producentow OK:
+      0 Solarli fallback /215). Poza zakresem, nie blokery: suspect=1 pierwszy live
+      (prod 6625); product_attributes i option_values poza cyklem (osobne joby)
 ```
 
 ### `QR-I` — treść canonical przeniesiona `2026-08-27`
@@ -367,6 +372,10 @@ Weryfikacja i użycie odzyskanego dostępu pozostają szeregowe.
 Warunkiem zamknięcia `QR-G` jest `SELECT CURRENT_USER()` oraz kontrola grantów
 z wynikiem PASS/FAIL i odtworzeniem **tego samego** modelu read-only,
 nie szerszego.
+
+> **CLOSED 2026-09-09.** Nightly wznowione i zweryfikowane runtime (pełny 9-jobowy
+> cykl `06:11`–`07:10` complete; patrz status `QR-J` wyżej i `docs/00`). Akapit
+> poniżej to zapis historyczny sprzed wznowienia.
 
 **`QR-J` nie ma dziś horyzontu czasowego.** Pauza kumuluje dług: `source_state`
 degraduje się przez cały czas jej trwania. Jeżeli kolejka się przedłuży, należy
