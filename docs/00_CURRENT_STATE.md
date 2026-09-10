@@ -6,7 +6,7 @@ Solarli — system sprzedażowo-integracyjny dla dropshippingu w fotowoltaice.
 
 ## Ostatnia aktualizacja
 
-`2026-09-08`
+`2026-09-10`
 
 ---
 
@@ -70,6 +70,10 @@ Trzy zasady użycia:
 >                      2026-08-22..2026-09-09 (oswiadczenie operatora + zmierzona cisza)
 > DATABASE ACCESS      RESTORED read-only 2026-09-08 (QR-G) — przyczyna blokady NIE USTALONA
 > SSH ACCESS           RESTORED 2026-09-08 (QR-G) — przyczyna blokady NIE USTALONA
+> CATEGORY MAPPING     CLOSED 2026-09-10 — VERIFIED RUNTIME: 856/856 produktow ma
+>                      allegro_category_id (bylo 107 NULL); builder wypelnia NULL z mapy
+>                      operatora (549478a + e5a7f08, DEPLOYED); szczegoly: sekcja A,
+>                      "Mapowanie kategorii Shoper -> Allegro"
 > ```
 >
 > **Sekcje poniżej opisują stan sprzed `2026-08-22` i NIE zostały tym wpisem
@@ -320,6 +324,49 @@ Osłona działa na produkcji: `4` ostrzeżenia `SKIP_INCOMPLETE_STOCKS` w cyklu
 Allowlista stocków (`$.stock.stock_id` + `$.options[]`) **pozostaje obowiązkowa**.
 Sweep jej NIE zastępuje. Test regresji: produkt `5116` — `purchase_price_net = 4.05`,
 `stock = 0` (`zweryfikowano: 2026-08-21`). Wartość `3.20` jest historyczna.
+
+### Mapowanie kategorii Shoper -> Allegro
+
+### Status: CLOSED — VERIFIED RUNTIME `2026-09-10`
+
+Model (decyzja operatora `2026-09-10`): tabela `product_category_map_shoper_alg`
+(utrzymywana ręcznie przez operatora) jest **DEFAULT-em per główna kategoria
+Shoper** (`$.category_id`; `$.categories[]` ignorowane). Istniejące
+`products.allegro_category_id` jest **override per produkt i ma pierwszeństwo**.
+Builder **wypełnia wyłącznie `NULL`** (`COALESCE` w upsercie) i nigdy nie nadpisuje
+istniejącej wartości; brak mapowania = `NULL` + `CATEGORY_UNMAPPED` w logu,
+bez przerywania builda. Kategoria **nie wchodzi** do `source_hash`, więc zmiana
+mapy nie dociera do istniejących produktów przez builder — do tego służy
+jednorazowy `scripts/manual/backfill_allegro_category.php` (DRY-RUN domyślnie,
+`--apply` osobno, UPDATE tylko przy `NULL`, lock buildera, transakcja).
+
+Kod: `549478a` (`fix: add Allegro category mapping`) + `e5a7f08`
+(`fix: secure Allegro category backfill errors` — zamknięcie A1 z security review:
+błąd połączenia bez wycieku DSN/użytkownika/trace). Oba na `origin/main`,
+**DEPLOYED** (`cron/shoper_build_products.php`, `scripts/manual/backfill_allegro_category.php`;
+sha1 hosta po normalizacji CR = bloby commitów; `php83 -l` PASS; backup poprzedniego
+backfillu w `logs/backup/`). Test: `tests/category_map_test.php` (57/57).
+
+Przed tym taskiem **żaden** mechanizm nie stosował mapy (repo, cała historia gita,
+triggery/eventy/procedury DB = 0); wszystkie 749 przypisań pochodziło z operacji
+sprzed repo (`<= 2026-03-28`), a każdy produkt utworzony od `2026-04-13` miał `NULL`.
+
+Mapa uzupełniona przez operatora `2026-09-10` (WRITE poza kodem): `133/135/136 -> 322024`,
+`137 -> 147642` (Narzędzia > Agregaty prądotwórcze); aktywnych map `35`.
+Override: `6946` (akumulator LiFePO4, Shoper `137`) `-> 19167`.
+
+Backfill (operator-run na hostingu): DRY-RUN `107/107`, bez mapowania `0`, exit `0`;
+`--apply`: zapisano `107`, pozostało `NULL 0`, exit `0`. Post-check read-only
+(`xeto7t_cloude`, `2026-09-10 08:44`): rozkład `322024 589 / 46107 197 / 121600 51 /
+121619 10 / 261258 7 / 147642 1 / 19167 1 / NULL 0 / razem 856`; `6945 -> 147642`,
+`6946 -> 19167`, `5116` bez zmian (`4.05 / 0 / 322024`); mismatch vs aktywna mapa
+(`COLLATE utf8mb4_general_ci`, bez `6946`) = `0`; suma CRC pozostałych kolumn
+`products`, `product_attributes` (2110 / `MAX(updated_at) 2026-08-11`), `alg_offers` (13)
+i `alg_product_manual_attributes` (3) identyczne z baseline sprzed `--apply`.
+
+Otwarte, NIE blokery (żyją w istniejących pozycjach backlogu): brak snapshotów
+`alg_category_parameters` dla `147642` i `19167` (poz. 22); enrich poza cyklem od
+`2026-08-11` — po backfillu 80 produktów wchodzi w PV scope `kind` (poz. 4).
 
 ### Stan danych
 

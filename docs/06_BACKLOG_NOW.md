@@ -9,7 +9,7 @@ Zadania zakończone nie są tu powtarzane — stan wykonany opisuje
 
 ## Ostatnia aktualizacja
 
-`2026-09-08`
+`2026-09-10`
 
 Statusy zgodnie ze słownikiem z `docs/00_CURRENT_STATE.md`:
 `DONE` / `LOCAL COMMITTED` / `MERGED` / `DEPLOYED` / `VERIFIED RUNTIME` / `PLANNED / POC`.
@@ -181,6 +181,15 @@ mówią o dwóch PRECONDITIONS i `F-RJC`. Pozycja `architecture-reviewer.md`
 ### DONE
 
 ```
+CATEGORY-MAP  produkty bez allegro_category_id (pierwszy task biznesowy po Golden)
+  — CLOSED 2026-09-10, VERIFIED RUNTIME. Kod 549478a + e5a7f08 (origin/main,
+    DEPLOYED). Model: mapa operatora = DEFAULT per kategoria Shoper, istniejaca
+    wartosc = override, builder wypelnia tylko NULL. Mapa +4 (133/135/136->322024,
+    137->147642; 35 aktywnych), override 6946->19167. Backfill operator-run
+    107/107, NULL 0; post-check read-only PASS (rozklad 856, mismatch 0, CRC
+    pozostalych kolumn / product_attributes / alg_offers = baseline).
+    Pelny status: docs/00 sekcja A "Mapowanie kategorii", liczby: docs/04.
+  — NIE zamyka: snapshoty 147642/19167 (poz. 22), enrich poza cyklem (poz. 4)
 QR-G  odzyskanie read-only verification DB i SSH
   — WYKONANE 2026-09-08. Warunek zamkniecia spelniony: SELECT CURRENT_USER()
     = xeto7t_cloude, kontrola grantow = PASS (bez tresci, 1b), model
@@ -1309,6 +1318,11 @@ Słownik `218961` ma `panele fotowoltaiczne` (`218961_1223722`) oraz `panel sola
 Status: **OTWARTE** — brak danych, nie brak mapowania
 
 - [ ] rozszerzyć enrich `product_attributes` o brakujące `kind`, albo uznać za zablokowane
+- [ ] `2026-09-10`: po backfillu kategorii `80` produktów weszło w PV scope
+      (`322024`/`121619`) enrich, a enrich nie biegł od `2026-08-11` — przy
+      następnym przebiegu zmieni się derywacja `kind` dla tych produktów.
+      Baseline `product_attributes` sprzed backfillu: `2110` wierszy,
+      `MAX(updated_at) 2026-08-11 20:15:14`. NON-BLOCKING dla CATEGORY-MAP
 
 ### 5. Push i deploy prac 322024
 
@@ -2035,6 +2049,9 @@ bazowego to co innego niż status oferty kanałowej.
 ### 22. Allegro foundation — pozostałe kategorie
 
 - [ ] odświeżyć snapshoty `46107`, `121600`, `121619`, `261258` (kwiecień 2026)
+- [ ] pobrać PIERWSZE snapshoty `147642` i `19167` — kategorie nowe od mapowania
+      `2026-09-10` (po `1` produkcie: `6945`, `6946`); bez nich `--check-params`
+      daje `5`. Fetch = API = bramka 8. NON-BLOCKING dla zamkniętego CATEGORY-MAP
 - [ ] przygotować matrix parametrów
 - [ ] `alg_attribute_value_map` — tabela nie istnieje w bazie
 

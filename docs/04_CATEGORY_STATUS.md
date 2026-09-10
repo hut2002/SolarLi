@@ -6,7 +6,7 @@ Aktualny stan kategorii Allegro używanych w Solarli.
 
 ## Ostatnia aktualizacja
 
-`2026-08-21`
+`2026-09-10`
 
 Statusy zgodnie ze słownikiem z `docs/00_CURRENT_STATE.md`.
 
@@ -33,22 +33,34 @@ Uwaga: `cron/allegro_fetch_category_parameters.php` przy okazji odświeżenia to
 może zapisać nowy `refresh_token` do `alg_accounts`. To jedyny nieodwracalny skutek
 uboczny tej operacji.
 
+`zweryfikowano: 2026-09-10` — kategorie `147642` i `19167` (nowe od mapowania
+`2026-09-10`) **nie mają żadnego snapshotu** w `alg_category_parameters`.
+`--check-params` dla ich produktów da `5` (brak definicji) niezależnie od danych
+produktu. Fetch = wywołanie API = bramka 8; nie wykonano. Pozycja `22` w `docs/06`.
+
 ---
 
 ## Liczba produktów per kategoria
 
-`zweryfikowano: 2026-08-21`
+`zweryfikowano: 2026-09-10` (post-check po backfillu, `xeto7t_cloude`)
 
 ```
-322024          509
-46107           181
-121600           42
+322024          589
+46107           197
+121600           51
 121619           10
 261258            7
-bez kategorii   106
+147642            1
+19167             1
+bez kategorii     0
                 ---
-razem           855
+razem           856
 ```
+
+Stan `2026-08-21` (historyczny): `509 / 181 / 42 / 10 / 7 / bez kategorii 106 / razem 855`.
+Różnica = backfill `107` produktów z mapy operatora + `1` nowy produkt z cyklu
+nocnego `2026-09-09`. Szczegóły i dowody: `docs/00` sekcja A, „Mapowanie kategorii
+Shoper -> Allegro".
 
 ---
 
@@ -224,8 +236,21 @@ pracami wymagają własnej diagnozy.
 
 ## Produkty bez kategorii
 
-`106` produktów nie ma `allegro_category_id`. Nie ustalono, czy to braki
-kategoryzacji, czy pominięcia świadome.
+**`0` — CLOSED, VERIFIED RUNTIME `2026-09-10`.** Wcześniejsze `106`/`107` produktów
+bez `allegro_category_id` to były produkty utworzone po `2026-04-13`, dla których
+nie istniał żaden mechanizm stosujący mapę operatora
+`product_category_map_shoper_alg` (builder nie znał kolumny). Od `549478a`
+builder wypełnia `NULL` z mapy po głównej kategorii Shoper (istniejąca wartość
+= override, nigdy nie nadpisywana), a `107` istniejących wypełnił jednorazowy
+backfill operatora. Nowe mapy: `133/135/136 -> 322024`, `137 -> 147642`;
+override `6946 -> 19167`. Dowody i post-check: `docs/00` sekcja A.
+
+## 147642 i 19167
+
+`147642` (Narzędzia > Agregaty prądotwórcze) — `1` produkt (`6945`), DEFAULT dla
+Shoper `137`. `19167` — `1` produkt (`6946`, akumulator LiFePO4), override per
+produkt. **Brak snapshotów parametrów**, brak gałęzi w generatorze v2, zero prac
+nad mapowaniem parametrów. Nie są kategoriami kontrolnymi.
 
 ---
 
