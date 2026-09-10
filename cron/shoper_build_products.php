@@ -21,6 +21,14 @@ declare(strict_types=1);
  * na cały przebieg. Kolejność: DDL trzech tabel -> weryfikacja read-only
  * trzech kolumn -> dopiero ten plik.
  *
+ * CZWARTA zależność (mapowanie kategorii, 2026-09-10): tabela
+ *     product_category_map_shoper_alg  (shoper_category_id, allegro_category_id, is_active)
+ * czytana raz na starcie, przed bramką NO_WORK, w tym samym try/catch — jej brak
+ * na hostingu wywraca CAŁY przebieg. Istnieje w bazie (utrzymywana ręcznie przez
+ * operatora), więc nie wymaga migracji; przed deployem potwierdzić read-only.
+ * Model: mapa = DEFAULT per kategoria Shoper, products.allegro_category_id = OVERRIDE
+ * (COALESCE w upsercie; builder wypełnia wyłącznie NULL, nigdy nie nadpisuje).
+ *
  * PATCH 3 — availability_status (decyzje operatora, 2026-08-19):
  *   G1=A2  kolumna odzwierciedla obecność produktu w źródle; wiersze products
  *          bez odpowiednika w RAW obsługuje ODRĘBNY skrypt, nie ten plik
@@ -103,6 +111,29 @@ try {
             $producersMap = $producersMapData['map'];
         }
     }
+
+    // --- Mapa kategorii Shoper -> Allegro (product_category_map_shoper_alg) ---
+    //
+    // Tabela jest DEFAULT-em per kategoria Shoper, utrzymywanym recznie przez
+    // operatora. Istniejace products.allegro_category_id jest OVERRIDE i ma
+    // pierwszenstwo: upsert nizej uzywa COALESCE(allegro_category_id, VALUES(...)),
+    // wiec builder WYLACZNIE wypelnia NULL, NIGDY nie nadpisuje istniejacej wartosci.
+    // Klucz = GLOWNA kategoria produktu ($.category_id); $.categories[] jest ignorowane.
+    // Kategoria NIE wchodzi do source_hash — produkt bez zmian w zrodle nie jest
+    // przebudowywany tylko dlatego, ze operator dopisal wiersz do mapy (backfill
+    // istniejacych: scripts/manual/backfill_allegro_category.php).
+    $categoryMap = [];
+    $stmtCategoryMap = $pdo->query("
+        SELECT shoper_category_id, allegro_category_id
+        FROM product_category_map_shoper_alg
+        WHERE is_active = 1
+          AND allegro_category_id IS NOT NULL
+          AND allegro_category_id <> ''
+    ");
+    foreach ($stmtCategoryMap->fetchAll(PDO::FETCH_ASSOC) as $categoryMapRow) {
+        $categoryMap[(int) $categoryMapRow['shoper_category_id']] = (string) $categoryMapRow['allegro_category_id'];
+    }
+    echo "CATEGORY_MAP_LOADED entries=" . count($categoryMap) . "\n";
 
     $mode = 'build';
     $lastId = 0;
@@ -198,8 +229,8 @@ try {
     $stmtPrevStatus = $pdo->prepare("SELECT availability_status, stock FROM products WHERE shoper_product_id = :pid LIMIT 1");
 
     $stmtUpsert = $pdo->prepare("
-        INSERT INTO products (shoper_product_id, sku, name, price_gross, purchase_price_net, allegro_price_gross, stock, raw_json, availability_status, updated_at, created_at)
-        VALUES (:shoper_product_id, :sku, :name, :price_gross, :purchase_price_net, :allegro_price_gross, :stock, :raw_json, :availability_status, NOW(), NOW())
+        INSERT INTO products (shoper_product_id, sku, name, price_gross, purchase_price_net, allegro_price_gross, stock, allegro_category_id, raw_json, availability_status, updated_at, created_at)
+        VALUES (:shoper_product_id, :sku, :name, :price_gross, :purchase_price_net, :allegro_price_gross, :stock, :allegro_category_id, :raw_json, :availability_status, NOW(), NOW())
         ON DUPLICATE KEY UPDATE
             sku = VALUES(sku),
             name = VALUES(name),
@@ -207,6 +238,7 @@ try {
             purchase_price_net = VALUES(purchase_price_net),
             allegro_price_gross = VALUES(allegro_price_gross),
             stock = VALUES(stock),
+            allegro_category_id = COALESCE(allegro_category_id, VALUES(allegro_category_id)),
             raw_json = VALUES(raw_json),
             availability_status = VALUES(availability_status),
             updated_at = NOW()
@@ -904,6 +936,16 @@ try {
             continue;
         }
 
+        // Kategoria Allegro z mapy DEFAULT po GLOWNEJ kategorii Shoper. Brak
+        // mapowania NIE blokuje builda: wiersz dostaje NULL (istniejacy NULL
+        // zostaje NULL), a komunikat pozwala operatorowi dopisac wiersz do mapy.
+        // Istniejaca wartosc w products jest chroniona przez COALESCE w upsercie.
+        $shoperCategoryId = (int) ($productData['category_id'] ?? 0);
+        $allegroCategoryId = $categoryMap[$shoperCategoryId] ?? null;
+        if ($allegroCategoryId === null) {
+            echo "CATEGORY_UNMAPPED product_id=$productId shoper_category_id=$shoperCategoryId\n";
+        }
+
         $stmtUpsert->execute([
             ':shoper_product_id' => $shoperProductId,
             ':sku' => $sku,
@@ -912,6 +954,7 @@ try {
             ':purchase_price_net' => $purchasePriceNet,
             ':allegro_price_gross' => $allegroPriceGross,
             ':stock' => $stockQuantity,
+            ':allegro_category_id' => $allegroCategoryId,
             ':raw_json' => $rawJson,
             // PATCH 3: potrzebne dla INSERT-u nowego produktu. $stmtStatus wyzej
             // jest UPDATE-em, wiec dla wiersza, ktory jeszcze nie istnieje, trafia
