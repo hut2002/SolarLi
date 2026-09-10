@@ -67,6 +67,23 @@ sprawdz('BACKFILL_OVERRIDES zawiera wylacznie 6946 -> 19167',
     BACKFILL_OVERRIDES === [6946 => '19167'], var_export(BACKFILL_OVERRIDES, true));
 
 // ---------------------------------------------------------------------------
+// A1. bezpiecznyOpisWyjatku() — bez sekretow z PDOException (security-review A1)
+// ---------------------------------------------------------------------------
+echo "A1. bezpiecznyOpisWyjatku()\n";
+
+$wyjatekPdo = new PDOException(
+    "SQLSTATE[HY000] [1045] Access denied for user 'tajny_user'@'tajny.host.example' (using password: YES) dsn=mysql:host=tajny.host.example;dbname=tajna_baza"
+);
+$opis = bezpiecznyOpisWyjatku($wyjatekPdo);
+sprawdz('opis zawiera klase wyjatku', str_contains($opis, 'PDOException'), $opis);
+sprawdz('opis zawiera nazwe pliku i linie, bez sciezki',
+    (bool) preg_match('/ w [A-Za-z0-9_.-]+\.php:\d+$/', $opis) && !str_contains($opis, DIRECTORY_SEPARATOR), $opis);
+foreach (['tajny_user', 'tajny.host.example', 'tajna_baza', 'Access denied', 'SQLSTATE', 'dsn=', 'password'] as $sekret) {
+    sprawdz("opis NIE zawiera '{$sekret}'", !str_contains($opis, $sekret), $opis);
+}
+sprawdz('opis nie zawiera trace', !str_contains($opis, '#0') && !str_contains($opis, '__construct'), $opis);
+
+// ---------------------------------------------------------------------------
 // B. NIEZMIENNIKI PLIKÓW — builder
 // ---------------------------------------------------------------------------
 echo "B1. cron/shoper_build_products.php\n";
@@ -145,6 +162,19 @@ sprawdz('sciezka do config.php dwa poziomy w gore (docs/06 poz. 13)',
     str_contains($backfillKod, "require __DIR__ . '/../../config.php'") && !str_contains($backfillKod, "require __DIR__ . '/../config.php'"));
 sprawdz('NIE laduje lib/Logger.php (DRY-RUN bez zapisu do sys_logs)',
     !preg_match('/require[^;]*Logger\.php/', $backfillKod));
+
+// A1: polaczenie z baza w try/catch, bez wycieku komunikatu/trace wyjatku
+sprawdz('A1: new Db(...) i ->pdo() stoja wewnatrz try',
+    (bool) preg_match('/try \{\s*\$db = new Db\([^;]*\);\s*\$pdo = \$db->pdo\(\);\s*\} catch \(Throwable \$e\) \{/', $backfillKod));
+sprawdz('A1: blad polaczenia konczy sie non-zero exit',
+    (bool) preg_match('/\} catch \(Throwable \$e\) \{\s*echo "ERROR: polaczenie z baza[^;]*;\s*exit\(1\);/', $backfillKod));
+sprawdz('A1: zaden catch nie wypisuje getMessage()',
+    !str_contains($backfillKod, 'getMessage('));
+sprawdz('A1: brak getTraceAsString()/getTrace()/getPrevious() w kodzie',
+    !preg_match('/getTrace(AsString)?\(|getPrevious\(/', $backfillKod));
+sprawdz('A1: oba catch uzywaja bezpiecznyOpisWyjatku()',
+    substr_count($backfillKod, 'bezpiecznyOpisWyjatku($e)') === 2 && substr_count($backfillKod, 'catch (Throwable $e)') === 2);
+sprawdz('A1: brak set_exception_handler/error_reporting hackow', !preg_match('/set_exception_handler|display_errors/', $backfillKod));
 sprawdz('jedyny UPDATE dotyczy products.allegro_category_id',
     substr_count($backfillKod, 'UPDATE products') === 1 && substr_count($backfillKod, 'UPDATE ') === 1);
 sprawdz('UPDATE pisze wylacznie przy NULL',

@@ -58,6 +58,19 @@ function wybierzKategorieAllegro(?string $existing, int $shoperProductId, int $s
     return null;
 }
 
+/**
+ * Bezpieczny opis wyjatku do stdout/logu — testowany w tests/category_map_test.php.
+ *
+ * CELOWO bez getMessage() i bez trace: PDOException z lib/Db.php niesie DSN, uzytkownika
+ * i host bazy (np. "Access denied for user 'x'@'host'"), a trace uncaught wyjatku
+ * drukuje argumenty PDO::__construct, w tym prefiks hasla. Ta sama klasa defektu zostala
+ * usunieta z buildera w 6586edc. Zostaje klasa wyjatku, nazwa pliku (bez sciezki) i linia.
+ */
+function bezpiecznyOpisWyjatku(Throwable $e): string
+{
+    return get_class($e) . ' w ' . basename($e->getFile()) . ':' . $e->getLine();
+}
+
 // Plik dolaczony przez test: udostepnij funkcje i stale, nie uruchamiaj logiki.
 if (defined('BACKFILL_ALLEGRO_CATEGORY_NO_MAIN')) {
     return;
@@ -86,8 +99,15 @@ $config = require __DIR__ . '/../../config.php';
 require __DIR__ . '/../../lib/Db.php';
 require __DIR__ . '/../../lib/CronLock.php';
 
-$db = new Db($config['db'] ?? []);
-$pdo = $db->pdo();
+// Polaczenie z baza w OSOBNYM try/catch: uncaught PDOException drukowalby DSN,
+// uzytkownika, host i argumenty PDO::__construct (prefiks hasla) na stdout.
+try {
+    $db = new Db($config['db'] ?? []);
+    $pdo = $db->pdo();
+} catch (Throwable $e) {
+    echo "ERROR: polaczenie z baza nie powiodlo sie (" . bezpiecznyOpisWyjatku($e) . ")\n";
+    exit(1);
+}
 echo "baza: " . (string) ($config['db']['name'] ?? '(nieznana)') . "\n";
 
 $lock = null;
@@ -198,7 +218,8 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    echo "ERROR: " . $e->getMessage() . "\n";
+    // Bez getMessage(): komunikaty PDO potrafia niesc user@host bazy.
+    echo "ERROR: przebieg przerwany (" . bezpiecznyOpisWyjatku($e) . ")\n";
     $exitCode = 1;
 } finally {
     if ($lock !== null) {
