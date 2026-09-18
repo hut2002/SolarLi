@@ -126,6 +126,47 @@ final class IdentityDecisionRules
     }
 
     /**
+     * MARK_NO_MPN — brak bramki specyficznej dla akcji; obowiązuje wyłącznie wspólny
+     * prefiks odmów (STALE_DECISION -> NO_EVALUATION -> WITHDRAWN, v4.2.2 §3 (ii) /
+     * v4.2 §3.1 (ii)). Zwraca kod odmowy albo null.
+     *
+     * @param array<string, mixed>       $req  {decided_on_*?}
+     * @param array<string, mixed>       $head
+     * @param array<string, mixed>|null  $E
+     */
+    public static function refuseMarkNoMpn(array $req, array $head, ?array $E): ?string
+    {
+        return self::preconditionRefusal($req, $head, $E);
+    }
+
+    /**
+     * REOPEN — jak MARK_NO_MPN: wyłącznie wspólny prefiks odmów (v4.2 §3.1 (ii):
+     * REOPEN na głowie z E WITHDRAWN -> WITHDRAWN; PENDING -> NO_EVALUATION).
+     *
+     * @param array<string, mixed>       $req  {decided_on_*?}
+     * @param array<string, mixed>       $head
+     * @param array<string, mixed>|null  $E
+     */
+    public static function refuseReopen(array $req, array $head, ?array $E): ?string
+    {
+        return self::preconditionRefusal($req, $head, $E);
+    }
+
+    /**
+     * CONFIRM_OWN_ROLE — wyłącznie wspólny prefiks odmów (wymiar ROLE nie ma bramki
+     * kandydata/komponentu). Wymóg manufacturer_id NOT NULL to walidacja kształtu
+     * wejścia (ck_dec_role_manufacturer), egzekwowana w warstwie zapisu, nie odmowa.
+     *
+     * @param array<string, mixed>       $req  {decided_on_*?}
+     * @param array<string, mixed>       $head
+     * @param array<string, mixed>|null  $E
+     */
+    public static function refuseConfirmOwnRole(array $req, array $head, ?array $E): ?string
+    {
+        return self::preconditionRefusal($req, $head, $E);
+    }
+
+    /**
      * G1-3 (clarify §2): suggested_action po REJECT_CANDIDATE, gdy w E nie zostaje
      * żaden kandydat PROPOSED, a głowa nie ma Dc (CODE ACTIVE) ani R (REOPEN pending)
      * -> REQUEST_SUPPLIER_DATA. Przy ≥1 PROPOSED (ACCEPT_CANDIDATE) albo Dc/R -> null
