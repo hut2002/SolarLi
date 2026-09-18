@@ -145,6 +145,18 @@ foreach (['idem_key', 'dedup_key', 'active_key'] as $g) {
         preg_match('/' . $g . '\s+\S.*\sAS\s*\(/', $f001code) === 1);
 }
 
+// --- 1c-bis. ERRATA #1901 (regression): idem_key/dedup_key MUSZA opakowac kolumne
+//     CHAR w RTRIM. MariaDB #1901 odrzuca PERSISTENT wyrazenie nad CHAR bez jawnego
+//     RTRIM (padding CHAR jest niedeterministyczny). Skan po DDL BEZ komentarzy
+//     ($f001code), wiec naglowkowa wzmianka o RTRIM nie daje falszywego PASS.
+//     Kontrakt: FAIL na wersji 001 sprzed hotfixa (identity_fingerprint / document_hash
+//     bez RTRIM), PASS na obecnym hotfixie. Literaly RTRIM(<col>) wystepuja w DDL
+//     wylacznie w tych dwoch wyrazeniach generowanych. ---
+sprawdz('001 (#1901): idem_key opakowuje RTRIM(identity_fingerprint)',
+    stripos($f001code, 'RTRIM(identity_fingerprint)') !== false);
+sprawdz('001 (#1901): dedup_key opakowuje RTRIM(document_hash)',
+    stripos($f001code, 'RTRIM(document_hash)') !== false);
+
 // --- 1d. E-1: brak kolumny `dimension` w calym sql/identity (DDL bez komentarzy) ---
 $dimHit = false;
 foreach ([$f001, $f002, $f003, $f900] as $blob) {

@@ -6,7 +6,8 @@ Solarli — system sprzedażowo-integracyjny dla dropshippingu w fotowoltaice.
 
 ## Ostatnia aktualizacja
 
-`2026-09-18` (sekcja C: Product identity — foundation w main; reszta bez zmian)
+`2026-09-19` (sekcja C: Product identity — S2 DDL WYKONANE na LIVE + runtime schema
+VERIFIED read-only; errata #1901 resolved; reszta bez zmian)
 
 ---
 
@@ -74,11 +75,18 @@ Trzy zasady użycia:
 >                      allegro_category_id (bylo 107 NULL); builder wypelnia NULL z mapy
 >                      operatora (549478a + e5a7f08, DEPLOYED); szczegoly: sekcja A,
 >                      "Mapowanie kategorii Shoper -> Allegro"
-> MPN / IDENTITY       FOUNDATION W MAIN 2026-09-18 — kod G1, G1-b, S5, S6 i S2
->                      (schema DDL + checker) COMMITTED + PUSHED na origin/main,
->                      HEAD 291f264. NIE DEPLOYED, DDL NIE wykonane na LIVE DB,
->                      NIE VERIFIED RUNTIME. Zrodlo MPN u dostawcy nadal NIE istnieje
->                      (oba fakty: zweryfikowano LIVE DB read-only 2026-09-18).
+> MPN / IDENTITY       SCHEMA FOUNDATION LIVE 2026-09-19 — S2 DDL (001+002+003)
+>                      WYKONANE recznie przez operatora na yu7ru4_integrator;
+>                      RUNTIME SCHEMA VERIFIED read-only (7 tabel + 1 view, 0 rows,
+>                      25 FK, 20 named CHECK, generated STORED+RTRIM, view INVOKER
+>                      + ORDER BY dh.id; zweryfikowano 2026-09-19 kontem read-only
+>                      xeto7t_cloude). Kod G1/G1-b/S5/S6 nadal COMMITTED+PUSHED,
+>                      HEAD 291f264. UWAGA: origin/main ma 001 SPRZED hotfixa #1901;
+>                      LIVE == lokalny hotfix (2xRTRIM) -> GAP origin/main<->LIVE do
+>                      zamkniecia osobnym checkpointem (commit za bramka §8).
+>                      To NIE jest production-live pipeline: zywy jest wylacznie
+>                      fundament schematu; zrodlo MPN u dostawcy nadal NIE istnieje;
+>                      R1 nadal REQUIRED przed pierwszym produkcyjnym --apply / G4.
 >                      Szczegoly: sekcja C, "Product identity — foundation w main"
 > ```
 >
@@ -684,25 +692,41 @@ REVIEWED          tak — FULL REVIEW, errata R1-R8, targeted re-review, errata
                   R7-b, final targeted re-review PASS; 0 BLOCKER, 0 REQUIRED;
                   freeze diff S2 = TAK (artefakty sesji w .claude/reports,
                   nie sa zrodlem prawdy)
-TESTED            statycznie / lokalnie (testy w repo); NIE na LIVE DB
-LOCAL COMMITTED   tak (291f264)
-PUSHED            tak (origin/main == 291f264)
-DEPLOYED          NIE
-EXECUTED LIVE DB  NIE — DDL 001/002/003 NIE wykonane na yu7ru4_integrator,
-                  tabele identity NIE istnieja na LIVE (zweryfikowano:
-                  2026-09-18, information_schema.TABLES: 0 obiektow
-                  *identity* / manufacturer*, brak view v_identity_review_queue)
-VERIFIED RUNTIME  NIE — identity_schema_check.php --expect NIE uruchomiony
-                  na docelowych tabelach, bo ich jeszcze nie ma
+TESTED            statycznie / lokalnie (testy w repo) + RUNTIME SCHEMA read-only
+                  na LIVE (struktura). Wykonanie logiki pipeline na danych: NIE
+LOCAL COMMITTED   tak (291f264) — UWAGA: origin/main ma 001 SPRZED hotfixa #1901
+PUSHED            tak (origin/main == 291f264), ale BEZ hotfixa 001 (patrz nizej)
+DEPLOYED          NIE (schema DDL wykonane na LIVE, kod aplikacji nie wdrozony)
+EXECUTED LIVE DB  TAK — DDL 001 -> 002 -> 003 wykonane recznie przez operatora na
+                  yu7ru4_integrator (2026-09-19), bez ERROR/WARNING
+VERIFIED RUNTIME  SCHEMA: TAK (read-only verify 2026-09-19, konto xeto7t_cloude):
+                  7 tabel + 1 view v_identity_review_queue; 0 rows we wszystkich 7;
+                  FK 16 (001) + 9 (002) = 25; named CHECK ck_* = 20; generated
+                  idem_key/dedup_key/active_key = STORED, idem_key ma
+                  RTRIM(identity_fingerprint), dedup_key ma RTRIM(document_hash);
+                  view = 27 kolumn, SQL SECURITY INVOKER, decision_history
+                  ORDER BY dh.id; ENGINE InnoDB / utf8mb4.
+                  PIPELINE na danych: NIE VERIFIED (0 rows, brak zrodla MPN)
 ```
 
-Odłożone do etapu runtime MariaDB (nie zamknięte samym pushem S2):
+**Errata #1901 (resolved).** Pierwszy `001` zatrzymal sie na MariaDB #1901:
+PERSISTENT wyrazenie generowane nad `CHAR(64)` bez jawnego `RTRIM` (padding CHAR
+niedeterministyczny). A1-A3 powstaly puste. Fix punktowy: `RTRIM(identity_fingerprint)`
+w `idem_key` + `RTRIM(document_hash)` w `dedup_key` (+ komentarz). Rerun 001 PASS,
+potem 002 PASS, 003 PASS. LIVE odpowiada temu hotfixowi. Regresja pokryta:
+`tests/identity_schema_check_test.php` (asercje `#1901`, FAIL na wersji bez RTRIM).
+Zrodlo hotfixa `001` zostanie **utrwalone tym checkpointem** (commit za bramka §8);
+do tego czasu `origin/main` niesie wersje 001 sprzed hotfixa.
 
-- faktyczne `CREATE` / `ALTER` na LIVE DB (osobna diagnoza + bramka §8),
-- cykle i composite FK w `002_add_fk.sql`,
-- semantyka `IF NOT EXISTS` przy rerunie,
-- zachowanie znormalizowanych `CHECK` / kolumn generowanych,
-- faktyczny `--expect` na utworzonym schemacie.
+Odłożone do dalszego etapu runtime MariaDB (nie zamknięte tym checkpointem):
+
+- semantyka `ADD FOREIGN KEY IF NOT EXISTS` przy rerunie — DEFERRED/UNKNOWN
+  (weryfikacja = ponowny DDL; nie wykonano),
+- `identity_schema_check.php --expect` na docelowych tabelach — DEFERRED/UNKNOWN
+  (checker laczy sie kontem aplikacyjnym z `config.php`, poza bramka read-only
+  weryfikacji; do uruchomienia przez operatora),
+- sortowanie agregatow JSON widoku na realnych danych — DEFERRED (0 rows),
+- wykonanie logiki pipeline (evaluations/candidates/evidence/decisions) na danych.
 
 **R1 (traceability VALIDATION 282)** — nie istnieje utrwalony, niezależny
 artefakt review dla `VALIDATION 282`. R1 nie blokował G1 / S2 (code-dark

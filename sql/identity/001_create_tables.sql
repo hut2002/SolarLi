@@ -10,6 +10,8 @@
 -- Silnik / MariaDB 11.4:
 --   ENGINE=InnoDB, DEFAULT CHARSET=utf8mb4 (jawny), ROW_FORMAT=DYNAMIC.
 --   Kolumny generowane PERSISTENT + UNIQUE: idem_key, dedup_key, active_key.
+--   RTRIM(char) w idem_key/dedup_key: MariaDB #1901 odrzuca PERSISTENT
+--   wyrazenie nad CHAR bez jawnego RTRIM (padding CHAR jest niedeterministyczny).
 --   typ id/FK = BIGINT UNSIGNED (== products.id, sys_sync_runs.id — LIVE FACT
 --   z briefu; runtime potwierdzi identity_schema_check na LIVE DB).
 --   Bez kolumny `dimension` (E-1). Zero ALTER na istniejacych tabelach.
@@ -131,7 +133,7 @@ CREATE TABLE IF NOT EXISTS product_identity_evaluations (
     started_at     datetime        NOT NULL,
     finished_at    datetime        NOT NULL,
     idem_key       varchar(64) AS (IF(run_state = 'DONE',
-                       SHA2(CONCAT_WS('|', identity_id, identity_fingerprint, rules_version,
+                       SHA2(CONCAT_WS('|', identity_id, RTRIM(identity_fingerprint), rules_version,
                             triage, trigger_ref, base_evaluation_id), 256),
                        NULL)) PERSISTENT,
     PRIMARY KEY (id),
@@ -206,7 +208,7 @@ CREATE TABLE IF NOT EXISTS product_identity_evidence (
     checked_at     datetime        NULL,
     note           varchar(255)    NULL,
     dedup_key      char(64) AS (SHA2(CONCAT_WS('|', source_type,
-                       COALESCE(document_hash, source_url, ''),
+                       COALESCE(RTRIM(document_hash), source_url, ''),
                        COALESCE(candidate_id, 0), result), 256)) PERSISTENT,
     PRIMARY KEY (id),
     UNIQUE KEY uq_evd_eval_dedup (evaluation_id, dedup_key),

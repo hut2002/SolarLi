@@ -9,7 +9,8 @@ Zadania zakończone nie są tu powtarzane — stan wykonany opisuje
 
 ## Ostatnia aktualizacja
 
-`2026-09-18` (pozycja `1` TERAZ: product identity / MPN po S2; reszta bez zmian)
+`2026-09-19` (pozycja `1` TERAZ: product identity / MPN — S2 DDL WYKONANE na LIVE
++ runtime schema VERIFIED; errata #1901 resolved; reszta bez zmian)
 
 Statusy zgodnie ze słownikiem z `docs/00_CURRENT_STATE.md`:
 `DONE` / `LOCAL COMMITTED` / `MERGED` / `DEPLOYED` / `VERIFIED RUNTIME` / `PLANNED / POC`.
@@ -1192,9 +1193,12 @@ QR-G/QR-H. Review: code-reviewer + test-reviewer — PASS (dwie rundy).
 
 ### 1. Product identity / MPN enrichment
 
-Status `2026-09-18`: **FOUNDATION W MAIN (PUSHED) — NIE DEPLOYED, NIE VERIFIED
-RUNTIME.** Pozycja wyszła poza `PLANNED / POC` po stronie kodu i schematu;
-po stronie danych źródłowych i runtime pozostaje otwarta.
+Status `2026-09-19`: **SCHEMA FOUNDATION LIVE — S2 DDL WYKONANE na
+`yu7ru4_integrator`, RUNTIME SCHEMA VERIFIED (read-only).** Pozycja wyszła poza
+`PLANNED / POC` po stronie kodu i schematu, a schemat identity jest teraz fizycznie
+na LIVE. Po stronie danych źródłowych (brak MPN) i logiki pipeline pozostaje
+otwarta; to **nie** jest production-live pipeline — żywy jest wyłącznie fundament
+schematu.
 
 **Wykonane checkpointy techniczne (LIVE Git, `origin/main`):**
 
@@ -1208,11 +1212,21 @@ S2    DDL 7 tabel + view + rollback            291f264   COMMITTED + PUSHED,
       + identity_schema_check_test.php                   freeze diff = TAK
 ```
 
-Czym to **NIE** jest: DDL nie zostało wykonane na LIVE DB, tabele identity nie
-istnieją (`zweryfikowano: 2026-09-18`, `information_schema`: 0 obiektów),
-`--expect` nie był uruchomiony na docelowym schemacie, nic nie jest
-DEPLOYED. Szczegóły i granice: `docs/00_CURRENT_STATE.md`, sekcja C,
-„Product identity — foundation w main".
+Co **jest** wykonane (`zweryfikowano: 2026-09-19`, read-only, konto
+`xeto7t_cloude`): S2 DDL `001 -> 002 -> 003` wykonane ręcznie przez operatora;
+na LIVE istnieje 7 tabel identity + view `v_identity_review_queue`; 0 rows we
+wszystkich 7; FK 16 (001) + 9 (002) = 25; named CHECK `ck_*` = 20; kolumny
+generowane STORED (idem_key `RTRIM(identity_fingerprint)`, dedup_key
+`RTRIM(document_hash)`, active_key); view = 27 kolumn, SQL SECURITY INVOKER,
+`decision_history ORDER BY dh.id`; ENGINE InnoDB / utf8mb4.
+
+Czym to **NIE** jest: kod aplikacji nie jest DEPLOYED; logika pipeline nie była
+wykonana na danych (0 rows); `identity_schema_check.php --expect` **nie** był
+uruchomiony (DEFERRED/UNKNOWN — checker łączy się kontem aplikacyjnym, poza
+bramką read-only). **GAP `origin/main` ↔ LIVE:** `origin/main` niesie `001`
+sprzed hotfixa #1901; LIVE == lokalny hotfix (2×RTRIM) — do zamknięcia osobnym
+checkpointem (commit za bramką §8). Szczegóły i granice:
+`docs/00_CURRENT_STATE.md`, sekcja C, „Product identity — foundation w main".
 
 Bez tego kategoria `322024` pozostaje niepublikowalna — parametr `224017`
 (`Kod producenta`) jest wymagany i nierozwiązany dla wszystkich `509` produktów.
@@ -1270,39 +1284,45 @@ Możliwe ścieżki pozyskania evidence, żadna nie jest obowiązkowo pierwsza:
 - [ ] karty katalogowe producentów
 - [ ] POC identyfikacji: kandydat → wyszukanie → ranking → evidence
 
-### MODEL DANYCH — ZAPROJEKTOWANY I W MAIN (S2), NIE WYKONANY NA LIVE
+### MODEL DANYCH — WYKONANY NA LIVE (S2 DDL), RUNTIME SCHEMA VERIFIED
 
-Wcześniejsze brzmienie tej sekcji („nie jest zaprojektowany, nie ma
-zatwierdzonego DDL") jest **historyczne** i przestało być prawdziwe
-`2026-09-18`. Model danych jest zaprojektowany i przeszedł review; DDL jest
-w repo (`sql/identity/001..003`, rollback `900`) w commicie `291f264`.
-Uzasadnienie modelu pozostaje to samo: zaakceptowany MPN niesie **evidence**
-i **confidence**, pojedyncza kolumna `producer_code` tego nie zapewnia — stąd
-osobne tabele kandydatów, evidence i decyzji.
+Model danych jest zaprojektowany, przeszedł review i **jest fizycznie na LIVE**
+(`zweryfikowano: 2026-09-19`). DDL w repo (`sql/identity/001..003`, rollback
+`900`); commit `291f264` niesie 001 **sprzed** hotfixa #1901 — utrwalenie
+poprawionego 001 to osobny checkpoint (patrz niżej). Uzasadnienie modelu bez
+zmian: zaakceptowany MPN niesie **evidence** i **confidence**, pojedyncza kolumna
+`producer_code` tego nie zapewnia — stąd osobne tabele kandydatów, evidence
+i decyzji.
 
-**NIE wykonano** na `yu7ru4_integrator`: żadne `CREATE` / `ALTER` z S2 nie
-poszło na LIVE (`zweryfikowano: 2026-09-18`, `information_schema.TABLES`:
-0 obiektów identity). To osobny epizod WRITE (DDL) pod Zasadą 10 z
-`docs/02_PROJECT_RULES.md` i bramką §8 — **nie jest tu planowany**; wymaga
-własnej diagnozy i gate.
+**Wykonano** na `yu7ru4_integrator` (ręcznie przez operatora, 2026-09-19,
+bez ERROR/WARNING): `001 -> 002 -> 003`. Runtime schema zweryfikowany read-only:
+7 tabel + 1 view, 0 rows, 25 FK, 20 named CHECK, generated STORED+RTRIM, view
+INVOKER + `ORDER BY dh.id`, InnoDB/utf8mb4.
 
-Odłożone do etapu runtime MariaDB (nie zamknięte pushem S2):
+**Errata #1901 (resolved).** Pierwszy `001` przerwał się na MariaDB #1901
+(PERSISTENT generated nad `CHAR(64)` bez jawnego `RTRIM`; A1-A3 puste). Fix:
+`RTRIM(identity_fingerprint)` w `idem_key` + `RTRIM(document_hash)` w `dedup_key`.
+Rerun 001/002/003 PASS. Regresja pokryta asercjami `#1901`
+w `tests/identity_schema_check_test.php` (FAIL bez RTRIM). Źródło hotfixa `001`
+zostanie **utrwalone tym checkpointem** (commit za bramką §8).
 
-- [ ] faktyczne `CREATE` / `ALTER` na LIVE DB
-- [ ] cykle / composite FK (`002_add_fk.sql`)
-- [ ] semantyka `IF NOT EXISTS` przy rerunie
-- [ ] zachowanie znormalizowanych `CHECK` / kolumn generowanych
-- [ ] faktyczny `identity_schema_check.php --expect` na utworzonym schemacie
+Odłożone do dalszego etapu runtime MariaDB (nie zamknięte tym checkpointem):
+
+- [ ] semantyka `ADD FOREIGN KEY IF NOT EXISTS` przy rerunie — DEFERRED/UNKNOWN
+- [ ] `identity_schema_check.php --expect` na tabelach LIVE — DEFERRED/UNKNOWN
+      (checker łączy się kontem aplikacyjnym; krok operatora)
+- [ ] sortowanie agregatów JSON widoku na realnych danych — DEFERRED (0 rows)
+- [ ] wykonanie logiki pipeline (evaluations/candidates/evidence/decisions)
 
 **R1 — traceability VALIDATION 282: WYMAGANE przed pierwszym produkcyjnym
 `--apply` (G4).** Brak utrwalonego niezależnego artefaktu review dla
-`VALIDATION 282`. Nie blokowało G1 / S2. Bez tego artefaktu G4 = BLOCKED
-(fail-closed). Bez waivera, bez powtarzania validation.
+`VALIDATION 282`. Nie blokowało G1 / S2 ani schema DDL. Bez tego artefaktu
+G4 = BLOCKED (fail-closed). Bez waivera, bez powtarzania validation.
 
-**NEXT po S2 (jedno):** read-only diagnoza gotowości do wykonania DDL S2 na LIVE
-— warunki wejścia (P1/P2, nightly, rollback, R1) i lista otwartych rozjazdów
-runtime MariaDB z powyższej listy. Wynik = decyzja operatora o osobnym gate na
-DDL; **sam DDL nie jest częścią tego kroku.**
+**NEXT po S2 (jedno):** jeden końcowy checkpoint utrwalający hotfix `001` (#1901)
++ regression test + ta synchronizacja canonical docs w jednym commicie — za
+osobną bramką §8 (commit/push nie są częścią tego kroku). Zamyka to GAP
+`origin/main` ↔ LIVE.
 
 Docelowy kontrakt reguły w generatorze — również do zatwierdzenia:
 
