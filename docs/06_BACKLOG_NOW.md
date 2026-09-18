@@ -9,7 +9,7 @@ Zadania zakończone nie są tu powtarzane — stan wykonany opisuje
 
 ## Ostatnia aktualizacja
 
-`2026-09-10`
+`2026-09-18` (pozycja `1` TERAZ: product identity / MPN po S2; reszta bez zmian)
 
 Statusy zgodnie ze słownikiem z `docs/00_CURRENT_STATE.md`:
 `DONE` / `LOCAL COMMITTED` / `MERGED` / `DEPLOYED` / `VERIFIED RUNTIME` / `PLANNED / POC`.
@@ -1190,21 +1190,41 @@ QR-G/QR-H. Review: code-reviewer + test-reviewer — PASS (dwie rundy).
 
 ## TERAZ — pozycje o najwyższym priorytecie
 
-### 1. POC product identity / MPN enrichment
+### 1. Product identity / MPN enrichment
 
-Status: **PLANNED / POC — DO ANALIZY**
+Status `2026-09-18`: **FOUNDATION W MAIN (PUSHED) — NIE DEPLOYED, NIE VERIFIED
+RUNTIME.** Pozycja wyszła poza `PLANNED / POC` po stronie kodu i schematu;
+po stronie danych źródłowych i runtime pozostaje otwarta.
 
-**NIE ZAIMPLEMENTOWANE. NIE JEST ŹRÓDŁEM PRAWDY. NIE JEST ZATWIERDZONĄ ARCHITEKTURĄ.**
+**Wykonane checkpointy techniczne (LIVE Git, `origin/main`):**
+
+```
+G1    pure identity core                       6560b0c   COMMITTED + PUSHED
+G1-b  CandidateRules + DecisionRules           6560b0c   COMMITTED + PUSHED
+S5    SQL state reader                         149afcc   COMMITTED + PUSHED
+S6    decision transaction writer              b81af24   COMMITTED + PUSHED
+S2    DDL 7 tabel + view + rollback            291f264   COMMITTED + PUSHED,
+      + identity_schema_check.php (--expect)             review chain PASS,
+      + identity_schema_check_test.php                   freeze diff = TAK
+```
+
+Czym to **NIE** jest: DDL nie zostało wykonane na LIVE DB, tabele identity nie
+istnieją (`zweryfikowano: 2026-09-18`, `information_schema`: 0 obiektów),
+`--expect` nie był uruchomiony na docelowym schemacie, nic nie jest
+DEPLOYED. Szczegóły i granice: `docs/00_CURRENT_STATE.md`, sekcja C,
+„Product identity — foundation w main".
 
 Bez tego kategoria `322024` pozostaje niepublikowalna — parametr `224017`
 (`Kod producenta`) jest wymagany i nierozwiązany dla wszystkich `509` produktów.
 
-Ustalenie z `2026-08-21`: nie istnieje dziś **żadne** wiarygodne źródło MPN —
-ani w Shoper RAW, ani w `products`, ani w `product_attributes`, ani w
-`alg_product_manual_attributes`. Szczegółowa ocena kandydatów:
-`docs/00_CURRENT_STATE.md`, sekcja C.
+Ustalenie z `2026-08-21` — **nadal prawdziwe** (`zweryfikowano: 2026-09-18`,
+LIVE DB read-only): nie istnieje dziś **żadne** wiarygodne źródło MPN — ani
+w Shoper RAW, ani w `products`, ani w `product_attributes`, ani
+w `alg_product_manual_attributes`. Foundation tego nie zmienia; daje tylko
+miejsce na kandydatów, evidence i decyzje. Szczegółowa ocena kandydatów
+i liczby z `2026-09-18`: `docs/00_CURRENT_STATE.md`, sekcja C.
 
-Hipoteza do zbadania:
+Hipoteza (historyczna, z etapu POC; kontrakt poniżej obowiązuje nadal):
 
 ```
 lokalne dane produktu (nazwa / opis / specyfikacja)
@@ -1250,25 +1270,39 @@ Możliwe ścieżki pozyskania evidence, żadna nie jest obowiązkowo pierwsza:
 - [ ] karty katalogowe producentów
 - [ ] POC identyfikacji: kandydat → wyszukanie → ranking → evidence
 
-### MODEL DANYCH = DO USTALENIA W POC
+### MODEL DANYCH — ZAPROJEKTOWANY I W MAIN (S2), NIE WYKONANY NA LIVE
 
-**Nie jest zaprojektowany. Nie ma zatwierdzonego DDL. Nie proponujemy tu tabeli
-ani kolumn.**
+Wcześniejsze brzmienie tej sekcji („nie jest zaprojektowany, nie ma
+zatwierdzonego DDL") jest **historyczne** i przestało być prawdziwe
+`2026-09-18`. Model danych jest zaprojektowany i przeszedł review; DDL jest
+w repo (`sql/identity/001..003`, rollback `900`) w commicie `291f264`.
+Uzasadnienie modelu pozostaje to samo: zaakceptowany MPN niesie **evidence**
+i **confidence**, pojedyncza kolumna `producer_code` tego nie zapewnia — stąd
+osobne tabele kandydatów, evidence i decyzji.
 
-Powód, dla którego nie da się tego rozstrzygnąć teraz: kontrakt POC wymaga, żeby
-zaakceptowany MPN niósł **evidence** (źródło zewnętrzne) i **confidence**
-(poziom pewności). Pojedyncza kolumna typu `producer_code` **tego nie zapewnia** —
-przechowałaby samą wartość, gubiąc to, skąd pochodzi i jak bardzo jest pewna.
-Wartość bez pochodzenia jest nieodróżnialna od zgadniętej, czyli dokładnie tym,
-czego POC ma unikać.
+**NIE wykonano** na `yu7ru4_integrator`: żadne `CREATE` / `ALTER` z S2 nie
+poszło na LIVE (`zweryfikowano: 2026-09-18`, `information_schema.TABLES`:
+0 obiektów identity). To osobny epizod WRITE (DDL) pod Zasadą 10 z
+`docs/02_PROJECT_RULES.md` i bramką §8 — **nie jest tu planowany**; wymaga
+własnej diagnozy i gate.
 
-Do ustalenia w POC, po zebraniu evidence:
+Odłożone do etapu runtime MariaDB (nie zamknięte pushem S2):
 
-- co dokładnie trzeba przechowywać obok samej wartości MPN
-- jak reprezentować wiele kandydatów i ich ranking
-- gdzie to mieszka i czy wymaga nowej struktury
+- [ ] faktyczne `CREATE` / `ALTER` na LIVE DB
+- [ ] cykle / composite FK (`002_add_fk.sql`)
+- [ ] semantyka `IF NOT EXISTS` przy rerunie
+- [ ] zachowanie znormalizowanych `CHECK` / kolumn generowanych
+- [ ] faktyczny `identity_schema_check.php --expect` na utworzonym schemacie
 
-Dopiero po tym powstaje plan migracji zgodnie z Zasadą 10 z `docs/02_PROJECT_RULES.md`.
+**R1 — traceability VALIDATION 282: WYMAGANE przed pierwszym produkcyjnym
+`--apply` (G4).** Brak utrwalonego niezależnego artefaktu review dla
+`VALIDATION 282`. Nie blokowało G1 / S2. Bez tego artefaktu G4 = BLOCKED
+(fail-closed). Bez waivera, bez powtarzania validation.
+
+**NEXT po S2 (jedno):** read-only diagnoza gotowości do wykonania DDL S2 na LIVE
+— warunki wejścia (P1/P2, nightly, rollback, R1) i lista otwartych rozjazdów
+runtime MariaDB z powyższej listy. Wynik = decyzja operatora o osobnym gate na
+DDL; **sam DDL nie jest częścią tego kroku.**
 
 Docelowy kontrakt reguły w generatorze — również do zatwierdzenia:
 

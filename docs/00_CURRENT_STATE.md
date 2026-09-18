@@ -6,7 +6,7 @@ Solarli — system sprzedażowo-integracyjny dla dropshippingu w fotowoltaice.
 
 ## Ostatnia aktualizacja
 
-`2026-09-10`
+`2026-09-18` (sekcja C: Product identity — foundation w main; reszta bez zmian)
 
 ---
 
@@ -74,6 +74,12 @@ Trzy zasady użycia:
 >                      allegro_category_id (bylo 107 NULL); builder wypelnia NULL z mapy
 >                      operatora (549478a + e5a7f08, DEPLOYED); szczegoly: sekcja A,
 >                      "Mapowanie kategorii Shoper -> Allegro"
+> MPN / IDENTITY       FOUNDATION W MAIN 2026-09-18 — kod G1, G1-b, S5, S6 i S2
+>                      (schema DDL + checker) COMMITTED + PUSHED na origin/main,
+>                      HEAD 291f264. NIE DEPLOYED, DDL NIE wykonane na LIVE DB,
+>                      NIE VERIFIED RUNTIME. Zrodlo MPN u dostawcy nadal NIE istnieje
+>                      (oba fakty: zweryfikowano LIVE DB read-only 2026-09-18).
+>                      Szczegoly: sekcja C, "Product identity — foundation w main"
 > ```
 >
 > **Sekcje poniżej opisują stan sprzed `2026-08-22` i NIE zostały tym wpisem
@@ -622,6 +628,86 @@ uzupełnienie jest dziś niewykonalne bez zmiany schematu.
 **Konsekwencja:** parametr `224017` pozostaje nierozwiązany dla całej kategorii
 i blokuje publikację. Bez nowego źródła danych żadna zmiana w generatorze tego
 nie odblokuje.
+
+> Powyższy blok to **historyczny problem evidence** (`2026-08-21`) i nadal jest
+> prawdziwy co do źródła danych: lokalnego, wiarygodnego MPN nie ma
+> (`zweryfikowano: 2026-09-18`, LIVE DB read-only: `856` produktów RAW,
+> `0` z `ean` / `additional_codes` / `attributes` / `pkwiu` / `gpsr_producer_id`,
+> `0` kluczy JSON typu `symbol`/`model`/`mpn`/`manufacturer_code` w products,
+> stocks i option_values; `product_attributes.producer_code` nadal `9` wierszy,
+> `1` wartość, `source = enrich_regex`; `alg_product_manual_attributes` nadal
+> bez kolumny na kod producenta; `43` z `856` `code` z sufiksem czasowym). Od
+> `2026-09-18` istnieje natomiast zaimplementowany **foundation** product
+> identity (poniżej), który tego problemu **nie rozwiązuje**, tylko daje kod
+> i schemat do prowadzenia kandydatów, evidence i decyzji.
+
+### Product identity — foundation w main (checkpoint S2)
+
+`zweryfikowano: 2026-09-18` — odczyt LIVE Git (`origin/main`), nie handoffów.
+
+Cztery commity na `main`, wszystkie wypchnięte na `origin/main`:
+
+```
+6560b0c  feat(identity): add MPN identity core and decision rules   G1 + G1-b
+149afcc  feat(identity): add SQL identity state reader              S5
+b81af24  feat(identity): add decision transaction writer            S6
+291f264  feat(identity): add product identity schema                S2  <- HEAD
+```
+
+Zawartość w repo (`git ls-files`):
+
+```
+lib/identity/*.php                       G1 pure core (normalizer, fingerprint,
+                                         predicates, triage, decision plan,
+                                         rules version) + G1-b CandidateRules
+                                         i DecisionRules
+lib/identity/repo/SqlIdentityState.php   S5 SQL state reader
+lib/identity/repo/SqlIdentityDecisionWriter.php   S6 decision transaction writer
+sql/identity/001_create_tables.sql       S2: 7 tabel identity (manufacturers,
+                                         manufacturer_aliases, product_identity,
+                                         product_identity_evaluations,
+                                         product_identity_candidates,
+                                         product_identity_evidence,
+                                         product_identity_decisions)
+sql/identity/002_add_fk.sql              S2: klucze obce
+sql/identity/003_view.sql                S2: view v_identity_review_queue
+sql/identity/900_rollback.sql            S2: rollback
+scripts/manual/identity_schema_check.php S2: read-only checker (tryb --expect)
+tests/identity_*.php                     testy G1/G1-b/S5/S6/S2
+```
+
+Status S2 wg słownika (`CLAUDE.md` §9) — **nie przesadzać**:
+
+```
+CODED             tak
+REVIEWED          tak — FULL REVIEW, errata R1-R8, targeted re-review, errata
+                  R7-b, final targeted re-review PASS; 0 BLOCKER, 0 REQUIRED;
+                  freeze diff S2 = TAK (artefakty sesji w .claude/reports,
+                  nie sa zrodlem prawdy)
+TESTED            statycznie / lokalnie (testy w repo); NIE na LIVE DB
+LOCAL COMMITTED   tak (291f264)
+PUSHED            tak (origin/main == 291f264)
+DEPLOYED          NIE
+EXECUTED LIVE DB  NIE — DDL 001/002/003 NIE wykonane na yu7ru4_integrator,
+                  tabele identity NIE istnieja na LIVE (zweryfikowano:
+                  2026-09-18, information_schema.TABLES: 0 obiektow
+                  *identity* / manufacturer*, brak view v_identity_review_queue)
+VERIFIED RUNTIME  NIE — identity_schema_check.php --expect NIE uruchomiony
+                  na docelowych tabelach, bo ich jeszcze nie ma
+```
+
+Odłożone do etapu runtime MariaDB (nie zamknięte samym pushem S2):
+
+- faktyczne `CREATE` / `ALTER` na LIVE DB (osobna diagnoza + bramka §8),
+- cykle i composite FK w `002_add_fk.sql`,
+- semantyka `IF NOT EXISTS` przy rerunie,
+- zachowanie znormalizowanych `CHECK` / kolumn generowanych,
+- faktyczny `--expect` na utworzonym schemacie.
+
+**R1 (traceability VALIDATION 282)** — nie istnieje utrwalony, niezależny
+artefakt review dla `VALIDATION 282`. R1 nie blokował G1 / S2 (code-dark
+i schema), ale **pozostaje wymagany przed pierwszym produkcyjnym `--apply`
+(G4)**. Nie ma waivera i R1 nie jest zamknięty. Validation nie jest powtarzana.
 
 ### Pokrycie łączne 322024
 
@@ -2049,8 +2135,11 @@ Do decyzji koordynatora, w kolejności proponowanej:
 
 1. **Reconciliation w cyklu automatycznym** — dziś `source_state` starzeje się
    między ręcznymi uruchomieniami. To fundament, na którym stoi builder.
-2. **POC product identity / MPN** — bez tego `322024` pozostaje niepublikowalna.
-   Status: PLANNED / POC, patrz backlog.
+2. **Product identity / MPN** — bez tego `322024` pozostaje niepublikowalna.
+   Status `2026-09-18`: foundation (G1, G1-b, S5, S6, S2) COMMITTED + PUSHED
+   na `main`, NIE DEPLOYED, DDL NIE wykonane na LIVE — sekcja C, „Product
+   identity — foundation w main". Źródło MPN u dostawcy nadal nie istnieje
+   (`zweryfikowano: 2026-09-18`). Następny krok: patrz backlog, pozycja `1`.
 3. **Task upstream na builder** — rozdzielenie `fallback_solarli_no_producer`
    i `mapped_jelonek_to_solarli` od realnej marki.
 4. **`panel fotowoltaiczny`** — decyzja o wartości słownikowej dla 33 produktów.
