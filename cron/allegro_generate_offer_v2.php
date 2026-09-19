@@ -11,6 +11,18 @@ declare(strict_types=1);
  *   php83 cron/allegro_generate_offer_v2.php 5209 --send
  */
 
+// Test enabler: pozwala zaladowac BEZSTANOWE funkcje tego pliku do izolowanych
+// testow jednostkowych, bez uruchamiania main flow (config/DB/Allegro API).
+// Deklaracje funkcji sa rejestrowane na etapie kompilacji, wiec pozostaja
+// dostepne mimo tego wczesnego return. UWAGA: staly na poziomie pliku (USAGE_TEXT,
+// GENERATOR_VERSION, OFFER_TYPE_*) NIE sa hoistowane i NIE beda zdefiniowane w tym
+// trybie, wiec enabler pokrywa wylacznie funkcje niezalezne od tych stalych
+// (np. resolveCriticalTextValue, resolveCriticalCategoryParameters).
+// W produkcji ta stala NIE jest nigdzie definiowana, wiec main dziala jak dotad.
+if (defined('ALLEGRO_GEN_V2_NO_MAIN') && ALLEGRO_GEN_V2_NO_MAIN === true) {
+    return;
+}
+
 $startedAt = microtime(true);
 ob_start();
 $exitCode = 0;
@@ -2224,6 +2236,22 @@ function resolveBrandNameForParameter(array $raw, array $fallbacks): ?string
 
 function resolveCriticalTextValue(string $key, array $raw, array $fallbacks, ?string $categoryId = null): ?string
 {
+    // 322024: parametr 224017 "Kod producenta" (MPN) jest FAIL-CLOSED.
+    //
+    // Generator nie ma jeszcze integracji z zaakceptowanym product_identity
+    // (product_identity.accepted_code). Do czasu tej integracji ZADEN lokalny
+    // kod NIE moze trafic do 224017 dla tej kategorii:
+    //   - raw.source.sku            (kod wewnetrzny Shopera, bywa z sufiksem czasowym)
+    //   - raw.source.producer_code  (brak wiarygodnego zrodla MPN)
+    //   - fallbacks.producer_code = 'SOLARLI-DEFAULT'
+    // Zwracamy null -> buildCriticalPayloadParameter zwraca null -> missing_values
+    // -> reason 'missing_required_parameters' (istniejacy fail-closed flow).
+    // Patrz docs/00 sekcja C i docs/04 "Kod producenta (224017) - bloker".
+    // Inne kategorie (121600, 46107) NIE sa objete i zachowuja dotychczasowa logike.
+    if ($categoryId === '322024' && $key === 'kod producenta') {
+        return null;
+    }
+
     if ($categoryId === '46107') {
         switch ($key) {
             case 'ean (gtin)':
