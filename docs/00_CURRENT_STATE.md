@@ -7,7 +7,8 @@ Solarli — system sprzedażowo-integracyjny dla dropshippingu w fotowoltaice.
 ## Ostatnia aktualizacja
 
 `2026-09-19` (sekcja C: Product identity — S2 DDL WYKONANE na LIVE + runtime schema
-VERIFIED read-only; errata #1901 resolved; reszta bez zmian)
+VERIFIED read-only; errata #1901 resolved; R1 traceability VALIDATION 282 CLOSED
+przez recovered independent review evidence; reszta bez zmian)
 
 ---
 
@@ -80,14 +81,18 @@ Trzy zasady użycia:
 >                      RUNTIME SCHEMA VERIFIED read-only (7 tabel + 1 view, 0 rows,
 >                      25 FK, 20 named CHECK, generated STORED+RTRIM, view INVOKER
 >                      + ORDER BY dh.id; zweryfikowano 2026-09-19 kontem read-only
->                      xeto7t_cloude). Kod G1/G1-b/S5/S6 nadal COMMITTED+PUSHED,
->                      HEAD 291f264. UWAGA: origin/main ma 001 SPRZED hotfixa #1901;
->                      LIVE == lokalny hotfix (2xRTRIM) -> GAP origin/main<->LIVE do
->                      zamkniecia osobnym checkpointem (commit za bramka §8).
+>                      xeto7t_cloude). Kod G1/G1-b/S5/S6/S2 COMMITTED+PUSHED;
+>                      hotfix #1901 (001 z RTRIM) + regression test COMMITTED+PUSHED
+>                      w 911a034 = HEAD = origin/main; origin/main == kontrakt
+>                      schematu LIVE dla poprawionego 001 (GAP zamkniety 2026-09-19).
 >                      To NIE jest production-live pipeline: zywy jest wylacznie
->                      fundament schematu; zrodlo MPN u dostawcy nadal NIE istnieje;
->                      R1 nadal REQUIRED przed pierwszym produkcyjnym --apply / G4.
->                      Szczegoly: sekcja C, "Product identity — foundation w main"
+>                      fundament schematu; zrodlo MPN u dostawcy nadal NIE istnieje.
+>                      R1 (traceability VALIDATION 282) CLOSED 2026-09-19 przez
+>                      recovered independent review evidence — R1 juz NIE blokuje
+>                      pierwszego produkcyjnego --apply / G4; pozostale bramki G4
+>                      nadal obowiazuja. Szczegoly: sekcja C, "Product identity —
+>                      foundation w main" oraz "R1 — recovered independent review
+>                      evidence"
 > ```
 >
 > **Sekcje poniżej opisują stan sprzed `2026-08-22` i NIE zostały tym wpisem
@@ -651,15 +656,19 @@ nie odblokuje.
 
 ### Product identity — foundation w main (checkpoint S2)
 
-`zweryfikowano: 2026-09-18` — odczyt LIVE Git (`origin/main`), nie handoffów.
+`zweryfikowano: 2026-09-19` — odczyt LIVE Git (`origin/main`), nie handoffów.
 
-Cztery commity na `main`, wszystkie wypchnięte na `origin/main`:
+Commity na `main`, wszystkie wypchnięte na `origin/main`:
 
 ```
 6560b0c  feat(identity): add MPN identity core and decision rules   G1 + G1-b
 149afcc  feat(identity): add SQL identity state reader              S5
 b81af24  feat(identity): add decision transaction writer            S6
-291f264  feat(identity): add product identity schema                S2  <- HEAD
+291f264  feat(identity): add product identity schema                S2
+7a04ea6  docs(identity): sync MPN state after S2                    docs
+911a034  fix(identity): align S2 schema with MariaDB runtime        hotfix #1901
+                                                                    + regression test
+                                                                    <- HEAD == origin/main
 ```
 
 Zawartość w repo (`git ls-files`):
@@ -694,8 +703,9 @@ REVIEWED          tak — FULL REVIEW, errata R1-R8, targeted re-review, errata
                   nie sa zrodlem prawdy)
 TESTED            statycznie / lokalnie (testy w repo) + RUNTIME SCHEMA read-only
                   na LIVE (struktura). Wykonanie logiki pipeline na danych: NIE
-LOCAL COMMITTED   tak (291f264) — UWAGA: origin/main ma 001 SPRZED hotfixa #1901
-PUSHED            tak (origin/main == 291f264), ale BEZ hotfixa 001 (patrz nizej)
+LOCAL COMMITTED   tak (291f264 S2; 911a034 hotfix #1901 + regression test)
+PUSHED            tak (origin/main == 911a034 == HEAD); origin/main niesie 001
+                  z RTRIM == kontrakt schematu LIVE
 DEPLOYED          NIE (schema DDL wykonane na LIVE, kod aplikacji nie wdrozony)
 EXECUTED LIVE DB  TAK — DDL 001 -> 002 -> 003 wykonane recznie przez operatora na
                   yu7ru4_integrator (2026-09-19), bez ERROR/WARNING
@@ -715,8 +725,9 @@ niedeterministyczny). A1-A3 powstaly puste. Fix punktowy: `RTRIM(identity_finger
 w `idem_key` + `RTRIM(document_hash)` w `dedup_key` (+ komentarz). Rerun 001 PASS,
 potem 002 PASS, 003 PASS. LIVE odpowiada temu hotfixowi. Regresja pokryta:
 `tests/identity_schema_check_test.php` (asercje `#1901`, FAIL na wersji bez RTRIM).
-Zrodlo hotfixa `001` zostanie **utrwalone tym checkpointem** (commit za bramka §8);
-do tego czasu `origin/main` niesie wersje 001 sprzed hotfixa.
+Zrodlo hotfixa `001` + test regresji sa **COMMITTED + PUSHED w `911a034`**
+(`zweryfikowano: 2026-09-19`, `origin/main == 911a034`); `origin/main` == kontrakt
+schematu LIVE dla poprawionego 001. GAP `origin/main` <-> LIVE: **ZAMKNIETY**.
 
 Odłożone do dalszego etapu runtime MariaDB (nie zamknięte tym checkpointem):
 
@@ -728,10 +739,102 @@ Odłożone do dalszego etapu runtime MariaDB (nie zamknięte tym checkpointem):
 - sortowanie agregatow JSON widoku na realnych danych — DEFERRED (0 rows),
 - wykonanie logiki pipeline (evaluations/candidates/evidence/decisions) na danych.
 
-**R1 (traceability VALIDATION 282)** — nie istnieje utrwalony, niezależny
-artefakt review dla `VALIDATION 282`. R1 nie blokował G1 / S2 (code-dark
-i schema), ale **pozostaje wymagany przed pierwszym produkcyjnym `--apply`
-(G4)**. Nie ma waivera i R1 nie jest zamknięty. Validation nie jest powtarzana.
+**R1 (traceability VALIDATION 282) — CLOSED `2026-09-19`** przez recovered
+independent review evidence. Rekord canonical: podsekcja niżej. R1 nie blokował
+G1 / S2 i **nie blokuje już pierwszego produkcyjnego `--apply` (G4)** z tytułu
+braku artefaktu review. To NIE oznacza, że G4 jest READY: pozostałe bramki
+(kontrakt reguły 224017, źródło MPN u dostawcy, pipeline na danych, bramki §8)
+obowiązują bez zmian. Validation nie została powtórzona.
+
+### R1 — recovered independent review evidence
+
+`zweryfikowano: 2026-09-19` — odczyt plików i transkryptu przez sesję
+`sesja-mpn-r1-traceability-fable` (READ-ONLY, task `MPN-R1-TRACEABILITY-RECOVERY`);
+wartości niżej są przepisane z odczytu, nie z pamięci.
+
+**Czym był R1.** R1 był luką traceability, NIE brakiem samego review. Primary
+VALIDATION 282 istniał (raport ownera wykonania). Niezależny review istniał
+i został wykonany w osobnej sesji, przez innego ownera, na zlecenie operatora
+z briefem „Nie ufaj verdictowi ownera", ale jego wynik nie został wtedy zapisany
+jako plik w `.claude/reports/`. Ta podsekcja jest **canonical, trwałym rekordem**
+tego dowodu; żaden plik poza repo nie jest źródłem prawdy.
+
+**Primary VALIDATION 282** (owner wykonania, nie review):
+
+```
+ref      .claude/reports/20260911-080123-mpn-validation-282-results.md
+         (artefakt 1b, gitignored; lokalny)
+sha256   38792d61639edd6541fdf5a42c8924ff4eabaacb6877379e42ce9727785344d9
+mtime    2026-09-11 08:04 (lokalny) — niezmieniony od tej daty
+rejestr  MPN-VALIDATION-282, owner sesja-mpn-validation-282-opus, READ-ONLY,
+         base a62758b4bfeb4f44def6e8e2d02e77213a478f4d (przodek HEAD),
+         2026-09-11 05:26Z -> 06:04Z
+werdykt  ownera: „VALIDATION EXECUTION PASS — READY FOR INDEPENDENT REVIEW"
+```
+
+**Zamrożona próbka 282** (scratchpad sesji VALIDATION `c3679837-13d9-4db9-9c0b-218605db8d6b`,
+`mpn282/out/`, poza repo):
+
+```
+fingerprint   a5380a9a3565898f65d27c89b6ca4daf9263498cf32cb91eb4b9d7397cc6ef55
+              = sha256 posortowanych shoper_product_id złączonych przecinkiem;
+              przeliczony 2026-09-19 z frozen_sample.json -> dokładne dopasowanie
+frozen_sample.json   sha256 1f21c3b28386715800361ca1756ebab9bdebb869849a31e3a83b982f5446154a
+results_final.json   sha256 8da088258060289884b59a520dcc3bf46a33fca9e2e5e1fecf8d31615570af4b
+```
+
+**Independent review** (istniał; niezależny od ownera wykonania):
+
+```
+sesja        Claude Code c1e2d49e-dc1e-4394-858c-c26f7b4f9e33 (cwd = to repo, branch main,
+             start 2026-09-11T06:26:44Z, model raportu claude-opus-4-8)
+rejestr      MPN-VALIDATION-282-REVIEW, owner sesja-mpn-282-independent-review-opus,
+             READ-ONLY, dep MPN-VALIDATION-282, base a62758b4bfeb4f44def6e8e2d02e77213a478f4d,
+             2026-09-11 06:32Z -> RELEASED 06:45:21Z (zgodne z tool_result w transkrypcie)
+raport       transkrypt sesji, linia 362, timestamp 2026-09-11T06:47:06.964Z,
+             tytuł „MPN VALIDATION 282 — INDEPENDENT REVIEW", 11 452 znaki
+sha256       tekst raportu: 675da6d8635bb439eed311cfd5a6fb71ce509b8a5e3b628b74aacaff17de7e84
+             plik transkryptu (.jsonl, 1 199 296 B, w chwili odczytu 2026-09-19):
+             70b404abefe73366f511230938bdb40166f5b841543fe207641adabd5e5e0bb9
+po raporcie  linie 363-367 = wyłącznie wpisy system/bridge — brak korekty werdyktu
+powiązanie   skrypty reviewera (b2_verify.py, cmp_final.py) czytają frozen_sample.json
+             i results_final.json ownera; b2_verify.py dopasowuje fingerprint a5380a9a…;
+             review odtworzył status wszystkich 282 wobec results_final.json
+```
+
+**Recovered verdict:** `PASS — READY TO DESIGN PRODUCTION PIPELINE / DATA MODEL
+(Zasada 10)`. Wprost w raporcie: „To NIE jest PRODUCTION READY"; „Ponowna
+VALIDATION całych 282 NIE jest wymagana".
+
+**Findings review:** BLOCKER brak; CHANGES REQUIRED brak; NON-BLOCKING do
+implementacji: F1/C normalizacja minowanego kandydata (sufiks/prefiks `(T)`,
+`TSM-`; kolaps wariantów przed bramką SERIES), F2 etap propozycji AUTO
+niebezpieczny bez bramki ręcznej (4/6 = 67 % precyzji propozycji; 0 FP finalne
+dzięki bramce), F3 brak sygnału „nierozpoznana marka" (cicha utrata recall),
+F4 kontaminacja kandydatów z opisów kompatybilności, F5 T3 „0 sieci" jako stała
++ martwa gałąź REVERIFY w podstawowym `triage()`. AUTO 4/4 zweryfikowane
+u źródła przez reviewera (6809, 6810, 6862, 6867), 0 FP; 114/278 (41 %)
+REVIEW/UNKNOWN skontrolowane; 0 fałszywych EXTERNAL.
+
+**Recovery provenance:** odzyskanie wykonano `2026-09-19` (task
+`MPN-R1-TRACEABILITY-RECOVERY`, READ-ONLY, HEAD 911a0349c7b0242deb1b626509a2b12746a89f9d).
+Supplemental, lokalny artefakt z pełną treścią review verbatim i hashami
+wszystkich plików roboczych:
+`.claude/reports/20260919-022843-mpn-r1-traceability-recovery.md`,
+sha256 `3a2f8c095dec7de8bfd2ad3ad46b54b8d2012fc356ec93de6b8bd36ddc8c1853`
+— artefakt 1b, gitignored, **NIE jest canonical source**; canonical = ta podsekcja.
+
+**Czego NIE zweryfikowano ponownie:** treści weryfikacji 4 AUTO u źródła
+(pliki reviewera 6809/6810/6862/6867.txt istnieją i są datowane, ale nie były
+oceniane merytorycznie — to byłoby nowe review); wyników P1-P10 i testów
+T2-T7b (przyjęte z raportów); żaden dowód nie jest w Git ani na niezmiennym
+nośniku — transkrypt i scratchpady są lokalne i ulotne, a ich stan utrwalają
+wyłącznie hashe powyżej. **VALIDATION 282 NIE została powtórzona. Nowego
+review NIE wykonano.**
+
+**Status R1: CLOSED.** R1 nie blokuje już pierwszego produkcyjnego `--apply`
+/ G4 z tytułu braku artefaktu review. G4 NIE jest przez to automatycznie
+READY — pozostałe bramki i polityka (CLAUDE.md §3, §8; docs/06) obowiązują.
 
 ### Pokrycie łączne 322024
 

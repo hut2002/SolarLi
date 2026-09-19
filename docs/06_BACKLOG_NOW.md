@@ -1210,6 +1210,8 @@ S6    decision transaction writer              b81af24   COMMITTED + PUSHED
 S2    DDL 7 tabel + view + rollback            291f264   COMMITTED + PUSHED,
       + identity_schema_check.php (--expect)             review chain PASS,
       + identity_schema_check_test.php                   freeze diff = TAK
+S2    hotfix #1901 (001 z RTRIM)               911a034   COMMITTED + PUSHED
+      + regression test #1901                            (HEAD == origin/main)
 ```
 
 Co **jest** wykonane (`zweryfikowano: 2026-09-19`, read-only, konto
@@ -1223,9 +1225,10 @@ generowane STORED (idem_key `RTRIM(identity_fingerprint)`, dedup_key
 Czym to **NIE** jest: kod aplikacji nie jest DEPLOYED; logika pipeline nie była
 wykonana na danych (0 rows); `identity_schema_check.php --expect` **nie** był
 uruchomiony (DEFERRED/UNKNOWN — checker łączy się kontem aplikacyjnym, poza
-bramką read-only). **GAP `origin/main` ↔ LIVE:** `origin/main` niesie `001`
-sprzed hotfixa #1901; LIVE == lokalny hotfix (2×RTRIM) — do zamknięcia osobnym
-checkpointem (commit za bramką §8). Szczegóły i granice:
+bramką read-only). GAP `origin/main` ↔ LIVE **ZAMKNIĘTY** (`zweryfikowano:
+2026-09-19`): hotfix #1901 (001 z 2×RTRIM) + regression test COMMITTED + PUSHED
+w `911a034` = HEAD = `origin/main`; `origin/main` == kontrakt schematu LIVE dla
+poprawionego 001. Szczegóły i granice:
 `docs/00_CURRENT_STATE.md`, sekcja C, „Product identity — foundation w main".
 
 Bez tego kategoria `322024` pozostaje niepublikowalna — parametr `224017`
@@ -1288,8 +1291,8 @@ Możliwe ścieżki pozyskania evidence, żadna nie jest obowiązkowo pierwsza:
 
 Model danych jest zaprojektowany, przeszedł review i **jest fizycznie na LIVE**
 (`zweryfikowano: 2026-09-19`). DDL w repo (`sql/identity/001..003`, rollback
-`900`); commit `291f264` niesie 001 **sprzed** hotfixa #1901 — utrwalenie
-poprawionego 001 to osobny checkpoint (patrz niżej). Uzasadnienie modelu bez
+`900`); poprawione 001 (hotfix #1901) jest w `911a034` = `origin/main`
+(historia: `291f264` niosło 001 sprzed hotfixa — RESOLVED). Uzasadnienie modelu bez
 zmian: zaakceptowany MPN niesie **evidence** i **confidence**, pojedyncza kolumna
 `producer_code` tego nie zapewnia — stąd osobne tabele kandydatów, evidence
 i decyzji.
@@ -1304,7 +1307,8 @@ INVOKER + `ORDER BY dh.id`, InnoDB/utf8mb4.
 `RTRIM(identity_fingerprint)` w `idem_key` + `RTRIM(document_hash)` w `dedup_key`.
 Rerun 001/002/003 PASS. Regresja pokryta asercjami `#1901`
 w `tests/identity_schema_check_test.php` (FAIL bez RTRIM). Źródło hotfixa `001`
-zostanie **utrwalone tym checkpointem** (commit za bramką §8).
++ test regresji **COMMITTED + PUSHED w `911a034`** (`origin/main == 911a034`,
+`zweryfikowano: 2026-09-19`); `origin/main` == kontrakt schematu LIVE.
 
 Odłożone do dalszego etapu runtime MariaDB (nie zamknięte tym checkpointem):
 
@@ -1314,15 +1318,23 @@ Odłożone do dalszego etapu runtime MariaDB (nie zamknięte tym checkpointem):
 - [ ] sortowanie agregatów JSON widoku na realnych danych — DEFERRED (0 rows)
 - [ ] wykonanie logiki pipeline (evaluations/candidates/evidence/decisions)
 
-**R1 — traceability VALIDATION 282: WYMAGANE przed pierwszym produkcyjnym
-`--apply` (G4).** Brak utrwalonego niezależnego artefaktu review dla
-`VALIDATION 282`. Nie blokowało G1 / S2 ani schema DDL. Bez tego artefaktu
-G4 = BLOCKED (fail-closed). Bez waivera, bez powtarzania validation.
+**R1 — traceability VALIDATION 282: CLOSED `2026-09-19`** przez recovered
+independent review evidence (niezależny review z 2026-09-11 istniał, brakowało
+tylko utrwalonego artefaktu). Canonical rekord dowodu: docs/00 sekcja C,
+podsekcja „R1 — recovered independent review evidence" (refs, pełne sha256,
+fingerprint próbki `a5380a9a3565898f65d27c89b6ca4daf9263498cf32cb91eb4b9d7397cc6ef55`,
+verdict PASS — READY TO DESIGN, findings F1-F5). Supplemental lokalny artefakt:
+`.claude/reports/20260919-022843-mpn-r1-traceability-recovery.md`, sha256
+`3a2f8c095dec7de8bfd2ad3ad46b54b8d2012fc356ec93de6b8bd36ddc8c1853` (1b, nie
+canonical). VALIDATION 282 NIE powtórzono, nowego review NIE wykonano, bez
+waivera. R1 nie blokuje już G4 z tego tytułu; G4 NIE jest automatycznie READY —
+pozostałe bramki (kontrakt 224017, źródło MPN, pipeline na danych, §8) obowiązują.
 
-**NEXT po S2 (jedno):** jeden końcowy checkpoint utrwalający hotfix `001` (#1901)
-+ regression test + ta synchronizacja canonical docs w jednym commicie — za
-osobną bramką §8 (commit/push nie są częścią tego kroku). Zamyka to GAP
-`origin/main` ↔ LIVE.
+**NEXT po S2 (jedno):** checkpoint hotfixa `001` (#1901) WYKONANY — `911a034`
+COMMITTED + PUSHED, GAP `origin/main` ↔ LIVE zamknięty. Otwarty NEXT: commit
+tej synchronizacji canonical docs (R1 CLOSED + korekta stanu hotfixa) za osobną
+bramką §8; dalsze kroki MPN (kontrakt 224017, źródło MPN, pipeline na danych)
+bez zmian, wg pozycji niżej.
 
 Docelowy kontrakt reguły w generatorze — również do zatwierdzenia:
 
