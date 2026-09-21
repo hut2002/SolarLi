@@ -6,9 +6,10 @@ Solarli — system sprzedażowo-integracyjny dla dropshippingu w fotowoltaice.
 
 ## Ostatnia aktualizacja
 
-`2026-09-19` (sekcja C: Product identity — S2 DDL WYKONANE na LIVE + runtime schema
-VERIFIED read-only; errata #1901 resolved; R1 traceability VALIDATION 282 CLOSED
-przez recovered independent review evidence; reszta bez zmian)
+`2026-09-22` (sekcja C: Product identity — pilot core PUSHED w `eed4691`
+(H0 adapter + bootstrap, registry hash, candidate extractor, evaluation publisher,
+CLI pilota); zapis zatwierdzonego TARGETU PDF-first; LIVE pilot NIE wykonany;
+reszta bez zmian)
 
 ---
 
@@ -76,23 +77,21 @@ Trzy zasady użycia:
 >                      allegro_category_id (bylo 107 NULL); builder wypelnia NULL z mapy
 >                      operatora (549478a + e5a7f08, DEPLOYED); szczegoly: sekcja A,
 >                      "Mapowanie kategorii Shoper -> Allegro"
-> MPN / IDENTITY       SCHEMA FOUNDATION LIVE 2026-09-19 — S2 DDL (001+002+003)
->                      WYKONANE recznie przez operatora na yu7ru4_integrator;
->                      RUNTIME SCHEMA VERIFIED read-only (7 tabel + 1 view, 0 rows,
->                      25 FK, 20 named CHECK, generated STORED+RTRIM, view INVOKER
->                      + ORDER BY dh.id; zweryfikowano 2026-09-19 kontem read-only
->                      xeto7t_cloude). Kod G1/G1-b/S5/S6/S2 COMMITTED+PUSHED;
->                      hotfix #1901 (001 z RTRIM) + regression test COMMITTED+PUSHED
->                      w 911a034 = HEAD = origin/main; origin/main == kontrakt
->                      schematu LIVE dla poprawionego 001 (GAP zamkniety 2026-09-19).
->                      To NIE jest production-live pipeline: zywy jest wylacznie
->                      fundament schematu; zrodlo MPN u dostawcy nadal NIE istnieje.
->                      R1 (traceability VALIDATION 282) CLOSED 2026-09-19 przez
->                      recovered independent review evidence — R1 juz NIE blokuje
->                      pierwszego produkcyjnego --apply / G4; pozostale bramki G4
->                      nadal obowiazuja. Szczegoly: sekcja C, "Product identity —
->                      foundation w main" oraz "R1 — recovered independent review
->                      evidence"
+> MPN / IDENTITY       PILOT CORE PUSHED 2026-09-22 — origin/main == HEAD ==
+>                      eed4691: adapter H0 + bootstrap (9867da4), deterministyczny
+>                      registry hash (1a811de), candidate extractor + evaluation
+>                      publisher + scripts/manual/identity_pilot.php + testy
+>                      (eed4691). 11 suit identity zielonych lokalnie; review PASS.
+>                      SCHEMA FOUNDATION LIVE od 2026-09-19 (S2 DDL 001+002+003,
+>                      7 tabel + 1 view, RUNTIME SCHEMA VERIFIED read-only).
+>                      LIVE PILOT NIE WYKONANY: tabele identity na LIVE nadal
+>                      uznawane za 0 rows do czasu nowego dowodu read-only; kod
+>                      NIE jest DEPLOYED. Brak: automatycznego evidence
+>                      acquisition, PDF fetch/parser, web discovery, konsumenta
+>                      accepted_code w generatorze. TARGET zatwierdzony
+>                      2026-09-22: PDF-FIRST (sekcja C, "Product identity —
+>                      CURRENT vs TARGET"). Zrodlo MPN u dostawcy w danych
+>                      lokalnych nadal NIE istnieje (lokalne dane = tylko kandydat).
 > ```
 >
 > **Sekcje poniżej opisują stan sprzed `2026-08-22` i NIE zostały tym wpisem
@@ -651,12 +650,14 @@ nie odblokuje.
 > `1` wartość, `source = enrich_regex`; `alg_product_manual_attributes` nadal
 > bez kolumny na kod producenta; `43` z `856` `code` z sufiksem czasowym). Od
 > `2026-09-18` istnieje natomiast zaimplementowany **foundation** product
-> identity (poniżej), który tego problemu **nie rozwiązuje**, tylko daje kod
-> i schemat do prowadzenia kandydatów, evidence i decyzji.
+> identity, a od `2026-09-22` **pilot core** (poniżej). Żaden z nich tego
+> problemu **nie rozwiązuje** u źródła: dane lokalne (name / description / sku /
+> specyfikacja) są wyłącznie źródłem **kandydata**; zaakceptowany MPN wymaga
+> evidence zewnętrznego (TARGET: PDF-first, niżej).
 
-### Product identity — foundation w main (checkpoint S2)
+### Product identity — foundation + pilot core w main
 
-`zweryfikowano: 2026-09-19` — odczyt LIVE Git (`origin/main`), nie handoffów.
+`zweryfikowano: 2026-09-22` — odczyt LIVE Git (`origin/main`), nie handoffów.
 
 Commity na `main`, wszystkie wypchnięte na `origin/main`:
 
@@ -668,6 +669,10 @@ b81af24  feat(identity): add decision transaction writer            S6
 7a04ea6  docs(identity): sync MPN state after S2                    docs
 911a034  fix(identity): align S2 schema with MariaDB runtime        hotfix #1901
                                                                     + regression test
+9867da4  feat(identity): add H0 supplier adapter and bootstrap      H0
+1a811de  feat(identity): add deterministic registry hash            registry hash
+eed4691  feat(identity): add MPN pilot core                         extractor +
+                                                                    publisher + CLI
                                                                     <- HEAD == origin/main
 ```
 
@@ -678,8 +683,29 @@ lib/identity/*.php                       G1 pure core (normalizer, fingerprint,
                                          predicates, triage, decision plan,
                                          rules version) + G1-b CandidateRules
                                          i DecisionRules
+lib/identity/IdentityRegistryHash.php    1a811de: deterministyczny hash aktywnego
+                                         rejestru aliasow (PURE; SQL reader
+                                         aliasow NIE istnieje)
+lib/identity/IdentityCandidateExtractor.php   eed4691: PURE ekstraktor KANDYDATOW
+                                         z identity_fields (local_sku, name_token);
+                                         kazdy kandydat przez IdentityCandidateRules;
+                                         kandydat != MPN
+lib/identity/adapter/JelonekShoperIdentityAdapter.php   9867da4: raw_json ->
+                                         identity_fields (10 pol) + metadane glowy
+lib/identity/repo/SqlIdentityBootstrap.php   9867da4: glowa H0 PENDING (idempotentna)
 lib/identity/repo/SqlIdentityState.php   S5 SQL state reader
 lib/identity/repo/SqlIdentityDecisionWriter.php   S6 decision transaction writer
+lib/identity/repo/SqlIdentityEvaluationPublisher.php   eed4691: publikacja oceny
+                                         DONE + kandydaci + evidence (wejscie od
+                                         wolajacego) w jednej transakcji; triage ->
+                                         supersede -> recompute -> revision+1;
+                                         result REVIEW|UNKNOWN, nigdy ACCEPTED
+scripts/manual/identity_pilot.php        eed4691: cienki CLI pilota: inspect |
+                                         bootstrap | evaluate | decide; dry-run
+                                         domyslnie, --apply do zapisu; decide
+                                         WYLACZNIE przez SqlIdentityDecisionWriter;
+                                         --allow-empty-registry = jawny PILOT
+                                         OVERRIDE (tylko przy 0 aktywnych aliasow)
 sql/identity/001_create_tables.sql       S2: 7 tabel identity (manufacturers,
                                          manufacturer_aliases, product_identity,
                                          product_identity_evaluations,
@@ -690,23 +716,31 @@ sql/identity/002_add_fk.sql              S2: klucze obce
 sql/identity/003_view.sql                S2: view v_identity_review_queue
 sql/identity/900_rollback.sql            S2: rollback
 scripts/manual/identity_schema_check.php S2: read-only checker (tryb --expect)
-tests/identity_*.php                     testy G1/G1-b/S5/S6/S2
+tests/identity_*.php                     testy G1/G1-b/S5/S6/S2/H0/registry hash/
+                                         extractor/publisher/CLI (11 suit)
+tests/support/identity_sqlite_schema.php eed4691: testowy mirror schematu 001/002
+                                         w SQLite (NIE produkcyjny, NIE zrodlo prawdy)
 ```
 
-Status S2 wg słownika (`CLAUDE.md` §9) — **nie przesadzać**:
+Status wg słownika (`CLAUDE.md` §9) — **nie przesadzać**:
 
 ```
-CODED             tak
-REVIEWED          tak — FULL REVIEW, errata R1-R8, targeted re-review, errata
-                  R7-b, final targeted re-review PASS; 0 BLOCKER, 0 REQUIRED;
-                  freeze diff S2 = TAK (artefakty sesji w .claude/reports,
+CODED             tak (S2 + H0 + registry hash + pilot core)
+REVIEWED          tak — S2: FULL REVIEW + erraty + re-review PASS; pilot core
+                  (eed4691): architecture gate PASS WITH REQUIRED (11/12 edycji
+                  wykonanych; #9 "SQL reader aliasow" = decyzja operatora: poza
+                  zakresem, zamiast tego jawny --allow-empty-registry), code /
+                  test / db-data / security review + targeted re-review PASS;
+                  0 BLOCKER, 0 REQUIRED (artefakty sesji w .claude/reports,
                   nie sa zrodlem prawdy)
-TESTED            statycznie / lokalnie (testy w repo) + RUNTIME SCHEMA read-only
-                  na LIVE (struktura). Wykonanie logiki pipeline na danych: NIE
-LOCAL COMMITTED   tak (291f264 S2; 911a034 hotfix #1901 + regression test)
-PUSHED            tak (origin/main == 911a034 == HEAD); origin/main niesie 001
-                  z RTRIM == kontrakt schematu LIVE
-DEPLOYED          NIE (schema DDL wykonane na LIVE, kod aplikacji nie wdrozony)
+TESTED            lokalnie (11 suit identity, PHP 8.2 + intl, SQLite in-memory:
+                  255/35/40/31/49/42/65/102/37/48/39 PASS) + RUNTIME SCHEMA
+                  read-only na LIVE (struktura, 2026-09-19). Wykonanie logiki
+                  pipeline na danych LIVE: NIE
+LOCAL COMMITTED   tak
+PUSHED            tak (origin/main == eed4691 == HEAD, zweryfikowano 2026-09-22)
+DEPLOYED          NIE (schema DDL wykonane na LIVE, kod aplikacji nie wdrozony;
+                  identity_pilot.php nie jest na hostingu)
 EXECUTED LIVE DB  TAK — DDL 001 -> 002 -> 003 wykonane recznie przez operatora na
                   yu7ru4_integrator (2026-09-19), bez ERROR/WARNING
 VERIFIED RUNTIME  SCHEMA: TAK (read-only verify 2026-09-19, konto xeto7t_cloude):
@@ -716,7 +750,9 @@ VERIFIED RUNTIME  SCHEMA: TAK (read-only verify 2026-09-19, konto xeto7t_cloude)
                   RTRIM(identity_fingerprint), dedup_key ma RTRIM(document_hash);
                   view = 27 kolumn, SQL SECURITY INVOKER, decision_history
                   ORDER BY dh.id; ENGINE InnoDB / utf8mb4.
-                  PIPELINE na danych: NIE VERIFIED (0 rows, brak zrodla MPN)
+                  PIPELINE na danych: NIE VERIFIED. LIVE PILOT NIE WYKONANY —
+                  tabele identity na LIVE uznawane za 0 rows do czasu nowego
+                  dowodu read-only (ostatni: 2026-09-21, 0 rows we wszystkich 7)
 ```
 
 **Errata #1901 (resolved).** Pierwszy `001` zatrzymal sie na MariaDB #1901:
@@ -737,7 +773,68 @@ Odłożone do dalszego etapu runtime MariaDB (nie zamknięte tym checkpointem):
   (checker laczy sie kontem aplikacyjnym z `config.php`, poza bramka read-only
   weryfikacji; do uruchomienia przez operatora),
 - sortowanie agregatow JSON widoku na realnych danych — DEFERRED (0 rows),
-- wykonanie logiki pipeline (evaluations/candidates/evidence/decisions) na danych.
+- wykonanie logiki pipeline (evaluations/candidates/evidence/decisions) na danych
+  (= LIVE pilot przez `identity_pilot.php`; osobny task WRITE, P1/P2, bramka 8).
+
+### Product identity — CURRENT vs TARGET (PDF-first)
+
+`zweryfikowano: 2026-09-22` (CURRENT = odczyt LIVE kodu `eed4691`; TARGET =
+decyzja operatora `2026-09-22`, NIE zaimplementowana).
+
+**CURRENT — co kod potrafi dziś (bez sieci, bez PDF):**
+
+```
+products.raw_json
+  -> JelonekShoperIdentityAdapter        identity_fields (10 pol) + fingerprint
+  -> SqlIdentityBootstrap                 glowa H0 PENDING (revision 0)
+  -> IdentityCandidateExtractor           KANDYDACI: local_sku + name_token,
+                                          kazdy przez IdentityCandidateRules
+                                          (odrzuceni zostaja z rejection_reason)
+  -> evidence PODANY PRZEZ OPERATORA      plik JSON (--evidence): zrodlo, URL/hash,
+                                          candidate_ref, match_kind, tier, polarity
+  -> SqlIdentityEvaluationPublisher       ocena DONE (REVIEW | UNKNOWN), kandydaci,
+                                          evidence, supersede, recompute, revision+1
+  -> SqlIdentityDecisionWriter            decyzja operatora (ACCEPT_CANDIDATE /
+                                          SET_CODE / ...) -> accepted_code
+```
+
+Czego CURRENT **nie ma**: automatycznego evidence acquisition, fetchu i parsera
+PDF, web discovery, AutoAcceptPolicy (result nigdy `ACCEPTED_BY_POLICY`),
+publikacji WITHDRAWN/FAILED, SQL readera `manufacturer_aliases` (M1), konsumenta
+`accepted_code` w generatorze Allegro (parametr `224017` w `322024` nadal
+fail-closed).
+
+**TARGET — PDF-FIRST (zatwierdzony przez operatora `2026-09-22`):**
+
+```
+dane lokalne (name / description / sku / specyfikacja)
+                                        = WYLACZNIE zrodlo KANDYDATA, nigdy evidence
+  -> kandydat
+  -> discovery zalaczonych plikow / PDF produktu w Shoperze
+  -> ekstrakcja z PDF + dopasowanie kandydata
+  -> evidence (source_type supplier_attachment | manufacturer_datasheet, hash, URL,
+     match_kind, variant_match_basis)
+  -> evaluation
+  -> decyzja / accepted_code
+  -> web fallback (manufacturer_site / manufacturer_datasheet / inne wiarygodne
+     zrodla) WYLACZNIE gdy sciezka PDF nie rozstrzyga
+```
+
+Reguła wystarczalności: **exact code + exact product/variant match w PDF =
+wystarczające evidence dla MPN**; wtedy NIE wykonujemy dodatkowego web-search
+tylko dla potwierdzenia. Sam fakt wystąpienia dowolnego numeru w PDF **nie
+wystarcza**. Fallback do sieci dopiero, gdy PDF: nie istnieje, nie zawiera kodu,
+zawiera wiele wariantów bez jednoznacznego wyboru, nie pasuje do produktu albo
+jest niewiarygodny / nie wiadomo, czego dotyczy. Internet jest **fallbackiem**,
+nie domyślną pierwszą ścieżką.
+
+Semantyka akceptacji w obecnym pilocie: evidence z PDF spełniający regułę
+wyżej jest wystarczający do decyzji operatora `ACCEPT_CANDIDATE` przez istniejący
+`SqlIdentityDecisionWriter`. **Nie istnieje** i **nie jest tym wpisem deklarowany**
+żaden automatyczny ACCEPT; przyszła policy AUTO może użyć tej reguły, ale wymaga
+osobnego taska implementacyjnego i review. Discovery / fetch / parser PDF **nie są
+zaimplementowane** — system NIE pobiera PDF automatycznie; w pilocie PDF sprawdza
+operator i podaje evidence plikiem JSON.
 
 **R1 (traceability VALIDATION 282) — CLOSED `2026-09-19`** przez recovered
 independent review evidence. Rekord canonical: podsekcja niżej. R1 nie blokował
@@ -2263,10 +2360,11 @@ Do decyzji koordynatora, w kolejności proponowanej:
 1. **Reconciliation w cyklu automatycznym** — dziś `source_state` starzeje się
    między ręcznymi uruchomieniami. To fundament, na którym stoi builder.
 2. **Product identity / MPN** — bez tego `322024` pozostaje niepublikowalna.
-   Status `2026-09-18`: foundation (G1, G1-b, S5, S6, S2) COMMITTED + PUSHED
-   na `main`, NIE DEPLOYED, DDL NIE wykonane na LIVE — sekcja C, „Product
-   identity — foundation w main". Źródło MPN u dostawcy nadal nie istnieje
-   (`zweryfikowano: 2026-09-18`). Następny krok: patrz backlog, pozycja `1`.
+   Status `2026-09-22`: schema LIVE (S2 DDL od `2026-09-19`), pilot core PUSHED
+   w `eed4691`, NIE DEPLOYED, LIVE pilot NIE wykonany — sekcja C, „Product
+   identity — foundation + pilot core w main" oraz „CURRENT vs TARGET
+   (PDF-first)". Źródło MPN w danych lokalnych nadal nie istnieje (tylko
+   kandydat). Następny krok: patrz backlog, pozycja `1`.
 3. **Task upstream na builder** — rozdzielenie `fallback_solarli_no_producer`
    i `mapped_jelonek_to_solarli` od realnej marki.
 4. **`panel fotowoltaiczny`** — decyzja o wartości słownikowej dla 33 produktów.

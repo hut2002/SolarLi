@@ -9,8 +9,9 @@ Zadania zakończone nie są tu powtarzane — stan wykonany opisuje
 
 ## Ostatnia aktualizacja
 
-`2026-09-19` (pozycja `1` TERAZ: product identity / MPN — S2 DDL WYKONANE na LIVE
-+ runtime schema VERIFIED; errata #1901 resolved; reszta bez zmian)
+`2026-09-22` (pozycja `1` TERAZ: product identity / MPN — pilot core PUSHED
+w `eed4691`; zatwierdzony TARGET PDF-first; kolejność pozyskania evidence
+rozstrzygnięta; LIVE pilot NIE wykonany; reszta bez zmian)
 
 Statusy zgodnie ze słownikiem z `docs/00_CURRENT_STATE.md`:
 `DONE` / `LOCAL COMMITTED` / `MERGED` / `DEPLOYED` / `VERIFIED RUNTIME` / `PLANNED / POC`.
@@ -1193,12 +1194,13 @@ QR-G/QR-H. Review: code-reviewer + test-reviewer — PASS (dwie rundy).
 
 ### 1. Product identity / MPN enrichment
 
-Status `2026-09-19`: **SCHEMA FOUNDATION LIVE — S2 DDL WYKONANE na
-`yu7ru4_integrator`, RUNTIME SCHEMA VERIFIED (read-only).** Pozycja wyszła poza
-`PLANNED / POC` po stronie kodu i schematu, a schemat identity jest teraz fizycznie
-na LIVE. Po stronie danych źródłowych (brak MPN) i logiki pipeline pozostaje
-otwarta; to **nie** jest production-live pipeline — żywy jest wyłącznie fundament
-schematu.
+Status `2026-09-22`: **PILOT CORE PUSHED (`eed4691` == `origin/main` == HEAD)
+na SCHEMA FOUNDATION LIVE (S2 DDL od `2026-09-19`).** Kod potrafi lokalnie
+przeprowadzić produkt od `raw_json` przez kandydatów, evidence podany przez
+operatora, ocenę DONE i decyzję do `accepted_code` (testy na SQLite, review PASS).
+**LIVE pilot NIE wykonany**, kod NIE DEPLOYED; tabele identity na LIVE uznawane
+za `0 rows` do czasu nowego dowodu read-only. To nadal **nie** jest
+production-live pipeline.
 
 **Wykonane checkpointy techniczne (LIVE Git, `origin/main`):**
 
@@ -1211,7 +1213,15 @@ S2    DDL 7 tabel + view + rollback            291f264   COMMITTED + PUSHED,
       + identity_schema_check.php (--expect)             review chain PASS,
       + identity_schema_check_test.php                   freeze diff = TAK
 S2    hotfix #1901 (001 z RTRIM)               911a034   COMMITTED + PUSHED
-      + regression test #1901                            (HEAD == origin/main)
+      + regression test #1901
+H0    JelonekShoperIdentityAdapter             9867da4   COMMITTED + PUSHED
+      + SqlIdentityBootstrap (glowa H0)
+RH    IdentityRegistryHash (PURE)              1a811de   COMMITTED + PUSHED
+PC    IdentityCandidateExtractor               eed4691   COMMITTED + PUSHED
+      + SqlIdentityEvaluationPublisher                   architecture gate +
+      + scripts/manual/identity_pilot.php                4 review + targeted
+      + 3 testy + tests/support/identity_sqlite_schema   re-review PASS;
+                                                         (HEAD == origin/main)
 ```
 
 Co **jest** wykonane (`zweryfikowano: 2026-09-19`, read-only, konto
@@ -1223,13 +1233,19 @@ generowane STORED (idem_key `RTRIM(identity_fingerprint)`, dedup_key
 `decision_history ORDER BY dh.id`; ENGINE InnoDB / utf8mb4.
 
 Czym to **NIE** jest: kod aplikacji nie jest DEPLOYED; logika pipeline nie była
-wykonana na danych (0 rows); `identity_schema_check.php --expect` **nie** był
+wykonana na danych LIVE (0 rows); `identity_schema_check.php --expect` **nie** był
 uruchomiony (DEFERRED/UNKNOWN — checker łączy się kontem aplikacyjnym, poza
-bramką read-only). GAP `origin/main` ↔ LIVE **ZAMKNIĘTY** (`zweryfikowano:
-2026-09-19`): hotfix #1901 (001 z 2×RTRIM) + regression test COMMITTED + PUSHED
-w `911a034` = HEAD = `origin/main`; `origin/main` == kontrakt schematu LIVE dla
-poprawionego 001. Szczegóły i granice:
-`docs/00_CURRENT_STATE.md`, sekcja C, „Product identity — foundation w main".
+bramką read-only). GAP `origin/main` ↔ LIVE dla schematu **ZAMKNIĘTY**
+(`zweryfikowano: 2026-09-19`, hotfix #1901 w `911a034`). Od `eed4691` w repo są
+także: adapter H0 + bootstrap, registry hash, ekstraktor kandydatów, publisher ocen
+i CLI pilota — **wszystkie tylko w repo**, nie na hostingu. Szczegóły i granice:
+`docs/00_CURRENT_STATE.md`, sekcja C, „Product identity — foundation + pilot core
+w main" oraz „Product identity — CURRENT vs TARGET (PDF-first)".
+
+Czego **nadal brak** (`zweryfikowano: 2026-09-22`, LIVE kod): automatyczne
+evidence acquisition, fetch i parser PDF, web discovery, AutoAcceptPolicy, SQL
+reader `manufacturer_aliases` (M1), konsument `accepted_code` w generatorze
+(`224017` w `322024` fail-closed).
 
 Bez tego kategoria `322024` pozostaje niepublikowalna — parametr `224017`
 (`Kod producenta`) jest wymagany i nierozwiązany dla wszystkich `509` produktów.
@@ -1241,15 +1257,35 @@ w `alg_product_manual_attributes`. Foundation tego nie zmienia; daje tylko
 miejsce na kandydatów, evidence i decyzje. Szczegółowa ocena kandydatów
 i liczby z `2026-09-18`: `docs/00_CURRENT_STATE.md`, sekcja C.
 
-Hipoteza (historyczna, z etapu POC; kontrakt poniżej obowiązuje nadal):
+**CURRENT (LIVE kod `eed4691`)** — działa lokalnie, bez sieci i bez PDF:
 
 ```
-lokalne dane produktu (nazwa / opis / specyfikacja)
-  -> KANDYDAT modelu lub kodu           <- tu AI i regex SA dozwolone
-  -> wyszukanie w zrodlach zewnetrznych
-  -> evidence + confidence
-  -> dopiero zatwierdzony MPN
+products.raw_json -> adapter -> H0 -> IdentityCandidateExtractor (local_sku,
+name_token; kazdy przez IdentityCandidateRules) -> evidence PODANY PRZEZ OPERATORA
+(plik JSON) -> SqlIdentityEvaluationPublisher (ocena DONE REVIEW|UNKNOWN)
+-> SqlIdentityDecisionWriter (decyzja operatora) -> accepted_code
 ```
+
+**TARGET — PDF-FIRST (zatwierdzony przez operatora `2026-09-22`; NIE
+zaimplementowany):**
+
+```
+dane lokalne (name / description / sku / specyfikacja) = WYLACZNIE KANDYDAT
+  -> discovery zalaczonych plikow / PDF produktu w Shoperze
+  -> ekstrakcja z PDF + dopasowanie kandydata
+  -> evidence -> evaluation -> decyzja / accepted_code
+  -> web fallback (manufacturer site / datasheet / inne wiarygodne zrodla)
+     WYLACZNIE gdy sciezka PDF nie rozstrzyga
+```
+
+Reguła: **exact code + exact product/variant match w PDF = wystarczające
+evidence**, bez dodatkowego web-search dla potwierdzenia. Sam numer w PDF nie
+wystarcza. Fallback do sieci, gdy PDF nie istnieje, nie zawiera kodu, ma wiele
+wariantów bez jednoznacznego wyboru, nie pasuje do produktu albo jest
+niewiarygodny. Internet = fallback, nie pierwsza ścieżka. Dziś PDF sprawdza
+operator ręcznie i podaje evidence plikiem; **system NIE pobiera PDF
+automatycznie**. Automatyczny ACCEPT nie istnieje i nie jest deklarowany; przyszła
+policy AUTO na tej regule = osobny task implementacyjny + review.
 
 ### Kontrakt POC — co wolno, a czego nie
 
@@ -1275,17 +1311,24 @@ Pozostałe zasady:
 - **AI NIE MOŻE ZGADYWAĆ MPN.** Może zaproponować kandydata; nie może go zatwierdzić.
 - Każdy zaakceptowany MPN musi nieść **dowód pochodzenia** i **poziom pewności**.
 - Wartość bez zewnętrznego potwierdzenia nie trafia do parametru `224017` — trafia do `missing_values`.
-- Wynik POC nie staje się architekturą bez osobnej decyzji.
+- SKU dostawcy jest kandydatem jak każdy inny (przechodzi te same reguły), nigdy MPN z automatu.
 
-### Kroki — kolejność nie jest jeszcze rozstrzygnięta
+### Kroki — kolejność pozyskania evidence ROZSTRZYGNIĘTA (`2026-09-22`, PDF-first)
 
-Możliwe ścieżki pozyskania evidence, żadna nie jest obowiązkowo pierwsza:
+Zatwierdzona kolejność: **1) PDF / karta produktu załączona w Shoperze**
+(wystarczające przy exact code + exact variant), **2) fallback: strona /
+datasheet producenta, inne wiarygodne źródła** — tylko gdy PDF nie rozstrzyga.
 
-- [ ] zapytać dostawcę, czy jego Shoper przechowuje MPN w polu spoza naszego zakresu API (`ean`, `attributes`, `additional_codes` są puste w 100% — pytanie brzmi: niewypełnione czy niewidoczne)
-- [ ] mapowanie `shoper_product_id` → MPN plikiem od dostawcy — **jedna z opcji**, nie warunek wstępny
-- [ ] katalog Allegro jako źródło evidence
-- [ ] karty katalogowe producentów
-- [ ] POC identyfikacji: kandydat → wyszukanie → ranking → evidence
+- [ ] LIVE pilot na 1 produkcie przez `scripts/manual/identity_pilot.php`
+      (bootstrap → evaluate z evidence od operatora → decide); osobny task WRITE,
+      P1/P2, bramka 8, `--allow-empty-registry` jako jawny PILOT OVERRIDE do czasu M1
+- [ ] discovery załączników / PDF produktu w Shoperze (co API zwraca, gdzie leżą
+      pliki) — READ-ONLY diagnoza przed jakimkolwiek fetchem
+- [ ] ekstrakcja z PDF + dopasowanie kandydata (exact code, exact variant) — po
+      diagnozie wyżej; AUTO-ACCEPT na tej regule = osobny task + review
+- [ ] web fallback (manufacturer site / datasheet) — dopiero po ścieżce PDF
+- [ ] zapytać dostawcę, czy jego Shoper przechowuje MPN w polu spoza naszego zakresu API (`ean`, `attributes`, `additional_codes` są puste w 100% — pytanie brzmi: niewypełnione czy niewidoczne) — opcja, nie warunek wstępny
+- [ ] konsument `accepted_code` w generatorze (`224017`) — dopiero po pierwszym ACCEPTED z evidence
 
 ### MODEL DANYCH — WYKONANY NA LIVE (S2 DDL), RUNTIME SCHEMA VERIFIED
 
@@ -1330,11 +1373,11 @@ canonical). VALIDATION 282 NIE powtórzono, nowego review NIE wykonano, bez
 waivera. R1 nie blokuje już G4 z tego tytułu; G4 NIE jest automatycznie READY —
 pozostałe bramki (kontrakt 224017, źródło MPN, pipeline na danych, §8) obowiązują.
 
-**NEXT po S2 (jedno):** checkpoint hotfixa `001` (#1901) WYKONANY — `911a034`
-COMMITTED + PUSHED, GAP `origin/main` ↔ LIVE zamknięty. Otwarty NEXT: commit
-tej synchronizacji canonical docs (R1 CLOSED + korekta stanu hotfixa) za osobną
-bramką §8; dalsze kroki MPN (kontrakt 224017, źródło MPN, pipeline na danych)
-bez zmian, wg pozycji niżej.
+**NEXT po pilot core (jedno):** LIVE pilot na 1 produkcie przez
+`identity_pilot.php` (bootstrap → evaluate z evidence z PDF sprawdzonego przez
+operatora → decide) — osobny task WRITE za bramką §8 z P1/P2. Po nim: diagnoza
+discovery PDF w Shoperze (READ-ONLY). Kontrakt `224017` i konsument
+`accepted_code` w generatorze bez zmian, wg pozycji niżej.
 
 Docelowy kontrakt reguły w generatorze — również do zatwierdzenia:
 
