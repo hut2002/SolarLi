@@ -35,7 +35,7 @@ require_once __DIR__ . '/../IdentityCandidateRules.php';
  *     attachment_pdf bez variant_match_basis z pól produktu — to warstwa oceny, nie matcher.
  *
  * CZEGO MATCHER NIE DOWODZI (jawnie, review R1/N1): że kandydat jest KODEM PRODUCENTA, ani że
- * dokument DOTYCZY tego produktu. Token nazwy w rodzaju IP65 / MC4 / 6MM2 / GEN2 przechodzi
+ * dokument DOTYCZY tego produktu. Token nazwy w rodzaju IP65 / 6MM2 / GEN2 (4 znaki alfanumeryczne) przechodzi
  * isMatchableKey i da MATCH_EXACT w dowolnym dokumencie, który go zawiera — jakość kandydata
  * należy do ekstraktora / IdentityCandidateRules, wiązanie dokumentu z produktem do źródła
  * (PdfEvidenceSource). Markery akcesorium to heurystyka o oknie CONTEXT_WINDOW: długa lista
@@ -59,6 +59,9 @@ final class PdfCodeMatcher
 
     /** Maks. długość extracted_string (kolumna varchar(255)). */
     private const EXTRACTED_MAX = 255;
+
+    /** Minimalna liczba znaków alfanumerycznych klucza dopasowywalnego (isMatchableKey). */
+    public const MIN_ALNUM = 4;
 
     /**
      * Markery kontekstu „akcesorium / kompatybilność / wymaganie" (PL + EN, na tekście UPPER).
@@ -100,9 +103,9 @@ final class PdfCodeMatcher
             return self::result(self::REFUSE, false, self::REFUSE_HARD_REJECTED, 0, null, []);
         }
 
-        // (2) Kandydat zbyt słaby do bezpiecznego dopasowania tekstowego: wymagamy >= 3 znaków,
-        //     >= 1 litery i >= 1 cyfry (domenowy kształt MPN). Chroni przed trywialnymi trafieniami
-        //     fragmentów ('EU', 'SM2'). Fail-closed: brak pewności => REFUSE, nie zgadywanie.
+        // (2) Kandydat zbyt słaby do bezpiecznego dopasowania tekstowego: wymagamy >= MIN_ALNUM (4) znaków
+        //     alfanumerycznych, >= 1 litery i >= 1 cyfry (domenowy kształt MPN). Chroni przed trywialnymi
+        //     trafieniami fragmentów ('EU', 'SM2', 'T-1', 'MC4'). Fail-closed: brak pewności => REFUSE.
         if (!self::isMatchableKey($key)) {
             return self::result(self::REFUSE, false, self::REFUSE_WEAK_CANDIDATE, 0, null, []);
         }
@@ -142,10 +145,18 @@ final class PdfCodeMatcher
         return self::result(self::MATCH_EXACT, true, null, $n, $firstExtracted, $contexts);
     }
 
-    /** Czy klucz nadaje się do dopasowania tekstowego: >=3 znaki, >=1 litera i >=1 cyfra. */
+    /**
+     * Czy klucz nadaje się do dopasowania tekstowego: >= MIN_ALNUM znaków alfanumerycznych (separatory
+     * - / . _ = + spacja się NIE liczą), >= 1 litera i >= 1 cyfra.
+     * Próg z realnego dry-run 2026-09-22 (322024): klucz `T-1` (2 alfanumeryczne) dał MATCH_EXACT w karcie
+     * KOMPONENTU zestawu („Zineric Wind T-1 Turbina Wiatrowa") = fałszywy kandydat; w całej kategorii (591)
+     * wszyscy kandydaci o <= 3 znakach alfanumerycznych to szum (L=4, E2+, MC4, S15, 4X3, H-70, T10, A2.1 ...).
+     * Kierunek fail-safe: słaby klucz -> REFUSE WEAK_CANDIDATE -> brak FOUND -> REVIEW, nigdy utrata poprawności.
+     * Klucze 4-znakowe (IP65, 6MM2, ale też SE-F5, EVO2) NIE są objęte — dry-run tego nie potwierdził (A7).
+     */
     public static function isMatchableKey(string $key): bool
     {
-        if (mb_strlen($key, 'UTF-8') < 3) {
+        if (preg_match_all('/[\p{L}\p{N}]/u', $key) < self::MIN_ALNUM) {
             return false;
         }
         if (preg_match('/\p{L}/u', $key) !== 1) {

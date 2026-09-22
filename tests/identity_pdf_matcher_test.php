@@ -242,5 +242,22 @@ sprawdz('A10a internal-space key present -> MATCH_EXACT', $r['match_kind'] === P
 $r = PdfCodeMatcher::match('Bateria LUNA2000-5-E0 modul', $luna);
 sprawdz('A10b internal-space key vs hyphenated doc -> NO_MATCH (different key)', $r['match_kind'] === PdfCodeMatcher::NO_MATCH, $r['match_kind']);
 
+// --- A11. C2 (dry-run LIVE 2026-09-22, produkt 3349 „Zestaw Deye 10HP, Zineric F1 10,24kwh, Zineric Wind T-1"):
+//          `T-1` dał MATCH_EXACT w karcie KOMPONENTU zestawu. Klucz < 4 znaków alfanumerycznych = słaby. ---
+$r = PdfCodeMatcher::match('Zineric Wind T-1 Turbina Wiatrowa', cand('T-1'));
+sprawdz('A11a LIVE T-1 (2 alnum) -> REFUSE WEAK_CANDIDATE', $r['match_kind'] === PdfCodeMatcher::REFUSE
+    && $r['refused_reason'] === PdfCodeMatcher::REFUSE_WEAK_CANDIDATE, $r['match_kind']);
+foreach (['MC4' => 'Złącze MC4 w zestawie', 'T10' => 'Klucz T10', 'S15' => 'Seria S15', '4X3' => 'Przekrój 4x3', 'A2.1' => 'Rev A2.1'] as $k => $txt) {
+    $r = PdfCodeMatcher::match($txt, cand($k));
+    sprawdz("A11b {$k} (3 alnum) -> REFUSE WEAK_CANDIDATE", $r['match_kind'] === PdfCodeMatcher::REFUSE
+        && $r['refused_reason'] === PdfCodeMatcher::REFUSE_WEAK_CANDIDATE, $r['match_kind']);
+}
+$r = PdfCodeMatcher::match('Optymalizator SE-F5 do paneli', cand('SE-F5'));
+sprawdz('A11c 4 alnum (SE-F5) nadal dopasowywalny -> MATCH_EXACT (próg nie obejmuje 4)', $r['match_kind'] === PdfCodeMatcher::MATCH_EXACT, $r['match_kind']);
+$r = PdfCodeMatcher::match("Falownik GoodWe GW12K-ET-20 karta", cand('GW12K-ET-20'));
+sprawdz('A11d realny kod (GW12K-ET-20) bez zmian -> MATCH_EXACT', $r['match_kind'] === PdfCodeMatcher::MATCH_EXACT, $r['match_kind']);
+sprawdz('A11e separatory się nie liczą: „T--1..." i „T 1" słabe', !PdfCodeMatcher::isMatchableKey('T--1') && !PdfCodeMatcher::isMatchableKey('T 1')
+    && PdfCodeMatcher::isMatchableKey('T-10A'));
+
 echo "\nWYNIK: {$zaliczone} PASS, " . count($bledy) . " FAIL\n";
 exit(count($bledy) > 0 ? 1 : 0);

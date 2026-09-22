@@ -8,9 +8,9 @@ declare(strict_types=1);
  * bez sieci (fake source we wstrzyknięciu).
  *
  * Kontrakt: dla produktu zwróć 0..n DOKUMENTÓW już pobranych i z wyekstrahowanym tekstem,
- * każdy z pełnym provenance. W repo NIE MA implementacji produkcyjnej (żadnej klasy HTTP /
- * Shoper / pdftotext) — to świadomy GAP, nie zapomnienie; poniżej spisane wymagania, które
- * taka implementacja MUSI spełnić zanim powstanie (osobny task WRITE + security review):
+ * każdy z pełnym provenance. Implementacja produkcyjna: ShoperAttachmentPdfSource (załączniki produktu
+ * w Shoperze, I/O przez PdfHttpFetcher + PdftotextExtractor; redirecty: 0 — ostrzej niż limit niżej).
+ * Każda implementacja MUSI spełnić poniższe wymagania (security review przed pierwszym użyciem):
  *
  *   DISCOVERY  tylko pliki PRZYPISANE do tego produktu w źródle (załączniki produktu w Shoperze);
  *              bez wyszukiwania po nazwie, bez zgadywania URL; web fallback = OSOBNA implementacja
