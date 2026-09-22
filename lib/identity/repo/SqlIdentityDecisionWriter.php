@@ -121,6 +121,23 @@ final class SqlIdentityDecisionWriter
                 throw new IdentityInvariantException('SqlIdentityDecisionWriter: last_evaluation_id NULL przy decyzji zapisanej');
             }
 
+            // C1: wiązanie evidence↔kandydat egzekwowane w PHP PRZED jakimkolwiek zapisem (fail-closed,
+            // niezależnie od fk_dec_evidence_candidate MariaDB). evidence oceny E czytane raz i reużyte w recompute
+            // (evidence NIE jest mutowane w tej transakcji, więc odczyt sprzed zapisów pozostaje aktualny).
+            $evidenceOfE = $this->reader->evidenceOf($lastEvaluationId);
+            if ($action === 'ACCEPT_CANDIDATE' || $action === 'REJECT_CANDIDATE') {
+                $nd = $plan['new_decision'];
+                $violation = IdentityDecisionRules::evidenceBindingViolation(
+                    $action,
+                    (int) $nd['candidate_id'],
+                    self::intOrNull($nd['evidence_id'] ?? null),
+                    $evidenceOfE
+                );
+                if ($violation !== null) {
+                    throw new IdentityInvariantException('SqlIdentityDecisionWriter: ' . $violation);
+                }
+            }
+
             foreach ($plan['pre_insert'] as $u) {
                 $this->applyDecisionStatus($u, $now, null);
             }
@@ -145,7 +162,7 @@ final class SqlIdentityDecisionWriter
 
             $decisionsAfter = $this->reader->decisionsFor($identityId);
             $candidatesAfter = $this->reader->candidatesOf($lastEvaluationId);
-            $evidenceOfE = $this->reader->evidenceOf($lastEvaluationId);
+            // $evidenceOfE odczytane wyżej (przed zapisami) — evidence nie jest mutowane w tej transakcji.
             // E niepuste i spójne z lastEvaluationId zapewnia R-1 (asercja przed zapisem); NO_EVALUATION odmówiłoby wcześniej.
             $recomputed = IdentityRecomputeHead::compute($E, $candidatesAfter, $decisionsAfter, $evidenceOfE);
 

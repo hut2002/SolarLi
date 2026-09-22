@@ -93,9 +93,12 @@ function bazaS6(): PDO
         candidate_code TEXT, candidate_key TEXT, candidate_source TEXT, designation_role TEXT,
         status TEXT NOT NULL, status_by TEXT, status_at TEXT, rejection_reason TEXT)');
 
+    // evidence: kolumny candidate_id/polarity/match_kind istotne dla wiązania C1.
+    // ŚWIADOMIE BEZ fk_dec_evidence_candidate — mirror pozostaje fail-open na poziomie DB, żeby
+    // testy C1 dowiodły, że to PHP odrzuca złą parę PRZED jakąkolwiek próbą zapisu (nie FK bazy).
     $pdo->exec('CREATE TABLE ' . SqlIdentityState::T_EVIDENCE . ' (
         id INTEGER PRIMARY KEY, evaluation_id INTEGER NOT NULL, identity_id INTEGER NOT NULL,
-        candidate_id INTEGER, result TEXT, document_hash TEXT, checked_at TEXT, tier TEXT)');
+        candidate_id INTEGER, result TEXT, polarity TEXT, match_kind TEXT, document_hash TEXT, checked_at TEXT, tier TEXT)');
 
     // decisions z generowanym active_key + CHECK-ami §3.3 A7 (odwzorowanie semantyki)
     $pdo->exec('CREATE TABLE ' . SqlIdentityState::T_DECISIONS . ' (
@@ -166,6 +169,16 @@ function wstawKandydat(PDO $pdo, int $id, array $over = []): void
         'id' => $id, 'evaluation_id' => 100, 'identity_id' => 1, 'candidate_code' => "CODE{$id}",
         'candidate_key' => "code{$id}", 'candidate_source' => 'local_name', 'designation_role' => null,
         'status' => 'PROPOSED', 'status_by' => 'pipeline', 'status_at' => '2026-09-17 07:00:00',
+    ], $over));
+}
+
+/** Wiersz evidence oceny E (100). @param array<string,mixed> $over */
+function wstawEvidence(PDO $pdo, int $id, array $over = []): void
+{
+    wstawRow($pdo, SqlIdentityState::T_EVIDENCE, array_merge([
+        'id' => $id, 'evaluation_id' => 100, 'identity_id' => 1, 'candidate_id' => null,
+        'result' => 'FOUND', 'polarity' => null, 'match_kind' => null, 'document_hash' => null,
+        'checked_at' => '2026-09-17 07:00:00', 'tier' => null,
     ], $over));
 }
 
@@ -418,6 +431,130 @@ sprawdz('R-5: seen_revision "5x" (malformed) -> IdentityInvariantException (fail
 sprawdz('R-5: malformed -> zero decyzji, revision bez zmian', count(decyzjeZ($pdo)) === 0 && (int) glowaZ($pdo)['revision'] === 3);
 $klasaNull = rzuca(static fn() => $w->apply(wejscie('ACCEPT_CANDIDATE', ['candidate_id' => 5, 'seen_revision' => null])));
 sprawdz('R-5: seen_revision null -> IdentityInvariantException', $klasaNull === 'IdentityInvariantException');
+
+// ===========================================================================
+// 10. C1 — wiązanie evidence↔kandydat (fail-closed w PHP, niezależnie od FK MariaDB)
+// ===========================================================================
+echo "10. C1 — evidence/candidate binding (ACCEPT/REJECT)\n";
+
+/** Baza C1: głowa + ocena + kandydaci 5,6 + zestaw evidence. */
+function bazaC1(): PDO
+{
+    $pdo = bazaS6();
+    wstawGlowe($pdo);
+    wstawOcene($pdo);
+    wstawKandydat($pdo, 5);
+    wstawKandydat($pdo, 6);
+    // 902: prawidłowy dowód ZA kandydatem 5 (FOR / MATCH_EXACT)
+    wstawEvidence($pdo, 902, ['candidate_id' => 5, 'polarity' => 'FOR', 'match_kind' => 'MATCH_EXACT']);
+    // 900: dowód bez kandydata (np. UNAVAILABLE attempt)
+    wstawEvidence($pdo, 900, ['candidate_id' => null, 'result' => 'UNAVAILABLE']);
+    // 901: dowód związany z INNYM kandydatem (6)
+    wstawEvidence($pdo, 901, ['candidate_id' => 6, 'polarity' => 'FOR', 'match_kind' => 'MATCH_EXACT']);
+    // 903: związany z kandydatem 5, ale PRZECIW (NO_MATCH / AGAINST)
+    wstawEvidence($pdo, 903, ['candidate_id' => 5, 'polarity' => 'AGAINST', 'match_kind' => 'NO_MATCH']);
+    // 904: kandydat 5, MATCH_EXACT ale polarity=AGAINST — izoluje bramkę polarity od match_kind
+    wstawEvidence($pdo, 904, ['candidate_id' => 5, 'polarity' => 'AGAINST', 'match_kind' => 'MATCH_EXACT']);
+    // 905: kandydat 5, realny kształt „przeciw” z PdfEvidenceBuilder: NOT_FOUND / REFUSE / polarity NULL
+    wstawEvidence($pdo, 905, ['candidate_id' => 5, 'result' => 'NOT_FOUND', 'polarity' => null, 'match_kind' => 'REFUSE']);
+    // 906: kandydat 5, FOR ale NIE-exact (MATCH_FAMILY) — allowlista MATCH_EXACT musi go odrzucić dla ACCEPT
+    wstawEvidence($pdo, 906, ['candidate_id' => 5, 'polarity' => 'FOR', 'match_kind' => 'MATCH_FAMILY']);
+    // 907: kandydat 5, FOUND + MATCH_EXACT, ale polarity NULL — izoluje człon polarity allowlisty (N1):
+    //   samo „nie AGAINST" NIE wystarcza, wymagane polarity=FOR.
+    wstawEvidence($pdo, 907, ['candidate_id' => 5, 'result' => 'FOUND', 'polarity' => null, 'match_kind' => 'MATCH_EXACT']);
+    // 908: kandydat 5, MATCH_EXACT + FOR, ale result != FOUND (NOT_FOUND) — izoluje człon result allowlisty (N1):
+    //   MATCH_EXACT/FOR bez result=FOUND jest niespójnym kształtem i musi fail-closed.
+    wstawEvidence($pdo, 908, ['candidate_id' => 5, 'result' => 'NOT_FOUND', 'polarity' => 'FOR', 'match_kind' => 'MATCH_EXACT']);
+    // 910: inna ocena/identity (evaluation_id=200) — nie należy do evidence E (100)
+    wstawEvidence($pdo, 910, ['evaluation_id' => 200, 'candidate_id' => 5, 'polarity' => 'FOR', 'match_kind' => 'MATCH_EXACT']);
+
+    return $pdo;
+}
+
+/** Sprawdza, że apply() jest fail-closed: rzuca IdentityInvariantException, zero decyzji, revision=3, tx zamknięta. */
+function failClosed(string $nazwa, array $input): void
+{
+    $pdo = bazaC1();
+    $w = new SqlIdentityDecisionWriter($pdo, new SqlIdentityState($pdo));
+    $klasa = rzuca(static fn() => $w->apply($input));
+    sprawdz(
+        $nazwa,
+        $klasa === 'IdentityInvariantException' && count(decyzjeZ($pdo)) === 0
+            && (int) glowaZ($pdo)['revision'] === 3 && $pdo->inTransaction() === false,
+        "klasa={$klasa}, decyzje=" . count(decyzjeZ($pdo)) . ", rev=" . (int) glowaZ($pdo)['revision']
+    );
+}
+
+// A (PASS): candidate 5 + prawidłowy evidence 902 -> ACCEPTED, accepted_evidence_id=902
+$pdo = bazaC1();
+$w = new SqlIdentityDecisionWriter($pdo, new SqlIdentityState($pdo));
+$rA = $w->apply(wejscie('ACCEPT_CANDIDATE', ['candidate_id' => 5, 'evidence_id' => 902]));
+$hA = glowaZ($pdo);
+sprawdz('C1-A: ACCEPT 5 + evidence 902 (FOR, kandydat 5) -> APPLIED/ACCEPTED', ($rA['status'] ?? '') === 'APPLIED' && $hA['verification_status'] === 'ACCEPTED');
+sprawdz('C1-A: accepted_evidence_id wskazuje realny dowód kandydata (902)', (int) $hA['accepted_evidence_id'] === 902);
+
+// B (FAIL): candidate 5 + dowód bez kandydata (900)
+failClosed('C1-B: ACCEPT 5 + evidence bez candidate_id (900) -> fail-closed', wejscie('ACCEPT_CANDIDATE', ['candidate_id' => 5, 'evidence_id' => 900]));
+
+// C (FAIL): candidate 5 + dowód innego kandydata (901 -> kandydat 6)
+failClosed('C1-C: ACCEPT 5 + evidence obcego kandydata (901/kand.6) -> fail-closed', wejscie('ACCEPT_CANDIDATE', ['candidate_id' => 5, 'evidence_id' => 901]));
+
+// D (FAIL): candidate 5 + dowód z innej oceny/identity (910, evaluation 200)
+failClosed('C1-D: ACCEPT 5 + evidence z innej oceny (910) -> fail-closed', wejscie('ACCEPT_CANDIDATE', ['candidate_id' => 5, 'evidence_id' => 910]));
+
+// E (FAIL): nieistniejący evidence_id (999) -> deterministycznie, nie „raw FK surprise”
+failClosed('C1-E: ACCEPT 5 + nieistniejący evidence_id (999) -> deterministyczny fail-closed', wejscie('ACCEPT_CANDIDATE', ['candidate_id' => 5, 'evidence_id' => 999]));
+
+// F (FAIL): dowód związany z 5, ale semantycznie PRZECIW (903: AGAINST / NO_MATCH)
+failClosed('C1-F: ACCEPT 5 + evidence przeciw (903 AGAINST/NO_MATCH) -> fail-closed', wejscie('ACCEPT_CANDIDATE', ['candidate_id' => 5, 'evidence_id' => 903]));
+
+// F-pol (FAIL): MATCH_EXACT ale polarity=AGAINST — izoluje człon polarity bramki (4)
+failClosed('C1-F-pol: ACCEPT 5 + MATCH_EXACT z polarity=AGAINST (904) -> fail-closed', wejscie('ACCEPT_CANDIDATE', ['candidate_id' => 5, 'evidence_id' => 904]));
+
+// F-refuse (FAIL): realny kształt „przeciw” buildera (REFUSE / NOT_FOUND / polarity NULL)
+failClosed('C1-F-refuse: ACCEPT 5 + REFUSE/NOT_FOUND (905) -> fail-closed', wejscie('ACCEPT_CANDIDATE', ['candidate_id' => 5, 'evidence_id' => 905]));
+
+// F-family (FAIL): FOR ale nie-exact (MATCH_FAMILY) — allowlista MATCH_EXACT musi odrzucić (P1)
+failClosed('C1-F-family: ACCEPT 5 + MATCH_FAMILY/FOR (906) -> fail-closed (nie-exact niedopuszczalny)', wejscie('ACCEPT_CANDIDATE', ['candidate_id' => 5, 'evidence_id' => 906]));
+
+// F-polnull (FAIL, N1): MATCH_EXACT + FOUND ale polarity NULL — allowlista wymaga polarity=FOR, nie „nie AGAINST"
+failClosed('C1-F-polnull: ACCEPT 5 + MATCH_EXACT/FOUND z polarity NULL (907) -> fail-closed (wymagane polarity=FOR)', wejscie('ACCEPT_CANDIDATE', ['candidate_id' => 5, 'evidence_id' => 907]));
+
+// F-result (FAIL, N1): MATCH_EXACT + FOR ale result != FOUND — allowlista wymaga result=FOUND
+failClosed('C1-F-result: ACCEPT 5 + MATCH_EXACT/FOR z result=NOT_FOUND (908) -> fail-closed (wymagane result=FOUND)', wejscie('ACCEPT_CANDIDATE', ['candidate_id' => 5, 'evidence_id' => 908]));
+
+// Wiązanie obowiązuje też REJECT: dowód obcego kandydata odrzucony
+failClosed('C1-REJECT: REJECT 5 + evidence obcego kandydata (901/kand.6) -> fail-closed', wejscie('REJECT_CANDIDATE', ['candidate_id' => 5, 'evidence_id' => 901]));
+
+// Bramka semantyczna (match_kind/polarity) dotyczy WYŁĄCZNIE ACCEPT: REJECT wolno cytować dowód PRZECIW
+$pdo = bazaC1();
+$w = new SqlIdentityDecisionWriter($pdo, new SqlIdentityState($pdo));
+$rRej = $w->apply(wejscie('REJECT_CANDIDATE', ['candidate_id' => 5, 'evidence_id' => 903]));
+sprawdz('C1-REJECT-AGAINST: REJECT 5 + evidence przeciw (903) -> APPLIED (bramka MATCH_EXACT nie dotyczy REJECT)', ($rRej['status'] ?? '') === 'APPLIED' && kandydatStatus($pdo, 5) === 'REJECTED');
+
+// evidence_id = null nadal działa dla ACCEPT (dowód opcjonalny; regresja istniejącej ścieżki)
+$pdo = bazaC1();
+$w = new SqlIdentityDecisionWriter($pdo, new SqlIdentityState($pdo));
+$rNull = $w->apply(wejscie('ACCEPT_CANDIDATE', ['candidate_id' => 5]));
+sprawdz('C1-NULL: ACCEPT 5 bez evidence_id -> APPLIED, accepted_evidence_id NULL', ($rNull['status'] ?? '') === 'APPLIED' && glowaZ($pdo)['accepted_evidence_id'] === null);
+
+// evidence_id = null działa też dla REJECT (opcjonalność evidence dla REJECT — luka wskazana przez review)
+$pdo = bazaC1();
+$w = new SqlIdentityDecisionWriter($pdo, new SqlIdentityState($pdo));
+$rRejNull = $w->apply(wejscie('REJECT_CANDIDATE', ['candidate_id' => 5]));
+sprawdz('C1-REJECT-NULL: REJECT 5 bez evidence_id -> APPLIED, kandydat REJECTED', ($rRejNull['status'] ?? '') === 'APPLIED' && kandydatStatus($pdo, 5) === 'REJECTED');
+
+// Ścieżka REPLACED (pre_insert NIEpusty): bramka C1 działa też przy DRUGIEJ decyzji CODE.
+// 1. ACCEPT 5 + 902 (poprawne) -> APPLIED, rev 3->4, Dc ACTIVE. 2. ACCEPT 6 + 902 (902 wiąże kand.5, nie 6) -> fail-closed.
+$pdo = bazaC1();
+$w = new SqlIdentityDecisionWriter($pdo, new SqlIdentityState($pdo));
+$r1 = $w->apply(wejscie('ACCEPT_CANDIDATE', ['candidate_id' => 5, 'evidence_id' => 902]));
+$klasaRep = rzuca(static fn() => $w->apply(wejscie('ACCEPT_CANDIDATE', ['candidate_id' => 6, 'evidence_id' => 902, 'seen_revision' => 4])));
+sprawdz(
+    'C1-REPLACED: druga ACCEPT (kand.6 + evidence kand.5) -> fail-closed PRZED replace, pierwsza decyzja nietknięta',
+    ($r1['status'] ?? '') === 'APPLIED' && $klasaRep === 'IdentityInvariantException'
+        && count(decyzjeZ($pdo)) === 1 && (int) glowaZ($pdo)['revision'] === 4 && kandydatStatus($pdo, 5) === 'SELECTED'
+);
 
 // ===========================================================================
 echo "\n";

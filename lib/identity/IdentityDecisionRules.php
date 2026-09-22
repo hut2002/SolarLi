@@ -35,6 +35,77 @@ final class IdentityDecisionRules
     public const SUGGESTED_REQUEST_SUPPLIER_DATA = 'REQUEST_SUPPLIER_DATA';
 
     /**
+     * Jedyny kształt evidence ZA kandydatem (allowlista, fail-closed). docs/00 (~823, zatwierdzone
+     * przez operatora 2026-09-22): „exact code + exact product/variant match = wystarczające evidence
+     * dla MPN; sam fakt wystąpienia dowolnego numeru nie wystarcza”. Odpowiada to jedynemu dowodowi
+     * akceptującemu, jaki produkuje PdfEvidenceBuilder: result=FOUND, match_kind=MATCH_EXACT, polarity=FOR.
+     * Każdy inny match_kind (MATCH_FAMILY/BASE_ONLY/SUFFIX_DIFF/NO_MATCH/REFUSE) oraz każda przyszła
+     * wartość enuma jest DOMYŚLNIE odrzucana dla ACCEPT (allowlista, nie denylista).
+     */
+    private const EVIDENCE_MATCH_ACCEPTING = 'MATCH_EXACT';
+
+    /** Jedyny result akceptujący dla ACCEPT (allowlista, fail-closed): brak/inny result → odrzucenie. */
+    private const EVIDENCE_RESULT_ACCEPTING = 'FOUND';
+
+    /** Jedyna polarity akceptująca dla ACCEPT (allowlista, fail-closed): NULL/AGAINST/inna → odrzucenie. */
+    private const EVIDENCE_POLARITY_ACCEPTING = 'FOR';
+
+    /**
+     * C1 — wiązanie evidence decyzji (ACCEPT_CANDIDATE / REJECT_CANDIDATE) z kandydatem, EGZEKWOWANE
+     * W PHP przed jakimkolwiek zapisem. Zwraca komunikat naruszenia (warstwa zapisu → fail-closed,
+     * zero zapisów) albo null (przechodzi). Deterministyczne, NIE polega na wyjątku FK z bazy.
+     *
+     * Gdy evidence_id podane (opcjonalne — brak = nic do związania, ck_dec_evidence_pair):
+     *   1. evidence_id ∈ evidence oceny E  → ta sama ocena/kontekst (E), a przez nią ta sama identity;
+     *   2. evidence.candidate_id NOT NULL;
+     *   3. evidence.candidate_id == candidate_id decyzji.
+     * Punkty 2-3 DUBLUJĄ (defense-in-depth) żywy FK fk_dec_evidence_candidate (evidence_id, candidate_id)
+     * → evidence(id, candidate_id) + ck_dec_evidence_pair; punkt 1 (zawężenie do bieżącej E) NIE jest
+     * egzekwowany przez FK (fk_dec_evidence wiąże tylko po identity_id, nie po evaluation_id) — to
+     * właściwe dodanie. Sens: bez tego stare evidence poprzedniej oceny tej samej identity przeszłoby FK.
+     *
+     * Dla ACCEPT dodatkowo (4): evidence musi być pełnym dowodem ZA kandydatem — PEŁNA allowlista
+     *   poprawnego kształtu (fail-closed): result = FOUND, match_kind = MATCH_EXACT, polarity = FOR
+     *   (patrz EVIDENCE_RESULT_ACCEPTING / EVIDENCE_MATCH_ACCEPTING / EVIDENCE_POLARITY_ACCEPTING).
+     *   KAŻDA inna kombinacja (inny/brak result, inny/NULL match_kind, polarity NULL/AGAINST/inna) jest
+     *   DOMYŚLNIE odrzucana. REJECT dopuszcza dowód przeciw (odrzucamy kandydata WŁAŚNIE na jego
+     *   podstawie), więc bramka (4) go nie dotyczy.
+     * FK nie egzekwuje (4) — to jedyna bramka semantyczna, wyłącznie w PHP.
+     *
+     * @param array<int, array<string, mixed>> $evidenceOfE evidence oceny E (SqlIdentityState::evidenceOf)
+     */
+    public static function evidenceBindingViolation(string $action, int $candidateId, ?int $evidenceId, array $evidenceOfE): ?string
+    {
+        if ($evidenceId === null) {
+            return null;
+        }
+        $row = null;
+        foreach ($evidenceOfE as $e) {
+            if ((int) ($e['id'] ?? 0) === $evidenceId) {
+                $row = $e;
+                break;
+            }
+        }
+        if ($row === null) {
+            return "evidence_id={$evidenceId} nie należy do evidence oceny E (nieistniejące albo z innej identity/oceny)";
+        }
+        if (($row['candidate_id'] ?? null) === null) {
+            return "evidence_id={$evidenceId} bez candidate_id — dowód bez kandydata nie wiąże {$action}";
+        }
+        if ((int) $row['candidate_id'] !== $candidateId) {
+            return "evidence_id={$evidenceId}.candidate_id=" . (int) $row['candidate_id'] . " != decyzja.candidate_id={$candidateId}";
+        }
+        if ($action === 'ACCEPT_CANDIDATE'
+            && (($row['result'] ?? null) !== self::EVIDENCE_RESULT_ACCEPTING
+                || ($row['match_kind'] ?? null) !== self::EVIDENCE_MATCH_ACCEPTING
+                || ($row['polarity'] ?? null) !== self::EVIDENCE_POLARITY_ACCEPTING)) {
+            return "evidence_id={$evidenceId} nie jest pełnym dopasowaniem akceptującym (wymagane result=FOUND, match_kind=MATCH_EXACT, polarity=FOR) — niedopuszczalne dla ACCEPT_CANDIDATE";
+        }
+
+        return null;
+    }
+
+    /**
      * ACCEPT_CANDIDATE — pełna kolejność odmów v4.2.2 §3 (ii):
      * STALE_DECISION -> NO_EVALUATION -> WITHDRAWN -> CANDIDATE_NOT_CURRENT
      * -> COMPONENT_ROLE -> CANDIDATE_NOT_PROPOSED | CANDIDATE_ACCEPTED.
