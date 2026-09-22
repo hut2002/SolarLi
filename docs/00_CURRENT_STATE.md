@@ -6,10 +6,12 @@ Solarli — system sprzedażowo-integracyjny dla dropshippingu w fotowoltaice.
 
 ## Ostatnia aktualizacja
 
-`2026-09-22` (sekcja C: Product identity — pilot core PUSHED w `eed4691`
-(H0 adapter + bootstrap, registry hash, candidate extractor, evaluation publisher,
-CLI pilota); zapis zatwierdzonego TARGETU PDF-first; LIVE pilot NIE wykonany;
-reszta bez zmian)
+`2026-09-23` (sekcja C: Product identity — ścieżka PDF-first działa READ-ONLY:
+discovery załączników Shopera + pobranie PDF + ekstrakcja, PUSHED w `90fffc5`;
+fallback oficjalnych dokumentów producenta — dry-run na realnych danych; LIVE pilot
+3478 WYKONANY (1 głowa ACCEPTED, decyzja operatora); reszta bez zmian)
+
+Poprzednio `2026-09-22` (pilot core PUSHED w `eed4691`; TARGET PDF-first).
 
 ---
 
@@ -77,21 +79,21 @@ Trzy zasady użycia:
 >                      allegro_category_id (bylo 107 NULL); builder wypelnia NULL z mapy
 >                      operatora (549478a + e5a7f08, DEPLOYED); szczegoly: sekcja A,
 >                      "Mapowanie kategorii Shoper -> Allegro"
-> MPN / IDENTITY       PILOT CORE PUSHED 2026-09-22 — origin/main == HEAD ==
->                      eed4691: adapter H0 + bootstrap (9867da4), deterministyczny
->                      registry hash (1a811de), candidate extractor + evaluation
->                      publisher + scripts/manual/identity_pilot.php + testy
->                      (eed4691). 11 suit identity zielonych lokalnie; review PASS.
->                      SCHEMA FOUNDATION LIVE od 2026-09-19 (S2 DDL 001+002+003,
->                      7 tabel + 1 view, RUNTIME SCHEMA VERIFIED read-only).
->                      LIVE PILOT NIE WYKONANY: tabele identity na LIVE nadal
->                      uznawane za 0 rows do czasu nowego dowodu read-only; kod
->                      NIE jest DEPLOYED. Brak: automatycznego evidence
->                      acquisition, PDF fetch/parser, web discovery, konsumenta
->                      accepted_code w generatorze. TARGET zatwierdzony
->                      2026-09-22: PDF-FIRST (sekcja C, "Product identity —
->                      CURRENT vs TARGET"). Zrodlo MPN u dostawcy w danych
->                      lokalnych nadal NIE istnieje (lokalne dane = tylko kandydat).
+> MPN / IDENTITY       PDF EVIDENCE PATH PUSHED 2026-09-22 (90fffc5 == origin/main):
+>                      discovery zalacznikow Shopera (product-files), pobranie PDF
+>                      ze storefrontu, pdftotext, dry-run CLI — READ-ONLY, bez
+>                      zapisu. Wczesniej: pilot core eed4691, PDF pipeline b88470c,
+>                      C1 binding 906d51c. LIVE PILOT WYKONANY 2026-09-22 (read-only
+>                      zweryfikowano 2026-09-23): 1 glowa product_identity (produkt
+>                      3478) ACCEPTED, kod SUN-12K-SG05LP3-EU-SM2, decyzja operatora,
+>                      evidence = oficjalny datasheet Deye. Kod NIE jest DEPLOYED.
+>                      Pokrycie PDF u dostawcy (322024): 76/591 produktow. Fallback
+>                      oficjalnych dokumentow producenta (2026-09-23, dry-run, kod
+>                      lokalny): 34/591 produktow z pelnym kodem potwierdzonym w
+>                      oficjalnym datasheecie, 0 znanych false-positive. Brak nadal:
+>                      AutoAcceptPolicy, zapis evidence automatycznego (bramka),
+>                      konsument accepted_code w generatorze. Szczegoly: sekcja C,
+>                      "Product identity — CURRENT vs TARGET".
 > ```
 >
 > **Sekcje poniżej opisują stan sprzed `2026-08-22` i NIE zostały tym wpisem
@@ -798,7 +800,8 @@ products.raw_json
                                           SET_CODE / ...) -> accepted_code
 ```
 
-Czego CURRENT **nie ma**: automatycznego evidence acquisition, fetchu i parsera
+Czego CURRENT **nie ma** (stan na `eed4691`; od `90fffc5` ścieżka PDF istnieje —
+patrz „Stan ścieżki evidence" niżej): automatycznego evidence acquisition, fetchu i parsera
 PDF, web discovery, AutoAcceptPolicy (result nigdy `ACCEPTED_BY_POLICY`),
 publikacji WITHDRAWN/FAILED, SQL readera `manufacturer_aliases` (M1), konsumenta
 `accepted_code` w generatorze Allegro (parametr `224017` w `322024` nadal
@@ -832,9 +835,36 @@ Semantyka akceptacji w obecnym pilocie: evidence z PDF spełniający regułę
 wyżej jest wystarczający do decyzji operatora `ACCEPT_CANDIDATE` przez istniejący
 `SqlIdentityDecisionWriter`. **Nie istnieje** i **nie jest tym wpisem deklarowany**
 żaden automatyczny ACCEPT; przyszła policy AUTO może użyć tej reguły, ale wymaga
-osobnego taska implementacyjnego i review. Discovery / fetch / parser PDF **nie są
-zaimplementowane** — system NIE pobiera PDF automatycznie; w pilocie PDF sprawdza
-operator i podaje evidence plikiem JSON.
+osobnego taska implementacyjnego i review.
+
+**Stan ścieżki evidence (`zweryfikowano: 2026-09-23`, LIVE READ-ONLY, bez zapisu):**
+
+```
+ZALACZNIKI DOSTAWCY (PUSHED 90fffc5)
+  ShoperProductFilesDiscovery   GET /webapi/rest/product-files (kontrakt LIVE: date_add)
+  ShoperAttachmentPdfSource     plik -> produkt przez translation_id; URL ze file_name
+  PdfHttpFetcher / Pdftotext    https, allowlista, bez redirectow, SSRF, limity
+  pokrycie 322024               76/591 produktow z >= 1 PDF (82 pliki PDF)
+  dry-run 50 produktow          55/55 PDF pobrane, 1 PDF_EXACT_FOUND (GW12K-ET-20),
+                                0 false-positive (po C2: klucz >= 4 alfanumeryki)
+
+FALLBACK PRODUCENTA (2026-09-23, kod LOKALNY, dry-run)
+  ManufacturerRegistry          domena oficjalna VERIFIED przy >= 2 typach sygnalow
+                                (wikidata_p856 / printed_in_datasheet / tls_ov_org /
+                                operator_attested); 6 producentow: Deye, GoodWe,
+                                Huawei, Jinko, Trina, LONGi
+  OfficialManufacturerPdfSource oficjalne datasheety (18) ze zweryfikowanych hostow
+  pdfnorm-v2                    sklejanie komorek tabel zlamanych na 2 linie (Deye)
+  dry-run 322024 (591)          BATCH 82 -> 34 PDF_EXACT_FOUND z oficjalnego
+                                datasheetu, 46 REVIEW, 2 UNKNOWN, 0 znanych FP;
+                                zestawy 48 = BUSINESS_DECISION_REQUIRED
+```
+
+System pobiera PDF automatycznie wyłącznie w dry-run (READ-ONLY). Wynik `PDF_EXACT_FOUND`
+to fakt tekstowy, nie akceptacja; zapis evidence i decyzji nadal wymaga bramki.
+PDF-only nie wystarcza dla pełnego katalogu (76/591), a fallback producenta pokrywa
+dziś produkty, których nazwa zawiera pełny kod modelu; większość `322024` to osprzęt
+bez producenta w danych (273) albo producenci spoza rejestru (161).
 
 **R1 (traceability VALIDATION 282) — CLOSED `2026-09-19`** przez recovered
 independent review evidence. Rekord canonical: podsekcja niżej. R1 nie blokował

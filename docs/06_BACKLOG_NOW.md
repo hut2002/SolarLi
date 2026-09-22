@@ -9,9 +9,11 @@ Zadania zakończone nie są tu powtarzane — stan wykonany opisuje
 
 ## Ostatnia aktualizacja
 
-`2026-09-22` (pozycja `1` TERAZ: product identity / MPN — pilot core PUSHED
-w `eed4691`; zatwierdzony TARGET PDF-first; kolejność pozyskania evidence
-rozstrzygnięta; LIVE pilot NIE wykonany; reszta bez zmian)
+`2026-09-23` (pozycja `1` TERAZ: product identity / MPN — ścieżka PDF-first
+READ-ONLY PUSHED w `90fffc5`; fallback producenta w dry-run (34/591); LIVE pilot 3478
+WYKONANY; następne kroki i bramki zaktualizowane; reszta bez zmian)
+
+Poprzednio `2026-09-22` (pilot core PUSHED w `eed4691`; TARGET PDF-first).
 
 Statusy zgodnie ze słownikiem z `docs/00_CURRENT_STATE.md`:
 `DONE` / `LOCAL COMMITTED` / `MERGED` / `DEPLOYED` / `VERIFIED RUNTIME` / `PLANNED / POC`.
@@ -1194,13 +1196,18 @@ QR-G/QR-H. Review: code-reviewer + test-reviewer — PASS (dwie rundy).
 
 ### 1. Product identity / MPN enrichment
 
-Status `2026-09-22`: **PILOT CORE PUSHED (`eed4691` == `origin/main` == HEAD)
-na SCHEMA FOUNDATION LIVE (S2 DDL od `2026-09-19`).** Kod potrafi lokalnie
-przeprowadzić produkt od `raw_json` przez kandydatów, evidence podany przez
-operatora, ocenę DONE i decyzję do `accepted_code` (testy na SQLite, review PASS).
-**LIVE pilot NIE wykonany**, kod NIE DEPLOYED; tabele identity na LIVE uznawane
-za `0 rows` do czasu nowego dowodu read-only. To nadal **nie** jest
+Status `2026-09-23` (`zweryfikowano: 2026-09-23`, LIVE Git + LIVE DB read-only):
+**ścieżka PDF-first READ-ONLY PUSHED (`90fffc5` == `origin/main`)** — discovery
+załączników Shopera, pobranie PDF, ekstrakcja, dry-run. **LIVE pilot WYKONANY**
+(`2026-09-22`): 1 głowa `product_identity` (produkt 3478) ACCEPTED, kod
+`SUN-12K-SG05LP3-EU-SM2`, decyzja operatora, evidence = oficjalny datasheet Deye.
+Fallback oficjalnych dokumentów producenta: dry-run `2026-09-23` (kod lokalny,
+pod bramką commit) — 34/591 produktów `322024` z pełnym kodem potwierdzonym
+w oficjalnym datasheecie, 0 znanych false-positive. Kod NIE DEPLOYED; żaden
+automatyczny wynik nie jest zapisany w bazie. To nadal **nie** jest
 production-live pipeline.
+
+Poprzedni status `2026-09-22`: pilot core PUSHED (`eed4691`) na SCHEMA FOUNDATION LIVE.
 
 **Wykonane checkpointy techniczne (LIVE Git, `origin/main`):**
 
@@ -1242,10 +1249,19 @@ i CLI pilota — **wszystkie tylko w repo**, nie na hostingu. Szczegóły i gran
 `docs/00_CURRENT_STATE.md`, sekcja C, „Product identity — foundation + pilot core
 w main" oraz „Product identity — CURRENT vs TARGET (PDF-first)".
 
-Czego **nadal brak** (`zweryfikowano: 2026-09-22`, LIVE kod): automatyczne
-evidence acquisition, fetch i parser PDF, web discovery, AutoAcceptPolicy, SQL
-reader `manufacturer_aliases` (M1), konsument `accepted_code` w generatorze
-(`224017` w `322024` fail-closed).
+Czego **nadal brak** (`zweryfikowano: 2026-09-23`, LIVE kod + dry-run): zapisu
+automatycznego evidence do bazy (bramka; wymaga decyzji `rules_version`),
+AutoAcceptPolicy, SQL readera `manufacturer_aliases` (M1; rejestr producentów jest
+dziś TYMCZASOWYM plikiem `lib/identity/data/manufacturer_sources.json` — aliasy da się
+zasilić do `manufacturer_aliases` (0 wierszy na LIVE, seed = bramka), a sygnały
+weryfikacji, hosty i katalog dokumentów nie mają dziś tabeli), weryfikacji domen
+producentów spoza 6 obsługiwanych (FoxESS, Dyness, MUST, SolaX, Felicity, AIKO,
+Sungrow — w rejestrze ich nie ma; sesja `2026-09-23` znalazła dla nich najwyżej
+1 typ sygnału: FoxESS / Felicity certyfikat OV, Sungrow Wikidata, AIKO nadruk
+w datasheecie; Dyness / MUST / SolaX żadnego), decyzji biznesowej dla
+zestawów (48 produktów `322024`), konsumenta `accepted_code` w generatorze
+(`224017` w `322024` fail-closed). Fetch i parser PDF oraz discovery załączników
+**istnieją** od `90fffc5` (READ-ONLY dry-run).
 
 Bez tego kategoria `322024` pozostaje niepublikowalna — parametr `224017`
 (`Kod producenta`) jest wymagany i nierozwiązany dla wszystkich `509` produktów.
@@ -1257,7 +1273,7 @@ w `alg_product_manual_attributes`. Foundation tego nie zmienia; daje tylko
 miejsce na kandydatów, evidence i decyzje. Szczegółowa ocena kandydatów
 i liczby z `2026-09-18`: `docs/00_CURRENT_STATE.md`, sekcja C.
 
-**CURRENT (LIVE kod `eed4691`)** — działa lokalnie, bez sieci i bez PDF:
+**CURRENT (stan `eed4691`; od `90fffc5` dochodzi ścieżka PDF READ-ONLY — patrz wyżej)**:
 
 ```
 products.raw_json -> adapter -> H0 -> IdentityCandidateExtractor (local_sku,
@@ -1266,8 +1282,8 @@ name_token; kazdy przez IdentityCandidateRules) -> evidence PODANY PRZEZ OPERATO
 -> SqlIdentityDecisionWriter (decyzja operatora) -> accepted_code
 ```
 
-**TARGET — PDF-FIRST (zatwierdzony przez operatora `2026-09-22`; NIE
-zaimplementowany):**
+**TARGET — PDF-FIRST (zatwierdzony przez operatora `2026-09-22`; częściowo
+zaimplementowany jako dry-run READ-ONLY — bez zapisu evidence i bez decyzji):**
 
 ```
 dane lokalne (name / description / sku / specyfikacja) = WYLACZNIE KANDYDAT
@@ -1282,10 +1298,23 @@ Reguła: **exact code + exact product/variant match w PDF = wystarczające
 evidence**, bez dodatkowego web-search dla potwierdzenia. Sam numer w PDF nie
 wystarcza. Fallback do sieci, gdy PDF nie istnieje, nie zawiera kodu, ma wiele
 wariantów bez jednoznacznego wyboru, nie pasuje do produktu albo jest
-niewiarygodny. Internet = fallback, nie pierwsza ścieżka. Dziś PDF sprawdza
-operator ręcznie i podaje evidence plikiem; **system NIE pobiera PDF
-automatycznie**. Automatyczny ACCEPT nie istnieje i nie jest deklarowany; przyszła
-policy AUTO na tej regule = osobny task implementacyjny + review.
+niewiarygodny. Internet = fallback, nie pierwsza ścieżka. Od `90fffc5` system
+pobiera PDF załączników automatycznie **w dry-run READ-ONLY** (zapis evidence nadal
+pod bramką). Fallback: oficjalne datasheety producenta wyłącznie ze zweryfikowanych
+domen (rejestr, ≥ 2 typy sygnałów); wyszukiwarka służy tylko do znalezienia URL.
+Automatyczny ACCEPT nie istnieje i nie jest deklarowany; przyszła policy AUTO na tej
+regule = osobny task implementacyjny + review.
+
+Wynik LIVE READ-ONLY `322024` (`zweryfikowano: 2026-09-23`, 591 produktów):
+
+```
+PDF u dostawcy                 76/591 produktow (82 PDF); dry-run 50 -> 1 FOUND
+fallback producenta (dry-run)  klasy: BATCH 82, ZESTAW 48, BRAK PRODUCENTA 273,
+                               PRODUCENT SPOZA REJESTRU 161, BRAK DOKUMENTU 27
+                               BATCH 82 -> 34 FOUND / 46 REVIEW / 2 UNKNOWN, 0 znanych FP
+laczenie                       34/591 z pelnym kodem w oficjalnym zrodle
+                               (5320 znaleziony obiema sciezkami)
+```
 
 ### Kontrakt POC — co wolno, a czego nie
 
@@ -1319,14 +1348,22 @@ Zatwierdzona kolejność: **1) PDF / karta produktu załączona w Shoperze**
 (wystarczające przy exact code + exact variant), **2) fallback: strona /
 datasheet producenta, inne wiarygodne źródła** — tylko gdy PDF nie rozstrzyga.
 
-- [ ] LIVE pilot na 1 produkcie przez `scripts/manual/identity_pilot.php`
-      (bootstrap → evaluate z evidence od operatora → decide); osobny task WRITE,
-      P1/P2, bramka 8, `--allow-empty-registry` jako jawny PILOT OVERRIDE do czasu M1
-- [ ] discovery załączników / PDF produktu w Shoperze (co API zwraca, gdzie leżą
-      pliki) — READ-ONLY diagnoza przed jakimkolwiek fetchem
-- [ ] ekstrakcja z PDF + dopasowanie kandydata (exact code, exact variant) — po
-      diagnozie wyżej; AUTO-ACCEPT na tej regule = osobny task + review
-- [ ] web fallback (manufacturer site / datasheet) — dopiero po ścieżce PDF
+- [x] LIVE pilot na 1 produkcie przez `scripts/manual/identity_pilot.php` — WYKONANY
+      `2026-09-22` (produkt 3478 ACCEPTED, decyzja operatora; `zweryfikowano: 2026-09-23`
+      read-only)
+- [x] discovery załączników / PDF produktu w Shoperze — `90fffc5` (READ-ONLY;
+      kontrakt LIVE product-files, pokrycie 76/591 w `322024`)
+- [x] ekstrakcja z PDF + dopasowanie kandydata (exact code) — `90fffc5` dry-run;
+      AUTO-ACCEPT na tej regule = nadal osobny task + review
+- [~] web fallback (manufacturer site / datasheet) — dry-run `2026-09-23`: rejestr
+      zweryfikowanych domen + oficjalne datasheety (6 producentów, 34/591 FOUND);
+      kod lokalny pod bramką commit; zapis evidence = osobna bramka
+- [ ] decyzja `rules_version` przed pierwszym zapisem automatycznego evidence
+      (propozycja: `pdfnorm-v2` — sklejanie komórek + reguły matchera; `host-v3` —
+      rejestr zweryfikowanych domen; wpływ: głowa 3478 przejdzie REVERIFY)
+- [ ] decyzja biznesowa: zestawy (48 produktów `322024`) — własny MPN czy NO_MPN
+- [ ] weryfikacja domen kolejnych producentów (operator_attested) — FoxESS, Dyness,
+      MUST, SolaX, Felicity, AIKO, Sungrow
 - [ ] zapytać dostawcę, czy jego Shoper przechowuje MPN w polu spoza naszego zakresu API (`ean`, `attributes`, `additional_codes` są puste w 100% — pytanie brzmi: niewypełnione czy niewidoczne) — opcja, nie warunek wstępny
 - [ ] konsument `accepted_code` w generatorze (`224017`) — dopiero po pierwszym ACCEPTED z evidence
 

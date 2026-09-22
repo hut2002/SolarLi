@@ -87,7 +87,11 @@ final class PdfHttpFetcher
         if (!isset($this->allowedHosts[$host])) {
             return [null, 'HOST_NOT_ALLOWED'];
         }
-        if (preg_match('#^/[A-Za-z0-9._~/-]*$#', (string) ($p['path'] ?? '')) !== 1 || str_contains((string) $p['path'], '..')) {
+        // Ścieżka: znaki niezastrzeżone + ( ) + , oraz POPRAWNE percent-encoding (oficjalne URL-e producentów mają
+        // np. „(5-25)k" i zakodowane znaki UTF-8). Zakodowane . / \ (%2e %2f %5c) i '..' = odmowa (traversal).
+        $path = (string) ($p['path'] ?? '');
+        if (preg_match('#^/(?:[A-Za-z0-9._~/()+,-]|%[0-9A-Fa-f]{2})*\z#', $path) !== 1 || str_contains($path, '..')
+            || preg_match('/%(2e|2f|5c|00|25)/i', $path) === 1) { // %25 = podwójne kodowanie
             return [null, 'PATH_INVALID'];
         }
 
@@ -222,6 +226,9 @@ final class PdfHttpFetcher
         }
         if ($http === 403) {
             return $res('FORBIDDEN', $http); // 403 bez rozpoznanej strony WAF — źródło i tak traktuje jak blokadę
+        }
+        if ($http === 503) {
+            return $res('SERVICE_UNAVAILABLE', $http); // przeciążenie / wyzwanie WAF — źródło zatrzymuje host
         }
         if ($http >= 300 && $http < 400) {
             return $res('REDIRECT', $http);

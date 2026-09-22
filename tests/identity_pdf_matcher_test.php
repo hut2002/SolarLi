@@ -172,7 +172,13 @@ sprawdz('R4h code alone -> MATCH_EXACT', $r['match_kind'] === PdfCodeMatcher::MA
 
 // --- R4i. kod złamany wewnątrz ORAZ sufiks-wariant obok -> dokładnie 1 wystąpienie ---
 $r = PdfCodeMatcher::match("SUN-12K-SG05\nLP3-EU-SM2 oraz {$DEYE}\n-G2", cand($DEYE));
-sprawdz('R4i split inside counts, split suffix variant does not', $r['match_kind'] === PdfCodeMatcher::MATCH_EXACT && $r['occurrences'] === 1, $r['match_kind'] . '/' . $r['occurrences']);
+// Reguła rodziny liczy tylko klucz sklejony BEZPOŚREDNIO z alfanumerykiem/'-'; sufiks po spacji (`… -G2`) nie jest
+// dłuższym kodem (granica bounded i tak go wyklucza) => pierwotne oczekiwanie R4i obowiązuje.
+sprawdz('R4i split inside counts, split suffix variant does not', $r['match_kind'] === PdfCodeMatcher::MATCH_EXACT && $r['occurrences'] === 1,
+    $r['match_kind'] . '/' . $r['occurrences']);
+$r = PdfCodeMatcher::match("SUN-12K-SG05\nLP3-EU-SM2 oraz {$DEYE}.", cand($DEYE));
+sprawdz('R4j kod złamany wewnątrz + drugi raz w prozie -> MATCH_EXACT, 2 wystąpienia', $r['match_kind'] === PdfCodeMatcher::MATCH_EXACT
+    && $r['occurrences'] === 2, $r['match_kind'] . '/' . $r['occurrences']);
 
 // --- A1. substring w środku dłuższego alfanumerycznego tokenu -> NO_MATCH ---
 $r = PdfCodeMatcher::match("XX{$DEYE}YY", cand($DEYE));
@@ -258,6 +264,45 @@ $r = PdfCodeMatcher::match("Falownik GoodWe GW12K-ET-20 karta", cand('GW12K-ET-2
 sprawdz('A11d realny kod (GW12K-ET-20) bez zmian -> MATCH_EXACT', $r['match_kind'] === PdfCodeMatcher::MATCH_EXACT, $r['match_kind']);
 sprawdz('A11e separatory się nie liczą: „T--1..." i „T 1" słabe', !PdfCodeMatcher::isMatchableKey('T--1') && !PdfCodeMatcher::isMatchableKey('T 1')
     && PdfCodeMatcher::isMatchableKey('T-10A'));
+
+// --- A13. WYMIAR (dry-run producentów 2026-09-23, produkt 84 Jinko): `2382×1134×30MM` nie jest kodem ---
+$r = PdfCodeMatcher::match('Dimensions 2382×1134×30 mm Weight 32 kg', cand('2382×1134×30mm'));
+sprawdz('A13a LIVE wymiar 2382×1134×30MM -> REFUSE WEAK_CANDIDATE', $r['match_kind'] === PdfCodeMatcher::REFUSE
+    && $r['refused_reason'] === PdfCodeMatcher::REFUSE_WEAK_CANDIDATE, $r['match_kind']);
+foreach (['1762x1134x30', '40X40X4', '1908x1134x30mm', '53x53x2,5', '110x60x2'] as $dim) {
+    sprawdz("A13b wymiar {$dim} niedopasowywalny", !PdfCodeMatcher::isMatchableKey(IdentityNormalizer::candidateKey($dim)));
+}
+foreach (['GW10KN-ET', 'LX D5.0-10', 'SUN-12K-SG05LP3-EU-SM2', 'X3-MIC-15K-G2', 'NEG9RC.27'] as $code) {
+    sprawdz("A13c kod {$code} nadal dopasowywalny", PdfCodeMatcher::isMatchableKey(IdentityNormalizer::candidateKey($code)));
+}
+
+// --- A12. REGUŁA RODZINY (dry-run producentów 2026-09-23): klucz obecny też jako część dłuższego kodu = seria ---
+$r = PdfCodeMatcher::match('Vertex S+ NEG9RC.27 TSM-440NEG9RC.27 TSM-445NEG9RC.27', cand('NEG9RC.27'));
+sprawdz('A12a Trina: seria NEG9RC.27 obok TSM-440NEG9RC.27 -> REFUSE FAMILY_DESIGNATOR', $r['match_kind'] === PdfCodeMatcher::REFUSE
+    && $r['refused_reason'] === PdfCodeMatcher::REFUSE_FAMILY_DESIGNATOR, $r['match_kind']);
+$r = PdfCodeMatcher::match('LUNA2000 Series: LUNA2000-5-E0, LUNA2000-7-E1', cand('LUNA2000'));
+sprawdz('A12b Huawei: LUNA2000 obok LUNA2000-5-E0 -> REFUSE FAMILY_DESIGNATOR', $r['match_kind'] === PdfCodeMatcher::REFUSE
+    && $r['refused_reason'] === PdfCodeMatcher::REFUSE_FAMILY_DESIGNATOR, $r['match_kind']);
+$r = PdfCodeMatcher::match('Model GW10K-ET-20 GW12K-ET-20 GW15K-ET-20', cand('GW12K-ET-20'));
+sprawdz('A12c GoodWe: pełny kod wariantu w tabeli bez dłuższych wariantów -> MATCH_EXACT', $r['match_kind'] === PdfCodeMatcher::MATCH_EXACT, $r['match_kind']);
+$r = PdfCodeMatcher::match('Moduly EP110 i EP11 w tabeli', cand('EP11'));
+sprawdz('A12d EP11 obok EP110 (inny kod zawiera klucz) -> REFUSE FAMILY_DESIGNATOR', $r['match_kind'] === PdfCodeMatcher::REFUSE, $r['match_kind']);
+// review R2: separatory list / nazw plików / URL-i nie czynią klucza serią
+foreach ([
+    'lista z /' => 'Models: GW10K-ET-20/GW12K-ET-20/GW15K-ET-20. Model GW12K-ET-20',
+    'nazwa pliku w URL' => 'www.goodwe.com/downloads/GW12K-ET-20_EN.pdf Model GW12K-ET-20',
+    'sufiks kropka' => 'Datasheet GW12K-ET-20.pdf; Model GW12K-ET-20',
+] as $opis => $txt) {
+    $r = PdfCodeMatcher::match($txt, cand('GW12K-ET-20'));
+    sprawdz("A12e {$opis}: kod w treści -> MATCH_EXACT (nie seria)", $r['match_kind'] === PdfCodeMatcher::MATCH_EXACT, $r['match_kind'] . '/' . ($r['refused_reason'] ?? '-'));
+}
+// review R1: wiersz specyfikacji pod „Model" nie tworzy sklejeń, więc prawdziwy kod z wiersza Model nie jest odrzucany
+require_once __DIR__ . '/../lib/identity/evidence/PdfTableCellJoiner.php';
+$layout = "Model                 SUN-5K-SG04LP3-EU   SUN-6K-SG04LP3-EU\nWeight(kg)            25                  27\n";
+$joined = PdfTableCellJoiner::joinedTokens("Model                 SUN-5K-SG04LP3-EU   SUN-6K-SG04LP3-EU\n                      25                  27\n");
+$r = PdfCodeMatcher::match($layout . "\n" . implode("\n", $joined), cand('SUN-5K-SG04LP3-EU'));
+sprawdz('A12f wiersz liczbowy pod Model: 0 sklejeń i kod z wiersza Model -> MATCH_EXACT', $joined === [] && $r['match_kind'] === PdfCodeMatcher::MATCH_EXACT,
+    json_encode($joined) . ' ' . $r['match_kind']);
 
 echo "\nWYNIK: {$zaliczone} PASS, " . count($bledy) . " FAIL\n";
 exit(count($bledy) > 0 ? 1 : 0);

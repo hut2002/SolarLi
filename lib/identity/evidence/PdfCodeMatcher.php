@@ -53,6 +53,7 @@ final class PdfCodeMatcher
     public const REFUSE_HARD_REJECTED = 'HARD_REJECTED';
     public const REFUSE_WEAK_CANDIDATE = 'WEAK_CANDIDATE';
     public const REFUSE_ACCESSORY_CONTEXT_ONLY = 'ACCESSORY_CONTEXT_ONLY';
+    public const REFUSE_FAMILY_DESIGNATOR = 'FAMILY_DESIGNATOR';
 
     /** Okno kontekstu (znaki znormalizowanego tekstu) wokół wystąpienia. */
     private const CONTEXT_WINDOW = 120;
@@ -62,6 +63,9 @@ final class PdfCodeMatcher
 
     /** Minimalna liczba znaków alfanumerycznych klucza dopasowywalnego (isMatchableKey). */
     public const MIN_ALNUM = 4;
+
+    /** Klucz będący samym wymiarem: liczby rozdzielone X / × / * (2-4 człony), opcjonalnie jednostka długości. */
+    private const DIMENSION = '/^\d+([.,]\d+)?(\s?[X×*]\s?\d+([.,]\d+)?){1,3}\s?(MM|CM|M)?\z/u';
 
     /**
      * Markery kontekstu „akcesorium / kompatybilność / wymaganie" (PL + EN, na tekście UPPER).
@@ -121,6 +125,22 @@ final class PdfCodeMatcher
             return self::result(self::NO_MATCH, false, null, 0, null, []);
         }
 
+        // (3b) OZNACZENIE RODZINY: ten sam klucz występuje w dokumencie TAKŻE jako część dłuższego kodu
+        //      (np. `NEG9RC.27` w `TSM-440NEG9RC.27`, `LUNA2000` w `LUNA2000-5-E0`) => klucz nazywa serię,
+        //      nie jeden wariant; samodzielne wystąpienie (tytuł serii) nie dowodzi kodu producenta.
+        //      Dry-run producentów 2026-09-23. Fail-closed: REFUSE, nie MATCH_EXACT.
+        //      „Dłuższy kod" = klucz sklejony BEZPOŚREDNIO z alfanumerykiem albo '-' (kontynuacja kodu). '/', '_'
+        //      i '.' to separatory list / nazw plików / URL-i (`GW10K-ET-20/GW12K-ET-20`, `…/GW12K-ET-20_EN.PDF`)
+        //      — nie czynią klucza serią (review R2 2026-09-23).
+        $core = self::corePattern($key);
+        $embedded = preg_match_all('/(?:(?<=[\p{L}\p{N}\-])' . $core . '|' . $core . '(?=[\p{L}\p{N}\-]))/u', $normText);
+        if ($embedded === false) {
+            throw new \RuntimeException('PdfCodeMatcher: preg_match_all nie powiodło się (' . preg_last_error_msg() . ')');
+        }
+        if ($embedded > 0) {
+            return self::result(self::REFUSE, false, self::REFUSE_FAMILY_DESIGNATOR, $n, null, []);
+        }
+
         // (4) Kontekst każdego wystąpienia. EXACT wymaga >= 1 wystąpienia POZA kontekstem akcesorium.
         $contexts = [];
         $cleanOccurrence = false;
@@ -159,6 +179,11 @@ final class PdfCodeMatcher
         if (preg_match_all('/[\p{L}\p{N}]/u', $key) < self::MIN_ALNUM) {
             return false;
         }
+        // Wymiar `A×B(×C)[jednostka]` to parametr, nie kod (dry-run producentów 2026-09-23: `2382×1134×30MM`
+        // z nazwy panelu Jinko dał MATCH_EXACT w tabeli wymiarów oficjalnego datasheetu = fałszywy kandydat).
+        if (preg_match(self::DIMENSION, $key) === 1) {
+            return false;
+        }
         if (preg_match('/\p{L}/u', $key) !== 1) {
             return false;
         }
@@ -172,7 +197,8 @@ final class PdfCodeMatcher
      * zwinięciu białych znaków). Granice wykluczają alfanumeryki i znaki kontynuacji kodu
      * (- / . _), by NIE dopasować prefiksu dłuższego kodu (inny wariant) = fail-closed.
      */
-    private static function boundedPattern(string $key): string
+    /** Klucz znak-po-znaku z opcjonalną pojedynczą spacją między znakami (bez granic). */
+    private static function corePattern(string $key): string
     {
         $chars = preg_split('//u', $key, -1, PREG_SPLIT_NO_EMPTY);
         if ($chars === false) {
@@ -182,7 +208,13 @@ final class PdfCodeMatcher
         foreach ($chars as $ch) {
             $parts[] = preg_quote($ch, '/');
         }
-        $core = implode('[ ]?', $parts);
+
+        return implode('[ ]?', $parts);
+    }
+
+    private static function boundedPattern(string $key): string
+    {
+        $core = self::corePattern($key);
 
         // Granice: brak alfanumeryka ani kontynuacji kodu [- / _] tuż przed i tuż za dopasowaniem,
         // by NIE dopasować prefiksu dłuższego kodu (inny wariant) = fail-closed. Kropka NIE jest tu

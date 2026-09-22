@@ -37,7 +37,7 @@ final class ShoperAttachmentPdfSource implements PdfEvidenceSource
     public const EXTRACTION_METHOD = 'pdftotext';
 
     /** Statusy fetchera, po których dalsze requesty do storefrontu są wstrzymane. */
-    public const HALT_STATUSES = ['RATE_LIMITED', 'BLOCKED_HTML', 'FORBIDDEN'];
+    public const HALT_STATUSES = ['RATE_LIMITED', 'BLOCKED_HTML', 'FORBIDDEN', 'SERVICE_UNAVAILABLE'];
 
     /** Tyle nieudanych pobrań z rzędu = zatrzymanie (blokada, której fetcher nie rozpoznał po treści). */
     public const MAX_CONSECUTIVE_FAILURES = 3;

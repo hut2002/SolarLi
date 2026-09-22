@@ -193,8 +193,10 @@ $cableSrc = new OneDocSource([[
 ]]);
 $outC = IdentityBatchRunner::run([['id' => 7, 'shoper_product_id' => 70]], $cableSrc, fn($p) => IdentityCandidateExtractor::extract($cable), $CLK);
 $rc = $outC['results'][0];
-sprawdz('R1 generic-token-only hit: found_keys exposes name_token:6MM2 only', $rc['found_keys'] === ['name_token:6MM2'], json_encode($rc['found_keys']));
-sprawdz('R1 generic-token-only hit: outcome is textual fact, not acceptance', $rc['outcome'] === IdentityBatchRunner::OUTCOME_PDF_EXACT_FOUND && $rc['proposed_count'] === 2);
+// 2026-09-23 (reguła rodziny w matcherze): `6MM2` występuje też wewnątrz `1X6 MM2` => REFUSE FAMILY_DESIGNATOR,
+// więc generyczny token nie daje już FOUND; produkt z PROPOSED kandydatami bez dowodu = REVIEW.
+sprawdz('R1 generic-token-only hit: 6MM2 embedded in 1X6 MM2 -> no FOUND', $rc['found_keys'] === [], json_encode($rc['found_keys']));
+sprawdz('R1 generic-token-only hit: outcome REVIEW, not PDF_EXACT_FOUND', $rc['outcome'] === IdentityBatchRunner::OUTCOME_REVIEW && $rc['proposed_count'] === 2);
 
 // R2: zestaw z DWOMA różnymi prawdziwymi kodami, oba w PDF -> REVIEW (niejednoznaczne), found_keys = oba
 $bundle = fields("Zestaw: falownik {$DEYE} + bateria SE-G5.1 Pro", $DEYE);

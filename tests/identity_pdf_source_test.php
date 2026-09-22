@@ -56,6 +56,17 @@ foreach ([
     [$h, $err] = $f->checkUrl($url);
     sprawdz("U1 odmowa: {$opis} -> {$kod}", $h === null && $err === $kod, (string) $err);
 }
+foreach (['zakodowana kropka %2e' => '/a/%2e%2e/x.pdf', 'zakodowany slash %2F' => '/a%2Fb.pdf', 'zakodowany backslash %5c' => '/a%5cb.pdf',
+    'bajt zerowy %00' => '/a%00.pdf', 'niepełne %4' => '/a%4.pdf', 'spacja surowa' => '/a b.pdf',
+    'podwójne kodowanie %252e' => '/a/%252e%252e/x.pdf'] as $opis => $path) {
+    [$h, $err] = $f->checkUrl('https://' . HOST . $path);
+    sprawdz("U1b odmowa ścieżki: {$opis}", $h === null && $err === 'PATH_INVALID', (string) $err);
+}
+foreach (['nawiasy (Deye)' => '/deyeinverter/2023/07/24/datasheet_sun-(5-25)k-sg01hp3-eu_230724_en.pdf',
+    'percent-encoding UTF-8 (Deye)' => '/2022/%E3%80%90b%E3%80%91manual.pdf', 'spacja zakodowana + plus (GoodWe)' => '/Ftp/GW_ET%20PLUS+%20(16A)_Datasheet-EN.pdf'] as $opis => $path) {
+    [$h, $err] = $f->checkUrl('https://' . HOST . $path);
+    sprawdz("U1c dozwolona ścieżka oficjalnego URL: {$opis}", $h === HOST && $err === null, (string) $err);
+}
 [$h, $err] = $f->checkUrl('https://WWW.SKLEP.EXAMPLE/pl/p/file/' . HASH_A . '/' . HASH_A . '.pdf');
 sprawdz('U2 poprawny URL (host bez rozróżniania wielkości liter) -> host', $h === HOST && $err === null);
 sprawdz('U3 fetch odmawia przed DNS dla złego URL', $f->fetch('http://' . HOST . '/x.pdf')['status'] === 'SCHEME_NOT_HTTPS');
@@ -153,6 +164,13 @@ if ($bin === null) {
     $dt = microtime(true) - $t0;
     sprawdz('X6 duże wyjście (>64 KB) bez zakleszczenia: OK w < 20 s', $r['status'] === 'OK' && strlen((string) $r['text']) > 65536 && $dt < 20,
         $r['status'] . ' ' . strlen((string) $r['text']) . 'B ' . round($dt, 1) . 's');
+    // pdfnorm-v2: kod złamany w komórce na dwie linie -> sklejony i DOPISANY (tylko gdy joinTableCells=true)
+    $split = minimalPdf(['SUN-12K-SG05', 'LP3-EU-SM2']);
+    $plain = $x->extract($split);
+    $joinX = new PdftotextExtractor($bin, 20, 2_000_000, true);
+    $cells = $joinX->extract($split);
+    sprawdz('X7 bez sklejania: pełnego kodu brak; ze sklejaniem: kod dopisany, joined>=1', !str_contains((string) $plain['text'], 'SUN-12K-SG05LP3-EU-SM2')
+        && $plain['joined'] === 0 && str_contains((string) $cells['text'], 'SUN-12K-SG05LP3-EU-SM2') && $cells['joined'] >= 1, json_encode($cells));
     $tmpAfter = count(glob(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'idpdf_*') ?: []);
     sprawdz('X5 pliki tymczasowe usunięte (bez przyrostu idpdf_* w temp)', $tmpAfter <= $tmpBefore, "{$tmpBefore} -> {$tmpAfter}");
 }
@@ -284,6 +302,10 @@ $calls = [];
 $src = new ShoperAttachmentPdfSource($eight, 'https://' . HOST, $seq(['HTTP_NOT_200', 'HTTP_NOT_200', 'OK', 'HTTP_NOT_200', 'HTTP_NOT_200']),
     $extract, $sleep, 0, 5);
 sprawdz('A17 sukces zeruje licznik (2 błędy, OK, 2 błędy -> bez zatrzymania)', $haltMsg($src, 100) === '' && $src->halted() === null && count($calls) === 5);
+$calls = [];
+$src = new ShoperAttachmentPdfSource($eight, 'https://' . HOST, $seq(['SERVICE_UNAVAILABLE']), $extract, $sleep, 0, 5);
+sprawdz('A18 503 (SERVICE_UNAVAILABLE) -> zatrzymanie po pierwszym pliku (review NB-5)', $haltMsg($src, 100) !== ''
+    && $src->halted() === 'SERVICE_UNAVAILABLE' && count($calls) === 1);
 
 foreach (['RATE_LIMITED', 'BLOCKED_HTML'] as $stop) {
     $calls = [];

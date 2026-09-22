@@ -1,0 +1,382 @@
+{
+  "schema": "manufacturer_sources/v1",
+  "note": "Rejestr producentow -> zweryfikowane domeny oficjalne -> oficjalne dokumenty (fallback MPN). PLIK TYMCZASOWY: jedyne zrodlo do czasu M1 (SQL reader manufacturer_aliases). Aliasy (supplier_producer_labels = SUPPLIER_PRODUCER_LABEL, brand_tokens = BRAND_TOKEN, official_domains.domain = OFFICIAL_DOMAIN) da sie zasilic do manufacturer_aliases (seed = osobna bramka zapisu; tabela na LIVE ma 0 wierszy); sygnaly weryfikacji, hosty i katalog dokumentow NIE maja dzis tabeli (osobna decyzja). Domena jest VERIFIED tylko przy >= 2 roznych typach sygnalow: wikidata_p856, printed_in_datasheet, tls_ov_org, operator_attested. Dokument pobierany wylacznie z hosta wpisanego pod zweryfikowana domena. Wyszukiwarka sluzyla WYLACZNIE do znalezienia URL na zweryfikowanej domenie (found_via), nie jest dowodem. Plik jest allowlista requestow wychodzacych: kazda zmiana hostow = zmiana security (test M16).",
+  "non_manufacturer_labels": [
+    "Sklep Jelonek-dystrybutor"
+  ],
+  "manufacturers": [
+    {
+      "key": "deye",
+      "canonical_name": "Deye",
+      "entity_role": "MANUFACTURER",
+      "supplier_producer_labels": [
+        "Deye"
+      ],
+      "brand_tokens": [
+        "DEYE"
+      ],
+      "official_domains": [
+        {
+          "domain": "deyeinverter.com",
+          "hosts": [
+            "www.deyeinverter.com"
+          ],
+          "signals": [
+            {
+              "type": "printed_in_datasheet",
+              "ref": "sha256:18dfdef45c242f9099a6e6479af5a6263517ab24d3340955a9197889f8b37c6b",
+              "detail": "datasheet Deye z zalacznika Shoper file_id=36 drukuje www.deyeinverter.com",
+              "checked_at": "2026-09-22"
+            },
+            {
+              "type": "operator_attested",
+              "ref": "product_identity_evidence.id=1",
+              "detail": "evidence operatora (is_official_source=1, decyzja ACCEPTED, produkt 3478) ze zrodla https://www.deyeinverter.com/...",
+              "checked_at": "2026-09-23"
+            }
+          ]
+        },
+        {
+          "domain": "deye.com",
+          "hosts": [],
+          "signals": [
+            {
+              "type": "wikidata_p856",
+              "ref": "Q131827394",
+              "detail": "https://deye.com",
+              "checked_at": "2026-09-23"
+            },
+            {
+              "type": "printed_in_datasheet",
+              "ref": "sha256:18dfdef45c242f9099a6e6479af5a6263517ab24d3340955a9197889f8b37c6b",
+              "detail": "ten sam datasheet drukuje deye.com",
+              "checked_at": "2026-09-22"
+            }
+          ]
+        }
+      ],
+      "documents": [
+        {
+          "url": "https://www.deyeinverter.com/deyeinverter/2023/07/24/datasheet_sun-(5-25)k-sg01hp3-eu_230724_en.pdf",
+          "kind": "datasheet",
+          "covers": "SUN-5/6/8/10/12/15/20/25K-SG01HP3-EU-AM2",
+          "found_via": "websearch 'SUN-8K-SG01HP3-EU-AM2 datasheet pdf' allowed_domains=deyeinverter.com,deye.com",
+          "found_at": "2026-09-23"
+        },
+        {
+          "url": "https://www.deyeinverter.com/deyeinverter/2025/04/29/datasheet_sun-29.9-50k-sg01hp3-eu-bm4_250427_en.pdf",
+          "kind": "datasheet",
+          "covers": "SUN-29.9/30/35/40/50K-SG01HP3-EU-BM3/BM4 (wersja EU; plik 2025/11/28 okazal sie wersja AU i zostal usuniety)",
+          "found_via": "websearch 'SUN-50K-SG01HP3-EU-BM4 datasheet' allowed_domains=deyeinverter.com",
+          "found_at": "2026-09-23"
+        },
+        {
+          "url": "https://www.deyeinverter.com/deyeinverter/2024/06/01/datasheet_sun-3-12k-sg05lp3-eu-sm2_240601_en.pdf",
+          "kind": "datasheet",
+          "covers": "SUN-3/4/5/6/8/10/12K-SG05LP3-EU-SM2",
+          "found_via": "websearch 'SUN-12K-SG05LP3-EU-SM2 datasheet' allowed_domains=deyeinverter.com",
+          "found_at": "2026-09-23"
+        },
+        {
+          "url": "https://www.deyeinverter.com/deyeinverter/2025/05/16/datasheet_sun-5-12k-sg04lp3.pdf",
+          "kind": "datasheet",
+          "covers": "SUN-5/6/8/10/12K-SG04LP3-EU",
+          "found_via": "websearch 'SUN-6K-SG04LP3-EU datasheet' allowed_domains=deyeinverter.com",
+          "found_at": "2026-09-23"
+        },
+        {
+          "url": "https://www.deyeinverter.com/deyeinverter/2025/04/29/datasheet_sun-3.6-10k-sg05lp1-eu-am2-p_250427_en.pdf",
+          "kind": "datasheet",
+          "covers": "SUN-3.6/5/6/7/7.6/8/10K-SG05LP1-EU-AM2-P",
+          "found_via": "websearch 'SUN-5K-SG05LP1-EU-AM2-P datasheet' allowed_domains=deyeinverter.com",
+          "found_at": "2026-09-23"
+        }
+      ]
+    },
+    {
+      "key": "goodwe",
+      "canonical_name": "GoodWe",
+      "entity_role": "MANUFACTURER",
+      "supplier_producer_labels": [
+        "GoodWe"
+      ],
+      "brand_tokens": [
+        "GOODWE"
+      ],
+      "official_domains": [
+        {
+          "domain": "goodwe.com",
+          "hosts": [
+            "en.goodwe.com",
+            "fr.goodwe.com"
+          ],
+          "signals": [
+            {
+              "type": "wikidata_p856",
+              "ref": "Q134652164",
+              "detail": "https://en.goodwe.com",
+              "checked_at": "2026-09-23"
+            },
+            {
+              "type": "printed_in_datasheet",
+              "ref": "sha256:df6117039741b4fc3439d65a66fbf0fd45966c658a8520ece4ee76fb26a7cd48",
+              "detail": "datasheet GoodWe z zalacznika Shoper file_id=69 drukuje goodwe.com",
+              "checked_at": "2026-09-22"
+            }
+          ]
+        }
+      ],
+      "documents": [
+        {
+          "url": "https://en.goodwe.com/Ftp/EN/Downloads/Datasheet/GW_ET-G2_Datasheet-EN.pdf",
+          "kind": "datasheet",
+          "covers": "ET G2 (GWxK-ET-20)",
+          "found_via": "websearch 'GW12K-ET-20 datasheet pdf' allowed_domains=goodwe.com",
+          "found_at": "2026-09-23"
+        },
+        {
+          "url": "https://en.goodwe.com/Ftp/EN/Downloads/Datasheet/GW_ET%20PLUS+%20(16A)_Datasheet-EN.pdf",
+          "kind": "datasheet",
+          "covers": "ET PLUS+ 16A (GWxKN-ET)",
+          "found_via": "websearch 'GoodWe ET Plus GW10KN-ET datasheet pdf' allowed_domains=goodwe.com",
+          "found_at": "2026-09-23"
+        },
+        {
+          "url": "https://fr.goodwe.com/Ftp/EN/Downloads/Datasheet/GW_Lynx-D_Datasheet-EN.pdf",
+          "kind": "datasheet",
+          "covers": "Lynx Home D (LX D5.0-10)",
+          "found_via": "websearch 'GoodWe Lynx Home D LX D5.0-10 datasheet pdf' allowed_domains=goodwe.com",
+          "found_at": "2026-09-23"
+        }
+      ]
+    },
+    {
+      "key": "huawei",
+      "canonical_name": "Huawei",
+      "entity_role": "MANUFACTURER",
+      "supplier_producer_labels": [
+        "Huawei"
+      ],
+      "brand_tokens": [
+        "HUAWEI"
+      ],
+      "official_domains": [
+        {
+          "domain": "huawei.com",
+          "hosts": [
+            "solar.huawei.com"
+          ],
+          "signals": [
+            {
+              "type": "wikidata_p856",
+              "ref": "Q160120",
+              "detail": "https://www.huawei.com/",
+              "checked_at": "2026-09-23"
+            },
+            {
+              "type": "tls_ov_org",
+              "ref": "solar.huawei.com",
+              "detail": "certyfikat OV: O=Huawei Technologies Co., Ltd, CN=*.huawei.com",
+              "checked_at": "2026-09-23"
+            }
+          ]
+        }
+      ],
+      "documents": [
+        {
+          "url": "https://solar.huawei.com/-/media/Solar/attachment/pdf/la/datasheet/SUN2000-30-40KTL-M3.pdf",
+          "kind": "datasheet",
+          "covers": "SUN2000-30/36/40KTL-M3",
+          "found_via": "websearch 'SUN2000-40KTL-M3 datasheet pdf' allowed_domains=huawei.com",
+          "found_at": "2026-09-23"
+        },
+        {
+          "url": "https://solar.huawei.com/-/media/Solar/attachment/pdf/eu/datasheet/SUN2000-50kTL-M3-Datasheet.pdf",
+          "kind": "datasheet",
+          "covers": "SUN2000-50KTL-M3",
+          "found_via": "websearch 'SUN2000-50KTL-M3 datasheet pdf' allowed_domains=huawei.com; sciezka z parametru p= linku download",
+          "found_at": "2026-09-23"
+        },
+        {
+          "url": "https://solar.huawei.com/-/media/SolarV4/solar-version2/common/professionals/all-products/product/SUN2000-5-12K-MAP0/support/pdf/SUN2000-5-12K-MAP0.pdf",
+          "kind": "datasheet",
+          "covers": "SUN2000-5/6/8/10/12K-MAP0",
+          "found_via": "websearch 'SUN2000-10K-MAP0 datasheet pdf' allowed_domains=huawei.com; sciezka z parametru p= linku download",
+          "found_at": "2026-09-23"
+        },
+        {
+          "url": "https://solar.huawei.com/-/media/Solar/attachment/pdf/it/datasheet/LUNA2000-5-15-S0.pdf",
+          "kind": "datasheet",
+          "covers": "LUNA2000-5/10/15-S0, LUNA2000-5-E0, LUNA2000-5KW-C0",
+          "found_via": "websearch 'LUNA2000-5-E0 LUNA2000-10-S0 datasheet pdf' allowed_domains=huawei.com",
+          "found_at": "2026-09-23"
+        },
+        {
+          "url": "https://solar.huawei.com/-/media/SolarV4/solar-version2/europe/ro/professionals/all-products/product/LUNA2000-7-14-21-S1/support/datasheet/LUNA2000-7-14-21-S1.pdf",
+          "kind": "datasheet",
+          "covers": "LUNA2000-7/14/21-S1, LUNA2000-7-E1",
+          "found_via": "websearch 'LUNA2000-7-S1 ... datasheet pdf' allowed_domains=huawei.com",
+          "found_at": "2026-09-23"
+        }
+      ]
+    },
+    {
+      "key": "jinko",
+      "canonical_name": "JinkoSolar",
+      "entity_role": "MANUFACTURER",
+      "supplier_producer_labels": [
+        "Jinko"
+      ],
+      "brand_tokens": [
+        "JINKO"
+      ],
+      "official_domains": [
+        {
+          "domain": "jinkosolar.com",
+          "hosts": [
+            "www.jinkosolar.com"
+          ],
+          "signals": [
+            {
+              "type": "wikidata_p856",
+              "ref": "Q20182011",
+              "detail": "http://www.jinkosolar.com/",
+              "checked_at": "2026-09-23"
+            },
+            {
+              "type": "tls_ov_org",
+              "ref": "www.jinkosolar.com",
+              "detail": "certyfikat OV: O=晶科能源股份有限公司 (Jinko Solar Co., Ltd.), CN=*.jinkosolar.com",
+              "checked_at": "2026-09-23"
+            },
+            {
+              "type": "printed_in_datasheet",
+              "ref": "sha256:242ad9237e00f56756ed271360d257cacadaf4f9eedf4e4a3d16c163653ba3a2",
+              "detail": "datasheet Jinko z zalacznika Shoper drukuje jinkosolar.com",
+              "checked_at": "2026-09-22"
+            }
+          ]
+        }
+      ],
+      "documents": [
+        {
+          "url": "https://www.jinkosolar.com/uploads/JKM435-460N-54HL4R-(V)-F8-EN.pdf",
+          "kind": "datasheet",
+          "covers": "JKM435-460N-54HL4R-(V)",
+          "found_via": "websearch 'JKM450N-54HL4R-V JKM435N-54HL4R-B datasheet pdf' allowed_domains=jinkosolar.com",
+          "found_at": "2026-09-23"
+        },
+        {
+          "url": "https://www.jinkosolar.com/uploads/664b0f09/JKM430-455N-54HL4R-B-F8-EN.pdf",
+          "kind": "datasheet",
+          "covers": "JKM430-455N-54HL4R-B",
+          "found_via": "websearch 'JKM450N-54HL4R-V JKM435N-54HL4R-B datasheet pdf' allowed_domains=jinkosolar.com",
+          "found_at": "2026-09-23"
+        },
+        {
+          "url": "https://www.jinkosolar.com/uploads/JKM425-450N-54HL4R-BDB-F3-EN.pdf",
+          "kind": "datasheet",
+          "covers": "JKM425-450N-54HL4R-BDB",
+          "found_via": "websearch 'JKM450N-54HL4R-V JKM435N-54HL4R-B datasheet pdf' allowed_domains=jinkosolar.com",
+          "found_at": "2026-09-23"
+        },
+        {
+          "url": "https://www.jinkosolar.com/uploads/JKM605-630N-66HL4M-BDV-F3-EN.pdf",
+          "kind": "datasheet",
+          "covers": "JKM605-630N-66HL4M-BDV",
+          "found_via": "websearch 'JKM620N-66HL4M-BDV datasheet pdf' allowed_domains=jinkosolar.com",
+          "found_at": "2026-09-23"
+        },
+        {
+          "url": "https://www.jinkosolar.com/uploads/JKM470-490N-60HL4-(V)-F5-EN.pdf",
+          "kind": "datasheet",
+          "covers": "JKM470-490N-60HL4-(V)",
+          "found_via": "websearch 'JKM500N-60HL4-V datasheet pdf' allowed_domains=jinkosolar.com",
+          "found_at": "2026-09-23"
+        }
+      ]
+    },
+    {
+      "key": "trina",
+      "canonical_name": "Trina Solar",
+      "entity_role": "MANUFACTURER",
+      "supplier_producer_labels": [
+        "Trina Solar"
+      ],
+      "brand_tokens": [
+        "TRINA"
+      ],
+      "official_domains": [
+        {
+          "domain": "trinasolar.com",
+          "hosts": [
+            "www.trinasolar.com",
+            "static.trinasolar.com"
+          ],
+          "signals": [
+            {
+              "type": "wikidata_p856",
+              "ref": "Q2453426",
+              "detail": "https://www.trinasolar.com",
+              "checked_at": "2026-09-23"
+            },
+            {
+              "type": "tls_ov_org",
+              "ref": "www.trinasolar.com",
+              "detail": "certyfikat OV: O=Trina Solar Co., Ltd., CN=*.trinasolar.com",
+              "checked_at": "2026-09-23"
+            },
+            {
+              "type": "printed_in_datasheet",
+              "ref": "sha256:afc1612e0a2e07363ed99a45b8f0d974d7d3b7969e0c2198e8a6ae726f119a2e",
+              "detail": "datasheet Trina z zalacznika Shoper drukuje trinasolar.com",
+              "checked_at": "2026-09-22"
+            }
+          ]
+        }
+      ],
+      "documents": []
+    },
+    {
+      "key": "longi",
+      "canonical_name": "LONGi",
+      "entity_role": "MANUFACTURER",
+      "supplier_producer_labels": [
+        "LONGI"
+      ],
+      "brand_tokens": [
+        "LONGI"
+      ],
+      "official_domains": [
+        {
+          "domain": "longi.com",
+          "hosts": [
+            "www.longi.com",
+            "static.longi.com"
+          ],
+          "signals": [
+            {
+              "type": "wikidata_p856",
+              "ref": "Q28207127",
+              "detail": "https://www.longi.com/",
+              "checked_at": "2026-09-23"
+            },
+            {
+              "type": "tls_ov_org",
+              "ref": "www.longi.com",
+              "detail": "certyfikat OV: O=隆基绿能科技股份有限公司 (LONGi Green Energy Technology), CN=*.longi.com",
+              "checked_at": "2026-09-23"
+            },
+            {
+              "type": "printed_in_datasheet",
+              "ref": "sha256:2afce877262b18c6331d8a3d0dd3354fb7fafa89224e7d440e52d95909a42717",
+              "detail": "datasheet LONGi z zalacznika Shoper drukuje longi.com",
+              "checked_at": "2026-09-22"
+            }
+          ]
+        }
+      ],
+      "documents": []
+    }
+  ]
+}
