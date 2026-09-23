@@ -1201,11 +1201,13 @@ Status `2026-09-23` (`zweryfikowano: 2026-09-23`, LIVE Git + LIVE DB read-only):
 załączników Shopera, pobranie PDF, ekstrakcja, dry-run. **LIVE pilot WYKONANY**
 (`2026-09-22`): 1 głowa `product_identity` (produkt 3478) ACCEPTED, kod
 `SUN-12K-SG05LP3-EU-SM2`, decyzja operatora, evidence = oficjalny datasheet Deye.
-Fallback oficjalnych dokumentów producenta: dry-run `2026-09-23` (kod lokalny,
-pod bramką commit) — 34/591 produktów `322024` z pełnym kodem potwierdzonym
-w oficjalnym datasheecie, 0 znanych false-positive. Kod NIE DEPLOYED; żaden
-automatyczny wynik nie jest zapisany w bazie. To nadal **nie** jest
-production-live pipeline.
+Fallback oficjalnych dokumentów producenta PUSHED (`a960b0e` == `origin/main`).
+**CLOSURE `322024`** (`2026-09-23`, dry-run + raport offline, kod LOKALNY pod
+bramką commit): 591/591 produktów ma jedną klasę i akcję operatora —
+VERIFIED_MANUFACTURER_MPN 36, OPERATOR_SET_CODE 294, NO_MPN_CANDIDATE 10,
+BUSINESS_DECISION_REQUIRED 32, REVIEW 219, UNKNOWN 0; 0 znanych false-positive.
+Kod NIE DEPLOYED; żaden automatyczny wynik nie jest zapisany w bazie. To nadal
+**nie** jest production-live pipeline.
 
 Poprzedni status `2026-09-22`: pilot core PUSHED (`eed4691`) na SCHEMA FOUNDATION LIVE.
 
@@ -1259,7 +1261,8 @@ producentów spoza 6 obsługiwanych (FoxESS, Dyness, MUST, SolaX, Felicity, AIKO
 Sungrow — w rejestrze ich nie ma; sesja `2026-09-23` znalazła dla nich najwyżej
 1 typ sygnału: FoxESS / Felicity certyfikat OV, Sungrow Wikidata, AIKO nadruk
 w datasheecie; Dyness / MUST / SolaX żadnego), decyzji biznesowej dla
-zestawów (48 produktów `322024`), konsumenta `accepted_code` w generatorze
+zestawów (32 produkty `322024` po korekcie „kompletna" ≠ zestaw), decyzji operatora
+z kolejki closure, konsumenta `accepted_code` w generatorze
 (`224017` w `322024` fail-closed). Fetch i parser PDF oraz discovery załączników
 **istnieją** od `90fffc5` (READ-ONLY dry-run).
 
@@ -1309,12 +1312,30 @@ Wynik LIVE READ-ONLY `322024` (`zweryfikowano: 2026-09-23`, 591 produktów):
 
 ```
 PDF u dostawcy                 76/591 produktow (82 PDF); dry-run 50 -> 1 FOUND
-fallback producenta (dry-run)  klasy: BATCH 82, ZESTAW 48, BRAK PRODUCENTA 273,
+fallback producenta (dry-run)  klasy: BATCH 82, ZESTAW 32, BRAK PRODUCENTA 289,
                                PRODUCENT SPOZA REJESTRU 161, BRAK DOKUMENTU 27
-                               BATCH 82 -> 34 FOUND / 46 REVIEW / 2 UNKNOWN, 0 znanych FP
-laczenie                       34/591 z pelnym kodem w oficjalnym zrodle
+                               BATCH 82 -> 36 FOUND / 44 REVIEW / 2 UNKNOWN, 0 znanych FP
+laczenie                       36/591 z pelnym kodem w oficjalnym zrodle
                                (5320 znaleziony obiema sciezkami)
+closure (raport offline)       VERIFIED 36 / OPERATOR_SET_CODE 294 / NO_MPN_CANDIDATE 10
+                               / BUSINESS 32 / REVIEW 219 / UNKNOWN 0 = 591
+                               akcje: SET_OWN_CODE 294, CONFIRM_NO_MPN 10,
+                               DECIDE_BUNDLE 32, REVIEW_MPN 156, VERIFY_MANUFACTURER 63
 ```
+
+Kolejka operatora (CSV / JSON, artefakt 1b w `.claude/reports/`, lokalny) i podział
+351 produktów bez producenta urządzenia na grupy A-F: `docs/00_CURRENT_STATE.md`,
+sekcja C, „CLOSURE 322024". Rekomendacja `rules_version`
+(`zweryfikowano: 2026-09-23`, LIVE kod + LIVE DB read-only): kod pisze dziś
+`cand-v2|dec-v2|brand-v1|pdfnorm-v1|host-v2`; na LIVE jest 1 głowa (3478) z tą
+wersją i 1 decyzja ACTIVE `ACCEPT_CANDIDATE` `SUN-12K-SG05LP3-EU-SM2`. Propozycja
+`cand-v2|dec-v2|brand-v1|pdfnorm-v2|host-v3` (pdfnorm-v2 = sklejanie komórek,
+MIN_ALNUM, FAMILY_DESIGNATOR, DIMENSION, strażnicy nazwy; host-v3 = rejestr
+zweryfikowanych domen producenta). Wpływ: każda zmiana członu -> 3478 REVERIFY
+`rules` i supersede decyzji ACTIVE; dry-run closure ponownie potwierdza ten sam kod
+z oficjalnego datasheetu Deye. Uwaga review architektury: strażnicy nazwy filtrują
+kandydatów, więc semantycznie pasują też do `cand-v3` — wybór etykiety = decyzja
+operatora; skutek (REVERIFY 3478) ten sam.
 
 ### Kontrakt POC — co wolno, a czego nie
 
@@ -1355,13 +1376,19 @@ datasheet producenta, inne wiarygodne źródła** — tylko gdy PDF nie rozstrzy
       kontrakt LIVE product-files, pokrycie 76/591 w `322024`)
 - [x] ekstrakcja z PDF + dopasowanie kandydata (exact code) — `90fffc5` dry-run;
       AUTO-ACCEPT na tej regule = nadal osobny task + review
-- [~] web fallback (manufacturer site / datasheet) — dry-run `2026-09-23`: rejestr
-      zweryfikowanych domen + oficjalne datasheety (6 producentów, 34/591 FOUND);
-      kod lokalny pod bramką commit; zapis evidence = osobna bramka
+- [x] web fallback (manufacturer site / datasheet) — `a960b0e` PUSHED: rejestr
+      zweryfikowanych domen + oficjalne datasheety (6 producentów; dry-run
+      `2026-09-23`: 36/591 FOUND); zapis evidence = osobna bramka
+- [~] closure `322024` — raport offline 591/591 (kod lokalny pod bramką commit);
+      kolejka operatora: SET_OWN_CODE 294, CONFIRM_NO_MPN 10, DECIDE_BUNDLE 32,
+      REVIEW_MPN 156, VERIFY_MANUFACTURER 63
+- [ ] rozstrzygnąć jedną listę „to nie producent": rejestr `non_manufacturer_labels`
+      ma tylko Sklep Jelonek-dystrybutor, raport closure traktuje też DB Invest Energy
+      jako dystrybutora (review) — decyzja operatora
 - [ ] decyzja `rules_version` przed pierwszym zapisem automatycznego evidence
       (propozycja: `pdfnorm-v2` — sklejanie komórek + reguły matchera; `host-v3` —
       rejestr zweryfikowanych domen; wpływ: głowa 3478 przejdzie REVERIFY)
-- [ ] decyzja biznesowa: zestawy (48 produktów `322024`) — własny MPN czy NO_MPN
+- [ ] decyzja biznesowa: zestawy (32 produkty `322024`) — własny MPN, kod własny czy NO_MPN
 - [ ] weryfikacja domen kolejnych producentów (operator_attested) — FoxESS, Dyness,
       MUST, SolaX, Felicity, AIKO, Sungrow
 - [ ] zapytać dostawcę, czy jego Shoper przechowuje MPN w polu spoza naszego zakresu API (`ean`, `attributes`, `additional_codes` są puste w 100% — pytanie brzmi: niewypełnione czy niewidoczne) — opcja, nie warunek wstępny

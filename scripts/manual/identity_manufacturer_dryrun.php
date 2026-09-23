@@ -22,6 +22,7 @@ declare(strict_types=1);
  *   registry-file: domyślnie lib/identity/data/manufacturer_sources.json = allowlista hostów; inny plik jest
  *       zgłaszany w nagłówku przebiegu (sha256), bo zmienia listę hostów, do których idą requesty.
  *   --save-text-dir: NIEUFNY tekst PDF — wskazuj katalog poza repo (scratchpad) albo .claude/reports/.
+ *   --evidence-out: plik JSON z wierszami FOUND (produkt, kod, URL, sha256) — wejście identity_closure_queue.php.
  *
  * KLASY (każdy produkt kategorii, bez sieci): BUSINESS_DECISION_REQUIRED (zestaw), NO_MANUFACTURER (brak /
  * konflikt / niejednoznaczny producent), NOT_IN_REGISTRY, NO_OFFICIAL_DOCUMENT, BATCH (idzie do dry-run).
@@ -48,6 +49,7 @@ require_once __DIR__ . '/../../lib/identity/evidence/PdftotextExtractor.php';
 const IDENTITY_MFR_FLAGS = [
     'confirm-live' => false, 'category' => true, 'limit' => true, 'product-ids' => true, 'pdftotext' => true,
     'products-rows-file' => true, 'producers-map-file' => true, 'registry-file' => true, 'save-text-dir' => true,
+    'evidence-out' => true,
 ];
 const IDENTITY_MFR_MAX_FILE_BYTES = 16 * 1024 * 1024;
 const IDENTITY_MFR_PRODUCT_COLUMNS = ['id', 'shoper_product_id', 'allegro_category_id', 'availability_status', 'raw_json'];
@@ -56,7 +58,8 @@ const IDENTITY_MFR_PRODUCT_COLUMNS = ['id', 'shoper_product_id', 'allegro_catego
 function identity_mfr_parse_args(array $argv): array
 {
     $o = ['confirm_live' => false, 'category' => null, 'limit' => 50, 'product_ids' => null, 'pdftotext' => null,
-        'products_rows_file' => null, 'producers_map_file' => null, 'registry_file' => null, 'save_text_dir' => null];
+        'products_rows_file' => null, 'producers_map_file' => null, 'registry_file' => null, 'save_text_dir' => null,
+        'evidence_out' => null];
     $seen = [];
     foreach (array_slice($argv, 1) as $arg) {
         if (!str_starts_with($arg, '--')) {
@@ -279,6 +282,7 @@ function identity_mfr_run(array $opts, array $products, array $producers, Manufa
     };
     $run = IdentityBatchRunner::run($sample, $source, $candidatesOf, $checkedAt);
 
+    $evidenceRows = [];
     $byId = [];
     foreach ($sample as $p) {
         $byId[(int) $p['id']] = $p;
@@ -298,6 +302,11 @@ function identity_mfr_run(array $opts, array $products, array $producers, Manufa
             // provenance FOUND: dokumenty są w cache źródła — zero dodatkowych requestów
             foreach (PdfEvidenceAcquirer::acquire($byId[$pid], $candidatesOf($byId[$pid]), $source, $checkedAt) as $e) {
                 if (($e['result'] ?? null) === 'FOUND' && ($e['polarity'] ?? null) === 'FOR') {
+                    $evidenceRows[] = ['product_id' => $pid, 'shoper_product_id' => (int) $byId[$pid]['shoper_product_id'],
+                        'manufacturer' => $c['key'], 'code' => $e['extracted_string'], 'candidate_key' => $e['candidate_ref']['candidate_key'],
+                        'source_type' => $e['source_type'], 'source_url' => $e['source_url'], 'document_hash' => $e['document_hash'],
+                        'tier' => $e['tier'], 'is_official_source' => $e['is_official_source'], 'extraction_method' => $e['extraction_method'],
+                        'checked_at' => $checkedAt];
                     $out('  evidence code=' . $e['extracted_string'] . ' source=' . $e['source_url'] . ' sha256=' . $e['document_hash']
                         . ' type=' . $e['source_type'] . ' tier=' . $e['tier'] . ' official=' . $e['is_official_source']
                         . ' method=' . $e['extraction_method']);
@@ -315,6 +324,17 @@ function identity_mfr_run(array $opts, array $products, array $producers, Manufa
         $line .= ' ' . $k . '=' . $v;
     }
     $out($line . ' guard_dropped_products=' . count($compatDropped));
+    if (($opts['evidence_out'] ?? null) !== null && $source->haltedHosts() !== []) {
+        // przebieg ucięty (429/403/WAF): częściowe evidence nie może zasilić raportu zamknięcia jako pełne (review kodu NB7)
+        $out('WARN: EVIDENCE_OUT_SKIPPED_HALTED');
+    } elseif (($opts['evidence_out'] ?? null) !== null) {
+        // jeden wiersz na (produkt, dokument, kandydat) FOUND — wejście raportu zamknięcia; bez treści PDF
+        if (@file_put_contents((string) $opts['evidence_out'], json_encode($evidenceRows, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)) === false) {
+            $out('WARN: EVIDENCE_OUT_FAILED');
+        } else {
+            $out('evidence_out rows=' . count($evidenceRows));
+        }
+    }
     if ($source->haltedHosts() !== []) {
         foreach ($source->haltedHosts() as $h => $why) {
             $out('HALTED host=' . $h . ' reason=' . $why);

@@ -9,7 +9,8 @@ declare(strict_types=1);
  *                    nie do zestawu (dry-run 2026-09-22: `T-1` = turbina w „Zestaw Deye 10HP, ..."). Czy zestaw
  *                    ma własny MPN, czy NO_MPN, to decyzja biznesowa -> BUSINESS_DECISION_REQUIRED.
  *   partialSpacedCodes  klucze name_token poprzedzone w nazwie tokenem 1-3 wielkich liter (końcówka kodu ze spacją);
- *                    poza skrótami rodzaju prądu/napięcia (AC, DC, HV, LV, PV).
+ *                    poza skrótami rodzaju prądu/napięcia (AC, DC, HV, LV, PV); oraz klucze, po których w nazwie stoi
+ *                    modyfikator wariantu (`SE-F5 Pro-C`: kod ucięty z prawej).
  *   compatReferenced klucze kandydatów name_token stojące w nazwie PO znaczniku kompatybilności („do", „dla",
  *                    „for", „pasuje do", „kompatybilny", „współpracuje") — opisują urządzenie docelowe, nie ten
  *                    produkt (np. „przewody do połączenia falownika KAC50 z akumulatorem BCM100").
@@ -19,11 +20,22 @@ declare(strict_types=1);
  */
 final class IdentityNameGuards
 {
-    /** Słowo zestawu jako samodzielne słowo (nie część kodu `SET-10K` / `Solar-Kit`, nie „Zestawienie"). Review R4. */
-    private const KIT = '/(?<![\p{L}\p{N}-])(zestaw|zestawy|zestawu|zestawem|zestawie|zestawów|kit|set|komplet\p{L}{0,3})(?![\p{L}\p{N}-])/iu';
+    /**
+     * Słowo zestawu jako samodzielne słowo (nie część kodu `SET-10K` / `Solar-Kit`, nie „Zestawienie"; review R4).
+     * „komplet" tylko jako rzeczownik — przymiotnik „kompletna klema" to pojedynczy element (closure run 2026-09-23).
+     */
+    private const KIT = '/(?<![\p{L}\p{N}-])(zestaw|zestawy|zestawu|zestawem|zestawie|zestawów|kit|set|komplet|kompletu|kompletem|komplety)(?![\p{L}\p{N}-])/iu';
 
     /** Skróty 1-3 liter, które NIE są prefiksem kodu (rodzaj prądu / napięcia / technologii) — review R4. */
     private const NON_CODE_PREFIX = ['AC', 'DC', 'HV', 'LV', 'PV'];
+
+    /**
+     * Modyfikator wariantu po spacji, który jest częścią kodu (`Pro`, `Pro-C`, `Plus`, `Max`...). `G2`/`V2` celowo NIE.
+     * Globalny, nie per producent: słowo serii po pełnym kodzie (`GW10K-ET Plus`, `... max 15kW`) też czyni kod PARTIAL —
+     * kierunek fail-closed (REVIEW zamiast FOUND); LIVE 322024 (2026-09-23): poza SE-F5 / SE-G5.1 dotyczy tylko zestawów
+     * GoodWe (poza dry-run) i MUST `PH11-3648 PRO` (review kodu NB3).
+     */
+    private const VARIANT_SUFFIX = '(pro|plus|max|lite|ultra|mini)(-[a-z0-9]{1,3})?';
 
     private const COMPAT = '/(?<![\p{L}\p{N}])(do|dla|for|pasuj\p{L}*|kompatybil\p{L}*|compatible|współprac\p{L}*|wspolprac\p{L}*)(?![\p{L}\p{N}])/iu';
 
@@ -43,10 +55,17 @@ final class IdentityNameGuards
                 continue;
             }
             $raw = (string) ($c['raw_value'] ?? '');
-            if ($raw === '' || preg_match('/(?<![\p{L}\p{N}])([A-Z]{1,3})\s+' . preg_quote($raw, '/') . '(?![\p{L}\p{N}])/u', $productName, $m) !== 1) {
+            if ($raw === '') {
                 continue;
             }
-            if (!in_array($m[1], self::NON_CODE_PREFIX, true)) {
+            $q = preg_quote($raw, '/');
+            if (preg_match('/(?<![\p{L}\p{N}])([A-Z]{1,3})\s+' . $q . '(?![\p{L}\p{N}])/u', $productName, $m) === 1
+                && !in_array($m[1], self::NON_CODE_PREFIX, true)) {
+                $out[(string) $c['candidate_key']] = true;
+            }
+            // Symetrycznie z prawej: modyfikator wariantu po spacji (`SE-F5 Pro-C`, `SE-G5.1 PRO-B`) = kod ucięty
+            // (closure run 2026-09-23: `SE-F5` / `SE-G5.1` to INNE warianty niż `… Pro-C` / `… Pro-B`).
+            if (preg_match('/(?<![\p{L}\p{N}])' . $q . '\s+' . self::VARIANT_SUFFIX . '(?![\p{L}\p{N}])/iu', $productName) === 1) {
                 $out[(string) $c['candidate_key']] = true;
             }
         }

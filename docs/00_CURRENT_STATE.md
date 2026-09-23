@@ -88,12 +88,16 @@ Trzy zasady użycia:
 >                      3478) ACCEPTED, kod SUN-12K-SG05LP3-EU-SM2, decyzja operatora,
 >                      evidence = oficjalny datasheet Deye. Kod NIE jest DEPLOYED.
 >                      Pokrycie PDF u dostawcy (322024): 76/591 produktow. Fallback
->                      oficjalnych dokumentow producenta (2026-09-23, dry-run, kod
->                      lokalny): 34/591 produktow z pelnym kodem potwierdzonym w
->                      oficjalnym datasheecie, 0 znanych false-positive. Brak nadal:
->                      AutoAcceptPolicy, zapis evidence automatycznego (bramka),
->                      konsument accepted_code w generatorze. Szczegoly: sekcja C,
->                      "Product identity — CURRENT vs TARGET".
+>                      oficjalnych dokumentow producenta PUSHED (a960b0e ==
+>                      origin/main). CLOSURE 322024 (2026-09-23, dry-run + raport
+>                      offline, kod LOKALNY pod bramka commit): 591/591
+>                      sklasyfikowane — VERIFIED_MANUFACTURER_MPN 36,
+>                      OPERATOR_SET_CODE 294, NO_MPN_CANDIDATE 10,
+>                      BUSINESS_DECISION_REQUIRED 32, REVIEW 219, UNKNOWN 0;
+>                      0 znanych false-positive. Brak nadal: AutoAcceptPolicy,
+>                      zapis evidence automatycznego (bramka), decyzje operatora z
+>                      kolejki, konsument accepted_code w generatorze. Szczegoly:
+>                      sekcja C, "Product identity — CURRENT vs TARGET".
 > ```
 >
 > **Sekcje poniżej opisują stan sprzed `2026-08-22` i NIE zostały tym wpisem
@@ -848,23 +852,59 @@ ZALACZNIKI DOSTAWCY (PUSHED 90fffc5)
   dry-run 50 produktow          55/55 PDF pobrane, 1 PDF_EXACT_FOUND (GW12K-ET-20),
                                 0 false-positive (po C2: klucz >= 4 alfanumeryki)
 
-FALLBACK PRODUCENTA (2026-09-23, kod LOKALNY, dry-run)
+FALLBACK PRODUCENTA (PUSHED a960b0e; rejestr +2 dokumenty Deye LOKALNIE)
   ManufacturerRegistry          domena oficjalna VERIFIED przy >= 2 typach sygnalow
                                 (wikidata_p856 / printed_in_datasheet / tls_ov_org /
                                 operator_attested); 6 producentow: Deye, GoodWe,
-                                Huawei, Jinko, Trina, LONGi
-  OfficialManufacturerPdfSource oficjalne datasheety (18) ze zweryfikowanych hostow
+                                Huawei, Jinko, Trina, LONGi; allowlista 9 hostow
+                                (bez zmian wobec a960b0e)
+  OfficialManufacturerPdfSource oficjalne datasheety (20) ze zweryfikowanych hostow
   pdfnorm-v2                    sklejanie komorek tabel zlamanych na 2 linie (Deye)
-  dry-run 322024 (591)          BATCH 82 -> 34 PDF_EXACT_FOUND z oficjalnego
-                                datasheetu, 46 REVIEW, 2 UNKNOWN, 0 znanych FP;
-                                zestawy 48 = BUSINESS_DECISION_REQUIRED
+  dry-run 322024 (591)          BATCH 82 -> 36 PDF_EXACT_FOUND z oficjalnego
+  (2026-09-23, --limit=600)     datasheetu (77 wierszy evidence), 44 REVIEW,
+                                2 UNKNOWN, 0 ERROR, 20/20 dokumentow OK; 0 znanych
+                                FP (3 FP wariantu `SE-F5 Pro-C` / `SE-G5.1 PRO-B`
+                                usuniete straznikiem sufiksu wariantu); Deye 18,
+                                Huawei 12, GoodWe 6; Jinko 0 (datasheety maja
+                                w tekscie tylko kod zakresu, np.
+                                JKM425-450N-54HL4R-BDB-F3-EN), Trina / LONGi 0
+                                (brak dokumentow w rejestrze = NO_OFFICIAL_DOCUMENT)
+
+CLOSURE 322024 (2026-09-23, kod LOKALNY pod bramka commit, raport OFFLINE)
+  IdentityClosureClassifier     PURE: 6 klas + akcja operatora + grupa A-F
+  identity_closure_queue.php    wejscie: eksport products, mapa producentow,
+                                evidence z dry-run (--evidence-out); VERIFIED tylko
+                                z wiersza oficjalnego tier A zwiazanego z biezacym
+                                kandydatem; NIE nadaje kodow, NIE ustawia NO_MPN
+  wynik 591/591                 VERIFIED_MANUFACTURER_MPN   36
+                                OPERATOR_SET_CODE          294  (SET_OWN_CODE)
+                                NO_MPN_CANDIDATE            10  (CONFIRM_NO_MPN)
+                                BUSINESS_DECISION_REQUIRED  32  (DECIDE_BUNDLE)
+                                REVIEW                     219  (REVIEW_MPN 156,
+                                                                 VERIFY_MANUFACTURER 63)
+                                UNKNOWN                      0          SUMA 591
+  bez producenta urzadzenia     351 = brak etykiety albo etykieta dystrybutora
+                                (Sklep Jelonek-dystrybutor, DB Invest Energy):
+                                A marka bez metadanych 29, B osprzet generyczny 4,
+                                C wlasny / dystrybutorski 296, D commodity 8,
+                                E zestaw 14, F niejasny 0. Uzgodnienie z 273:
+                                273 + 16 (EMS „Kompletna klema" to nie zestaw)
+                                = 289 NO_MANUFACTURER dry-run; + 12 zestawow bez
+                                producenta + 50 DB Invest (dry-run: NOT_IN_REGISTRY)
+  zestawy 32                    GoodWe falownik + Lynx 6, stosy Lynx 4, Dyness +
+                                GoodWe 4, KStar 4, SolarEdge zestawy przewodow 4,
+                                zestawy PV dostawcy 4, pary MC4 2, konstrukcje
+                                DB Invest 2, Zineric 1, Deye + Zineric + turbina 1;
+                                zaden kod zestawu (bundle MPN) nie ma evidence
+  kolejka operatora             .claude/reports/ (artefakt 1b, gitignored, lokalny)
 ```
 
 System pobiera PDF automatycznie wyłącznie w dry-run (READ-ONLY). Wynik `PDF_EXACT_FOUND`
 to fakt tekstowy, nie akceptacja; zapis evidence i decyzji nadal wymaga bramki.
 PDF-only nie wystarcza dla pełnego katalogu (76/591), a fallback producenta pokrywa
-dziś produkty, których nazwa zawiera pełny kod modelu; większość `322024` to osprzęt
-bez producenta w danych (273) albo producenci spoza rejestru (161).
+dziś produkty, których nazwa zawiera pełny kod modelu. Reszta `322024` jest
+w kolejce operatora (closure wyżej): osprzęt własny / dystrybutorski do nadania
+kodu własnego, zestawy do decyzji biznesowej, marki do weryfikacji producenta.
 
 **R1 (traceability VALIDATION 282) — CLOSED `2026-09-19`** przez recovered
 independent review evidence. Rekord canonical: podsekcja niżej. R1 nie blokował

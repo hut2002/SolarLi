@@ -134,6 +134,11 @@ sprawdz('G9 `2000-40KTL-M3` po `SUN ` = PARTIAL', IdentityNameGuards::partialSpa
 sprawdz('G10 poprzedzony marką / słowem / cyfrą nie jest PARTIAL', IdentityNameGuards::partialSpacedCodes(
     'Deye SUN-6K-SG04LP3-EU; GoodWe ET PLUS+ GW8KN-ET; MUST 3F PH11-5KL3-EU; Falownik GW12K-ET-20',
     [$c('SUN-6K-SG04LP3-EU', 'SUN-6K-SG04LP3-EU'), $c('GW8KN-ET', 'GW8KN-ET'), $c('PH11-5KL3-EU', 'PH11-5KL3-EU'), $c('GW12K-ET-20', 'GW12K-ET-20')]) === []);
+sprawdz('G12 LIVE closure: modyfikator wariantu po kodzie (`SE-F5 Pro-C`, `SE-G5.1 PRO-B`) = PARTIAL',
+    IdentityNameGuards::partialSpacedCodes('Deye SE-F5 Pro-C, akumulator 5,12kWh', [$c('SE-F5', 'SE-F5')]) === ['SE-F5']
+    && IdentityNameGuards::partialSpacedCodes('Magazyn energii DEYE SE-G5.1 PRO-B, 5,1kWh LV', [$c('SE-G5.1', 'SE-G5.1')]) === ['SE-G5.1']);
+sprawdz('G13 `G2` po kodzie NIE jest modyfikatorem wariantu (GoodWe `GW12K-ET-20 G2` = oficjalny model)',
+    IdentityNameGuards::partialSpacedCodes('GoodWe GW12K-ET-20 G2, AFCI', [$c('GW12K-ET-20', 'GW12K-ET-20')]) === []);
 sprawdz('G11 skróty AC/DC/HV/LV/PV przed kodem nie czynią go PARTIAL (review R4)', IdentityNameGuards::partialSpacedCodes(
     'GoodWe AC GW5000-EH; Bateria HV DL5.0C-PRO-EU', [$c('GW5000-EH', 'GW5000-EH'), $c('DL5.0C-PRO-EU', 'DL5.0C-PRO-EU')]) === []);
 sprawdz('G7 „dom" / „dlatego" nie są znacznikiem (granice słowa)', IdentityNameGuards::compatReferenced('Magazyn domowy dlatego X-100',
@@ -245,6 +250,29 @@ $code = identity_mfr_run(identity_mfr_parse_args(['x', '--confirm-live', '--cate
     $extractC, $out, static function (int $ms): void {
     }, '2026-09-23 10:00:00');
 sprawdz('C6 product-ids spoza BATCH -> WARN + STOP exit 2, bez requestu', $code === 2 && str_contains(implode("\n", $lines), 'WARN: --product-ids'));
+$evOut = tempnam(sys_get_temp_dir(), 'evout');
+$lines = [];
+$code = identity_mfr_run(identity_mfr_parse_args(['x', '--confirm-live', '--category=322024', '--evidence-out=' . $evOut]), $products, $producers, $regC,
+    $fetchC, $extractC, $out, static function (int $ms): void {
+    }, '2026-09-23 10:00:00');
+$ev = json_decode((string) file_get_contents($evOut), true);
+@unlink($evOut);
+sprawdz('C10 --evidence-out: tylko wiersze FOUND (produkt 1, kod, URL, sha256, tier A, official), bez PARTIAL / po „do"',
+    $code === 0 && is_array($ev) && count($ev) === 1 && $ev[0]['product_id'] === 1 && $ev[0]['code'] === 'GW12K-ET-20'
+    && $ev[0]['source_url'] === 'https://en.goodwe.com/et.pdf' && $ev[0]['document_hash'] === hash('sha256', $pdf) && $ev[0]['tier'] === 'A'
+    && (int) $ev[0]['is_official_source'] === 1 && $ev[0]['shoper_product_id'] === 1001 && !array_key_exists('text', $ev[0])
+    && in_array('evidence_out rows=' . count($ev), $lines, true), json_encode($ev));
+$evOut = tempnam(sys_get_temp_dir(), 'evout');
+@unlink($evOut);
+$lines = [];
+$fetch429 = static fn(string $u): array => ['status' => 'RATE_LIMITED', 'http_code' => 429, 'bytes' => null, 'sha256' => null, 'size' => 0];
+$code = identity_mfr_run(identity_mfr_parse_args(['x', '--confirm-live', '--category=322024', '--evidence-out=' . $evOut]), $products, $producers, $regC,
+    $fetch429, $extractC, $out, static function (int $ms): void {
+    }, '2026-09-23 10:00:00');
+sprawdz('C11 host zatrzymany (429) -> exit 3, plik --evidence-out NIE powstaje (brak częściowego evidence dla closure; review kodu NB7)',
+    $code === 3 && !file_exists($evOut) && in_array('WARN: EVIDENCE_OUT_SKIPPED_HALTED', $lines, true), implode("
+", $lines));
+@unlink($evOut);
 $src = (string) file_get_contents(__DIR__ . '/../scripts/manual/identity_manufacturer_dryrun.php');
 sprawdz('C7 kod: brak config.php, bazy, zapisów SQL, publishera, decision writera', preg_match('/(require|include)[^;]*config\.php/', $src) !== 1
     && !str_contains($src, 'new Db(') && !str_contains($src, 'lib/Db.php')
