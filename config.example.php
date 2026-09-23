@@ -62,6 +62,16 @@ return [
         'build_products_limit' => 50,
     ],
 
+    // --- Workflow tożsamości / MPN (cron/identity_mpn_run.php) ---
+    // Brak któregokolwiek klucza = runner kończy się STOP (exit 2) bez pracy.
+    'identity' => [
+        // ścieżka binarki pdftotext (poppler) na hostingu
+        'pdftotext_bin' => '/usr/bin/pdftotext',
+        // host sklepu dostawcy (kotwica zaufania dla PDF-ów przypiętych do produktów); host z permalinków RAW
+        // musi być IDENTYCZNY — inaczej przebieg nie pobiera załączników i nie publikuje niczego
+        'storefront_host' => 'sklep-dostawcy.example',
+    ],
+
     'allegro_pricing' => [
         'margin_multiplier' => 1.20,
         'vat_multiplier' => 1.23,

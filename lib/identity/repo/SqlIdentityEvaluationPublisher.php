@@ -7,6 +7,7 @@ require_once __DIR__ . '/../IdentityTriage.php';
 require_once __DIR__ . '/../IdentityPredicates.php';
 require_once __DIR__ . '/../IdentityRecomputeHead.php';
 require_once __DIR__ . '/../IdentityRulesVersion.php';
+require_once __DIR__ . '/../IdentityQueueClass.php';
 require_once __DIR__ . '/../IdentityAdapterException.php';
 require_once __DIR__ . '/../IdentityInvariantException.php';
 
@@ -37,6 +38,12 @@ require_once __DIR__ . '/../IdentityInvariantException.php';
  *   -> COMMIT.
  * FAIL-CLOSED: dowolny błąd -> ROLLBACK -> wyjątek (23000 -> IdentityInvariantException, inny PDO ->
  * IdentityAdapterException); NIGDY częściowy zapis.
+ *
+ * KLASYFIKACJA KOLEJKI (opcjonalne wejście `classification`, run B+C): {reason_code, suggested_action} z
+ *   IdentityQueueClass::toEvaluation — zapisywane w ISTNIEJĄCYCH kolumnach oceny (reason_code, suggested_action);
+ *   suggested_action z zamkniętej listy IdentityQueueClass::SUGGESTED_ACTIONS. result_status NADAL liczony wyłącznie
+ *   z kandydatów (REVIEW | UNKNOWN) — klasyfikacja niczego nie akceptuje. Bez `classification` zachowanie jak dotąd.
+ * run_id (opcjonalne): sys_sync_runs.id przebiegu runnera (FK fk_ev_run); pilot/CLI = NULL.
  *
  * IDEMPOTENCJA / RETRY: (1) retry po COMMIT -> triage UNCHANGED -> REFUSED z evaluation_id ostatniej oceny;
  * (2) ten sam (fp, rules, triage, trigger, base) już DONE -> NO_OP (I9); (3) crash przed COMMIT -> rollback
@@ -93,7 +100,8 @@ final class SqlIdentityEvaluationPublisher
      *   code: array{rules_version: string, registry_hash: string, enabled_paths: string[], freshness_days: ?int, now: \DateTimeImmutable},
      *   candidates: array<int, array{candidate_source, candidate_code, candidate_key, rejection_reason?, generator_version?, designation_role?}>,
      *   evidence: array<int, array<string, mixed>> (patrz validateEvidence),
-     *   expected_revision?: ?int, now?: ?string
+     *   expected_revision?: ?int, now?: ?string, run_id?: ?int,
+     *   classification?: ?array{reason_code: string, suggested_action: string}
      * }
      * @return array{status: string, code: ?string, evaluation_id: ?int, triage: ?string, trigger_ref: ?string, result_status: ?string, revision: ?int}
      */
@@ -106,6 +114,8 @@ final class SqlIdentityEvaluationPublisher
         $evidenceIn = self::requireList($input, 'evidence');
         $expectedRevision = self::intOrNull($input['expected_revision'] ?? null);
         $now = isset($input['now']) ? (string) $input['now'] : date('Y-m-d H:i:s');
+        $runId = ($input['run_id'] ?? null) === null ? null : self::requirePositiveInt($input['run_id'], 'run_id');
+        $classification = self::validateClassification($input['classification'] ?? null);
 
         $supplierId = self::requireString($adapter, 'supplier_id', 'adapter');
         $sourceRef = self::requireString($adapter, 'source_product_ref', 'adapter');
@@ -189,8 +199,13 @@ final class SqlIdentityEvaluationPublisher
             }
             $resultStatus = $proposed > 0 ? self::RESULT_REVIEW : self::RESULT_UNKNOWN;
             $suggested = $proposed > 0 ? self::SUGGESTED_ACCEPT_CANDIDATE : self::SUGGESTED_REQUEST_SUPPLIER_DATA;
+            $reasonCode = null;
+            if ($classification !== null) {
+                $suggested = $classification['suggested_action'];
+                $reasonCode = $classification['reason_code'];
+            }
 
-            $evaluationId = $this->insertEvaluation($identityId, $triage, $fingerprint, $rulesVersion, $registryHash, $baseEvaluationId, $resultStatus, $suggested, $snapshotJson, $now);
+            $evaluationId = $this->insertEvaluation($identityId, $triage, $fingerprint, $rulesVersion, $registryHash, $baseEvaluationId, $resultStatus, $suggested, $snapshotJson, $now, $runId, $reasonCode);
             $candidateIds = $this->insertCandidates($evaluationId, $identityId, $candidates, $now);
             $this->insertEvidence($evaluationId, $identityId, $evidence, $candidateIds);
 
@@ -372,6 +387,31 @@ final class SqlIdentityEvaluationPublisher
         return $out;
     }
 
+    /**
+     * Klasyfikacja kolejki (IdentityQueueClass::toEvaluation) — kształt i słownik egzekwowane PRZED SQL.
+     *
+     * @return array{reason_code: string, suggested_action: string}|null
+     */
+    private static function validateClassification(mixed $c): ?array
+    {
+        if ($c === null) {
+            return null;
+        }
+        if (!is_array($c)) {
+            throw new IdentityAdapterException('SqlIdentityEvaluationPublisher: classification musi być tablicą albo null');
+        }
+        $reason = $c['reason_code'] ?? null;
+        $action = $c['suggested_action'] ?? null;
+        if (!is_string($reason) || preg_match('/^[A-Z][A-Z0-9_]{0,39}\z/', $reason) !== 1) {
+            throw new IdentityAdapterException('SqlIdentityEvaluationPublisher: classification.reason_code musi pasować do ^[A-Z][A-Z0-9_]{0,39}$');
+        }
+        if (!is_string($action) || !in_array($action, IdentityQueueClass::SUGGESTED_ACTIONS, true)) {
+            throw new IdentityAdapterException('SqlIdentityEvaluationPublisher: classification.suggested_action spoza IdentityQueueClass::SUGGESTED_ACTIONS');
+        }
+
+        return ['reason_code' => $reason, 'suggested_action' => $action];
+    }
+
     // ------------------------------------------------------------------ SQL
 
     /** @return array<string, mixed>|null */
@@ -408,11 +448,11 @@ final class SqlIdentityEvaluationPublisher
     }
 
     /** @param array{triage: string, trigger_ref: string, withdrawn: bool} $triage */
-    private function insertEvaluation(int $identityId, array $triage, string $fp, string $rules, string $registryHash, int $base, string $resultStatus, string $suggested, string $snapshotJson, string $now): int
+    private function insertEvaluation(int $identityId, array $triage, string $fp, string $rules, string $registryHash, int $base, string $resultStatus, string $suggested, string $snapshotJson, string $now, ?int $runId, ?string $reasonCode): int
     {
         $this->insert(SqlIdentityState::T_EVALUATIONS, [
             'identity_id' => $identityId,
-            'run_id' => null,
+            'run_id' => $runId,
             'run_state' => 'DONE',
             'fail_reason' => null,
             'triage' => $triage['triage'],
@@ -430,7 +470,7 @@ final class SqlIdentityEvaluationPublisher
             'selected_evidence_id' => null,
             'policy_path' => null,
             'component_codes_json' => null,
-            'reason_code' => null,
+            'reason_code' => $reasonCode,
             'suggested_action' => $suggested,
             'retry_after_signal' => null,
             'confidence' => null,

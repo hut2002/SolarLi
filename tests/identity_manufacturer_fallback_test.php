@@ -199,7 +199,18 @@ $regF = ManufacturerRegistry::fromArray(['schema' => 'manufacturer_sources/v1', 
 ]]);
 $src = new OfficialManufacturerPdfSource($regF, $fail, $extract, $sleep, 0);
 $src->documentsFor(['id' => 1, 'manufacturer_key' => 'goodwe']);
-sprawdz('S8 3 błędy z rzędu na hoście -> CONSECUTIVE_FAILURES, reszta bez requestów', count($calls) === 3 && $src->haltedHosts() === ['en.goodwe.com' => 'CONSECUTIVE_FAILURES']);
+// run B+C (review kodu REQUIRED 2): martwy link (404) to błąd DOKUMENTU, nie hosta — nie zatrzymuje źródła
+sprawdz('S8 5 x 404 (martwe linki) -> host NIE zatrzymany, każdy dokument sprawdzony', count($calls) === 5 && $src->haltedHosts() === []);
+$calls = [];
+$timeout = static function (string $u) use (&$calls): array {
+    $calls[] = $u;
+
+    return ['status' => 'TIMEOUT', 'http_code' => null, 'bytes' => null, 'sha256' => null, 'size' => 0];
+};
+$src = new OfficialManufacturerPdfSource($regF, $timeout, $extract, $sleep, 0);
+$src->documentsFor(['id' => 1, 'manufacturer_key' => 'goodwe']);
+sprawdz('S8b 3 awarie HOSTA z rzędu (timeout) -> CONSECUTIVE_FAILURES, reszta bez requestów', count($calls) === 3
+    && $src->haltedHosts() === ['en.goodwe.com' => 'CONSECUTIVE_FAILURES']);
 
 echo "== CLI identity_manufacturer_dryrun (fake fetch / extract)\n";
 $prod = static fn(int $id, int $pid, string $name, string $cat = '322024'): array => ['id' => $id, 'shoper_product_id' => 1000 + $id,

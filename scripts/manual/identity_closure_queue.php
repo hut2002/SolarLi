@@ -23,36 +23,12 @@ if (PHP_SAPI !== 'cli') {
 
 define('IDENTITY_MFR_DRYRUN_NO_MAIN', true);
 require_once __DIR__ . '/identity_manufacturer_dryrun.php';
-require_once __DIR__ . '/../../lib/identity/IdentityClosureClassifier.php';
+require_once __DIR__ . '/../../lib/identity/adapter/IdentityClosureClassifier.php';
+require_once __DIR__ . '/../../lib/identity/adapter/JelonekPvIdentityProfile.php';
 require_once __DIR__ . '/../../lib/identity/evidence/PdfCodeMatcher.php';
 
 const IDENTITY_CLOSURE_FLAGS = ['category' => true, 'products-rows-file' => true, 'producers-map-file' => true,
     'evidence-file' => true, 'registry-file' => true, 'out-dir' => true];
-
-/** Nazwy dostawcy, które nie są marką urządzenia (słownik marek je pomija). */
-const IDENTITY_CLOSURE_NOT_BRANDS = ['sklep jelonek-dystrybutor', 'db invest energy'];
-
-/**
- * Tokeny SPECYFIKACJI, nie kody katalogowe (heurystyka kolejki, wyprowadzona z nazw LIVE 322024): wymiar klucz=wartość
- * (`L=50MM`, `H-40MM`), liczba z jednostką (`6MM2`, `2MPPT`, `15STOPNI`, `3-FAZOWY`), wymiary (`40X40X3-`, `L59X59X3`,
- * `C140X70X3`, `40CMX40CM`), stopień ochrony (`IP65`), chemia (`LIFEPO4`), normy kabli (`H1Z2Z2`, `H1Z2Z2-K`, `H07V-K`).
- * Forma z myślnikiem wymaga >= 2 cyfr, a normy kabli są wymienione wprost — kody `T-1`, `B-4`, `H5G`, `H3PRO` zostają
- * kodami (review kodu NB2).
- */
-const IDENTITY_CLOSURE_SPEC_TOKEN = '/^([LHTWDB]\s?=\s?\d.*|[LHTWDB]\s?-\s?\d{2,}([.,\/]\d+)*(MM|CM|M)?|\d+([.,\/]\d+)?-?(MM2?|CM|M|KG|KWH|KWP|KW|WP|W|V|A|AH|MPPT|STOPNI|FAZOWY|FAZ|WARSTW|LAYERS|MB|SZT)|[A-Z]?\d+(MM|CM)?(X\d+([.,]\d+)?(MM|CM)?)+-?|IP\d{2}|LIFEP[O0]4|H07[A-Z]{1,3}-[KRU]|H1Z2Z2(-K)?)\z/u';
-
-/**
- * Marki widoczne w nazwach 322024 BEZ etykiety producenta w mapie dostawcy (obserwacja LIVE 2026-09-23) — tylko
- * po to, by produkt marki nie trafił do NO_MPN_CANDIDATE / UNKNOWN; nie weryfikuje producenta ani domeny.
- */
-const IDENTITY_CLOSURE_EXTRA_BRANDS = ['kstar', 'stäubli', 'staubli', 'tongwei', 'gcl', 'qn-solar', 'ecobss', 'chisage', 'hanover',
-    'sunova', 'thurnova', 'ampere', 'anglo', 'ulica', 'solaredge', 'elpar'];
-
-/** Prefiksy linii montażowych dostawcy w nazwie (pierwszy token, także po `NOWY - ` i w `[...]`; LIVE 322024). */
-const IDENTITY_CLOSURE_SUPPLIER_LINE_PREFIXES = ['EMS', 'AERO', 'KG', 'KG-DPH', 'KG-DPV', 'KG_JPV', 'PROD', 'BG', 'CARPORT'];
-
-/** Słowa zbyt ogólne, by pierwszy wyraz nazwy producenta był tokenem marki. */
-const IDENTITY_CLOSURE_GENERIC_WORDS = ['solar', 'energy', 'power', 'sklep', 'invest'];
 
 /** @return array<string, ?string> */
 function identity_closure_parse_args(array $argv): array
@@ -78,115 +54,59 @@ function identity_closure_parse_args(array $argv): array
 }
 
 /**
- * Słownik tokenów marek z nazw producentów dostawcy (pełna fraza + pierwszy wyraz >= 3 znaki, nie ogólny).
- *
+ * Reguły dostawcy (etykiety dystrybutorów, tokeny specyfikacji, marki spoza mapy, prefiksy linii) żyją WYŁĄCZNIE
+ * w JelonekPvIdentityProfile (run B+C: jedno źródło reguł produkcyjnych). Funkcje niżej to cienkie delegacje
+ * zachowujące interfejs tego raportu offline.
+ */
+const IDENTITY_CLOSURE_SPEC_TOKEN = JelonekPvIdentityProfile::SPEC_TOKEN;
+
+/**
  * @param array<string, string> $producers
  * @return array<int, string>
  */
 function identity_closure_brand_words(array $producers): array
 {
-    $w = [];
-    foreach ($producers as $name) {
-        $n = mb_strtolower(trim($name), 'UTF-8');
-        if ($n === '' || in_array($n, IDENTITY_CLOSURE_NOT_BRANDS, true)) {
-            continue;
-        }
-        $w[$n] = true;
-        $first = (string) (preg_split('/\s+/u', $n)[0] ?? '');
-        if (mb_strlen($first, 'UTF-8') >= 3 && !in_array($first, IDENTITY_CLOSURE_GENERIC_WORDS, true)) {
-            $w[$first] = true;
-        }
-    }
-    foreach (IDENTITY_CLOSURE_EXTRA_BRANDS as $b) {
-        $w[$b] = true;
-    }
-    $out = array_keys($w);
-    sort($out, SORT_STRING);
-
-    return $out;
+    return JelonekPvIdentityProfile::brandWords($producers);
 }
 
-/** Etykieta producenta dostawcy to dystrybutor / linia montażowa, nie marka urządzenia (wejście klasyfikatora). */
 function identity_closure_is_distributor(?string $label): bool
 {
-    return $label !== null && in_array(mb_strtolower(trim($label), 'UTF-8'), IDENTITY_CLOSURE_NOT_BRANDS, true);
+    return JelonekPvIdentityProfile::isDistributor($label);
 }
 
 function identity_closure_supplier_line(string $name): bool
 {
-    $n = preg_replace('/^\s*(NOWY\s*-\s*)?\[?/iu', '', $name) ?? $name;
-    $first = strtoupper((string) (preg_split('/[\s\]"]+/u', trim($n))[0] ?? ''));
-
-    return in_array($first, IDENTITY_CLOSURE_SUPPLIER_LINE_PREFIXES, true);
+    return JelonekPvIdentityProfile::supplierLine($name);
 }
 
 /** @param array<int, string> $brandWords */
 function identity_closure_brand_hit(string $name, array $brandWords): bool
 {
-    $n = mb_strtolower($name, 'UTF-8');
-    foreach ($brandWords as $b) {
-        if (preg_match('/(?<![\p{L}\p{N}])' . preg_quote($b, '/') . '(?![\p{L}\p{N}])/u', $n) === 1) {
-            return true;
-        }
-    }
-
-    return false;
+    return JelonekPvIdentityProfile::brandHit($name, $brandWords);
 }
 
 /**
- * Kody-kandydaci z NAZWY (name_token): dopasowywalne, nie wymiar, nie token specyfikacji, bez odwołań kompatybilności
- * i końcówek kodów ze spacją — ta sama dyscyplina co dry-run producenta. SKU dostawcy (local_sku) NIE jest tu liczony:
- * SKU dostawcy to kandydat jak każdy inny, ale nie przesądza klasy (podawany osobno jako supplier_sku).
- *
  * @param array<int, array<string, mixed>> $cands
  * @return array<int, string>
  */
 function identity_closure_codes(string $name, array $cands): array
 {
-    $drop = array_fill_keys(array_merge(IdentityNameGuards::compatReferenced($name, $cands), IdentityNameGuards::partialSpacedCodes($name, $cands)), true);
-    $out = [];
-    foreach ($cands as $c) {
-        $k = (string) $c['candidate_key'];
-        if ($c['candidate_source'] !== 'name_token' || $c['rejection_reason'] !== null || !PdfCodeMatcher::isMatchableKey($k)
-            || isset($drop[$k]) || preg_match(IDENTITY_CLOSURE_SPEC_TOKEN, $k) === 1) {
-            continue;
-        }
-        $out[$k] = true;
-    }
-
-    return array_keys($out);
+    return JelonekPvIdentityProfile::codes($name, $cands);
 }
 
 /**
- * Klucze kandydatów, z którymi może się wiązać evidence: wszystkie źródła poza name_token odrzuconymi przez strażników
- * nazwy — ten sam filtr co `$candidatesOf` w dry-run producenta.
- *
  * @param array<int, array<string, mixed>> $cands
  * @return array<int, string>
  */
 function identity_closure_bindable_keys(string $name, array $cands): array
 {
-    $drop = array_fill_keys(array_merge(IdentityNameGuards::compatReferenced($name, $cands), IdentityNameGuards::partialSpacedCodes($name, $cands)), true);
-    $out = [];
-    foreach ($cands as $c) {
-        if ($c['candidate_source'] !== 'name_token' || !isset($drop[$c['candidate_key']])) {
-            $out[] = (string) $c['candidate_key'];
-        }
-    }
-
-    return $out;
+    return JelonekPvIdentityProfile::bindableKeys($name, $cands);
 }
 
 /** @param array<int, array<string, mixed>> $cands */
 function identity_closure_supplier_sku(array $cands): ?string
 {
-    foreach ($cands as $c) {
-        if ($c['candidate_source'] === 'local_sku') {
-            return (string) $c['candidate_code'];
-        }
-    }
-
-    return null;
+    return JelonekPvIdentityProfile::supplierSku($cands);
 }
 
 /**

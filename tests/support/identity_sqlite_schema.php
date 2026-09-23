@@ -49,8 +49,14 @@ function identity_sqlite_schema(): PDO
         UNIQUE (supplier_id, source_product_ref), UNIQUE (product_id),
         CHECK ((verification_status = 'PENDING') = (last_evaluation_id IS NULL)))");
 
+    // sys_sync_runs: kolumny jak LIVE (information_schema 2026-09-23); FK fk_ev_run jak w 001.
+    $pdo->exec("CREATE TABLE sys_sync_runs (
+        id INTEGER PRIMARY KEY, cycle_id INTEGER, source TEXT NOT NULL, entity TEXT NOT NULL, started_at TEXT NOT NULL,
+        finished_at TEXT, status TEXT NOT NULL, pages_total INTEGER, items_seen INTEGER, distinct_seen INTEGER,
+        meta TEXT CHECK (meta IS NULL OR json_valid(meta)))");
+
     $pdo->exec("CREATE TABLE product_identity_evaluations (
-        id INTEGER PRIMARY KEY, identity_id INTEGER NOT NULL REFERENCES product_identity(id), run_id INTEGER,
+        id INTEGER PRIMARY KEY, identity_id INTEGER NOT NULL REFERENCES product_identity(id), run_id INTEGER REFERENCES sys_sync_runs(id),
         run_state TEXT NOT NULL CHECK (run_state IN ('DONE','FAILED')), fail_reason TEXT,
         triage TEXT NOT NULL CHECK (triage IN ('NEW','CHANGED','REVERIFY','IDENTITY_MISSING')),
         trigger_ref TEXT NOT NULL DEFAULT '', identity_fingerprint TEXT NOT NULL, rules_version TEXT NOT NULL,

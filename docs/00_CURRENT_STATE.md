@@ -6,10 +6,13 @@ Solarli — system sprzedażowo-integracyjny dla dropshippingu w fotowoltaice.
 
 ## Ostatnia aktualizacja
 
-`2026-09-23` (sekcja C: Product identity — ścieżka PDF-first działa READ-ONLY:
-discovery załączników Shopera + pobranie PDF + ekstrakcja, PUSHED w `90fffc5`;
-fallback oficjalnych dokumentów producenta — dry-run na realnych danych; LIVE pilot
-3478 WYKONANY (1 głowa ACCEPTED, decyzja operatora); reszta bez zmian)
+`2026-09-23` (sekcja C: Product identity — closure `322024` PUSHED w `1cfc484`;
+PRODUCTION WORKFLOW MPN (run B+C: runner NEW-only, profil dostawcy, kolejka operatora)
+LOCAL — niezacommitowany, NOT DEPLOYED, review PASS, pilot READ-ONLY zgodny z closure;
+reszta bez zmian)
+
+Wcześniej tego dnia: ścieżka PDF-first READ-ONLY PUSHED w `90fffc5`; fallback producenta
+w dry-run; LIVE pilot 3478 WYKONANY (1 głowa ACCEPTED, decyzja operatora).
 
 Poprzednio `2026-09-22` (pilot core PUSHED w `eed4691`; TARGET PDF-first).
 
@@ -90,14 +93,19 @@ Trzy zasady użycia:
 >                      Pokrycie PDF u dostawcy (322024): 76/591 produktow. Fallback
 >                      oficjalnych dokumentow producenta PUSHED (a960b0e ==
 >                      origin/main). CLOSURE 322024 (2026-09-23, dry-run + raport
->                      offline, kod LOKALNY pod bramka commit): 591/591
+>                      offline, PUSHED 1cfc484 == origin/main): 591/591
 >                      sklasyfikowane — VERIFIED_MANUFACTURER_MPN 36,
 >                      OPERATOR_SET_CODE 294, NO_MPN_CANDIDATE 10,
 >                      BUSINESS_DECISION_REQUIRED 32, REVIEW 219, UNKNOWN 0;
->                      0 znanych false-positive. Brak nadal: AutoAcceptPolicy,
->                      zapis evidence automatycznego (bramka), decyzje operatora z
->                      kolejki, konsument accepted_code w generatorze. Szczegoly:
->                      sekcja C, "Product identity — CURRENT vs TARGET".
+>                      0 znanych false-positive.
+>                      PRODUCTION WORKFLOW (run B+C, 2026-09-23): LOCAL, NIE
+>                      commit, NIE DEPLOYED — runner NEW-only + wrapper weekly,
+>                      profil jelonek_pv (322024), kolejka operatora CSV;
+>                      review 5x PASS; pilot READ-ONLY = closure 1:1. Brak nadal:
+>                      AutoAcceptPolicy (swiadomie), deploy + pdftotext na
+>                      hostingu, backfill, cron w dPanel, konsument accepted_code
+>                      w generatorze. Szczegoly: sekcja C, "Product identity —
+>                      PRODUCTION WORKFLOW (run B+C)".
 > ```
 >
 > **Sekcje poniżej opisują stan sprzed `2026-08-22` i NIE zostały tym wpisem
@@ -870,7 +878,7 @@ FALLBACK PRODUCENTA (PUSHED a960b0e; rejestr +2 dokumenty Deye LOKALNIE)
                                 JKM425-450N-54HL4R-BDB-F3-EN), Trina / LONGi 0
                                 (brak dokumentow w rejestrze = NO_OFFICIAL_DOCUMENT)
 
-CLOSURE 322024 (2026-09-23, kod LOKALNY pod bramka commit, raport OFFLINE)
+CLOSURE 322024 (2026-09-23, PUSHED 1cfc484 == origin/main, raport OFFLINE)
   IdentityClosureClassifier     PURE: 6 klas + akcja operatora + grupa A-F
   identity_closure_queue.php    wejscie: eksport products, mapa producentow,
                                 evidence z dry-run (--evidence-out); VERIFIED tylko
@@ -905,6 +913,83 @@ PDF-only nie wystarcza dla pełnego katalogu (76/591), a fallback producenta pok
 dziś produkty, których nazwa zawiera pełny kod modelu. Reszta `322024` jest
 w kolejce operatora (closure wyżej): osprzęt własny / dystrybutorski do nadania
 kodu własnego, zestawy do decyzji biznesowej, marki do weryfikacji producenta.
+
+### Product identity — PRODUCTION WORKFLOW (run B+C)
+
+`zweryfikowano: 2026-09-23` — odczyt LIVE kodu (working tree na `1cfc484`), testy lokalne,
+LIVE DB read-only (konto `xeto7t_cloude`), SSH read-only (`solarli-host`, tylko wersje).
+
+**Status (CLAUDE.md §9) — nie przesadzać:**
+
+```
+CURRENT (PUSHED)   do 1cfc484: silnik, PDF-first dry-run, fallback producenta, closure 322024
+LOCAL B+C          working tree, NIE commit, NIE push (task MPN-PRODUCTION-WORKFLOW-BC):
+                   production workflow gotowy w kodzie, review PASS, testy PASS, pilot RO PASS
+NOT DEPLOYED       nic z B+C nie jest na hostingu; cron nie istnieje; LIVE DB bez zmian
+                   (1 glowa: 3478 ACCEPTED, stara etykieta regul)
+TARGET/HUMAN_GATE  commit -> push -> pdftotext na hostingu -> config['identity'] -> deploy
+                   -> backfill (--apply) -> cron weekly w dPanel -> smoke
+```
+
+**Co jest w kodzie (LOCAL B+C):**
+
+```
+rdzen generyczny  lib/identity/IdentityProfile.php (granica rdzen <-> dostawca/branza),
+                  IdentityProductProcessor (1 produkt: kandydaci -> zrodla w kolejnosci
+                  profilu -> klasyfikacja -> wejscie publishera; ZERO DB/AI/akceptacji),
+                  IdentityQueueClass (klasa kolejki -> reason_code / suggested_action
+                  w ISTNIEJACYCH kolumnach), runner/IdentityMpnRunner (przebieg),
+                  repo/SqlIdentityNewProductSelector, SqlManufacturerAliasReader (M1:
+                  registry_hash z manufacturer_aliases; pusta = EMPTY, jak pilot),
+                  SqlIdentityQueue (eksport + decyzje WYLACZNIE przez DecisionWriter)
+adapter           lib/identity/adapter/JelonekPvIdentityProfile (cala wiedza dostawcy:
+                  etykiety dystrybutorow Jelonek + DB Invest, prefiksy linii, marki,
+                  tokeny specyfikacji, zakres 322024, zrodla: zalaczniki Shoper ->
+                  datasheety producenta), IdentityClosureClassifier (przeniesiony z rdzenia)
+evidence          DocumentFetchOutcome (przejsciowy vs staly), IdentitySourceHaltedException
+wejscia           cron/identity_mpn_run.php (dry-run domyslnie; --apply; --limit;
+                  --maintenance=reverify --product-ids=... WYLACZNIE jawnie),
+                  scripts/cron/identity_mpn_weekly_apply.sh (--apply --limit=100
+                  --profile=jelonek_pv; NIGDY maintenance),
+                  scripts/manual/identity_queue_export.php / identity_queue_apply.php
+rules_version     cand-v3|dec-v3|brand-v1|pdfnorm-v2|host-v3 (w kodzie; w bazie nadal
+                  tylko glowa 3478 ze stara etykieta — zwykly przebieg jej NIE rusza)
+schema            ZERO migracji (istniejace 001..003 + sys_sync_runs + fk_ev_run)
+```
+
+**Weekly = wyłącznie NEW:** `present` + zakres profilu + (brak `product_identity` albo
+`PENDING` bez oceny); najpierw nigdy nieprzetworzone, potem PENDING-retry; limit 100.
+Produkty z oceną (REVIEW / UNKNOWN / ACCEPTED / NO_MPN / REJECTED) — także CHANGED i
+REVERIFY — wracają WYŁĄCZNIE trybem maintenance. Błąd przejściowy (429 / WAF / 403 / 503 /
+5xx / timeout / sieć / pdftotext / niepełny listing) = brak publikacji, produkt zostaje NEW.
+ZERO AutoAccept: VERIFIED to `REVIEW` z sugestią `ACCEPT_CANDIDATE`; decyzję podejmuje operator.
+
+**Pilot READ-ONLY (`2026-09-23`, eksport LIVE kontem read-only, snapshot SQLite poza repo,
+GET wyłącznie oficjalnych datasheetów, BEZ API Shopera — `config.php` poza zasięgiem sesji AI):**
+
+```
+selektor NEW (322024)     587 = 588 present - 3478 (pominiety); pierwsze okno = 100
+regresja vs closure       36 / 294 / 10 / 32 / 219 / 0 = 591, roznice per produkt 0,
+                          retry 0, dokumenty 20/20 OK (na finalnym kodzie po poprawkach)
+po backfillu (symulacja)  587 opublikowanych lokalnie -> kolejny weekly wybiera 0;
+                          + 1 hipotetyczny nowy produkt -> wybiera dokladnie 1
+NIE wykonano              sciezka zalacznikow Shopera na LIVE (wymaga API z config.php);
+                          byla sprawdzona dry-runem 90fffc5 (50 produktow, 1 FOUND)
+```
+
+**Hosting (SSH read-only, `2026-09-23`):** `php82` 8.2.33 i `php83` 8.3.33 — `intl`, `curl`,
+`pdo_mysql` obecne; `proc_open` dostępne; `/usr/bin/php82` istnieje (domyślny `PHP_BIN`
+wrapperów). **`pdftotext` NIEDOSTĘPNY** (brak w PATH i typowych lokalizacjach) — bloker
+deployu (bez niego źródła PDF dają błąd przejściowy i nic nie jest publikowane).
+
+**Review (run B+C):** architecture / test / security PASS WITH NON-BLOCKING; code i db-data
+CHANGES REQUIRED -> poprawki (głodzenie selektora przez PENDING-retry; seria błędów STAŁYCH
+zatrzymywała źródło; utrata połączenia przy `wait_timeout` 600 s) -> targeted re-review PASS.
+Na pytanie „czy nowy dostawca / branża wymaga zmian DB / runnera / kolejki / decyzji":
+**NIE** — nowy profil + konfiguracja (test: zabawkowy profil opon przez ten sam runner).
+Znane granice (NON-BLOCKING): zakres = `products.allegro_category_id`; `rules_version`
+globalne (reguły profilu bez własnej wersji); brak limitu prób retry (sygnał:
+`oldest_pending`, exit 3); dwie listy „to nie producent" (rejestr JSON vs profil).
 
 **R1 (traceability VALIDATION 282) — CLOSED `2026-09-19`** przez recovered
 independent review evidence. Rekord canonical: podsekcja niżej. R1 nie blokował

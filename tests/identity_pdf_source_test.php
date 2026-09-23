@@ -298,6 +298,17 @@ $calls = [];
 $src = new ShoperAttachmentPdfSource($eight, 'https://' . HOST, $seq(['HTTP_NOT_200', 'HTTP_NOT_200', 'HTTP_NOT_200']), $extract, $sleep, 0, 5);
 sprawdz('A16 3 nieudane pobrania z rzędu -> CONSECUTIVE_FAILURES, zero kolejnych requestów', $haltMsg($src, 100) !== ''
     && $src->halted() === 'CONSECUTIVE_FAILURES' && count($calls) === 3 && $haltMsg($src, 200) !== '' && count($calls) === 3);
+// run B+C (review kodu REQUIRED 2): 404 / nie-PDF = błąd dokumentu (host odpowiedział) — nie zatrzymuje źródła
+$calls = [];
+$gone = static function (string $url) use (&$calls): array {
+    $calls[] = $url;
+
+    return ['status' => count($calls) % 2 === 0 ? 'NOT_PDF_MAGIC' : 'HTTP_NOT_200', 'http_code' => count($calls) % 2 === 0 ? 200 : 404,
+        'bytes' => null, 'sha256' => null, 'size' => 0];
+};
+$src = new ShoperAttachmentPdfSource($eight, 'https://' . HOST, $gone, $extract, $sleep, 0, 5);
+sprawdz('A16b 5 x (404 / nie-PDF) -> źródło NIE zatrzymane, 5 dokumentów bez tekstu, kolejny produkt sprawdzany', $haltMsg($src, 100) === ''
+    && $src->halted() === null && count($calls) === 5 && $haltMsg($src, 200) === '' && count($calls) === 6);
 $calls = [];
 $src = new ShoperAttachmentPdfSource($eight, 'https://' . HOST, $seq(['HTTP_NOT_200', 'HTTP_NOT_200', 'OK', 'HTTP_NOT_200', 'HTTP_NOT_200']),
     $extract, $sleep, 0, 5);

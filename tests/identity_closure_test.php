@@ -64,7 +64,7 @@ sprawdz('K17 każda klasa z listy CLASSES', count(IdentityClosureClassifier::CLA
 sprawdz('K18 prefiks linii (CLI) rozpoznany także w `[KG-DPH 4X3 "L"]` i `NOWY - EMS`, nie w środku nazwy', identity_closure_supplier_line('[KG-DPH 4X3 "L"] KG Stół')
     && identity_closure_supplier_line('NOWY - EMS Profil') && !identity_closure_supplier_line('Klema EMS'));
 sprawdz('K19 lib nie zna prefiksów linii dostawcy (review architektury)', !method_exists(IdentityClosureClassifier::class, 'hasSupplierLinePrefix')
-    && !str_contains((string) file_get_contents(__DIR__ . '/../lib/identity/IdentityClosureClassifier.php'), 'CARPORT'));
+    && !str_contains((string) file_get_contents(__DIR__ . '/../lib/identity/adapter/IdentityClosureClassifier.php'), 'CARPORT'));
 
 echo "== grupy A-F produktów bez producenta\n";
 foreach ([

@@ -2,9 +2,11 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/PdfEvidenceSource.php';
+require_once __DIR__ . '/IdentitySourceHaltedException.php';
+require_once __DIR__ . '/DocumentFetchOutcome.php';
 
 /** Źródło zatrzymane (429 / strona WAF) — każde kolejne wywołanie rzuca, zero dalszych requestów. */
-final class ShoperAttachmentSourceHaltedException extends RuntimeException
+final class ShoperAttachmentSourceHaltedException extends IdentitySourceHaltedException
 {
 }
 
@@ -21,8 +23,9 @@ final class ShoperAttachmentSourceHaltedException extends RuntimeException
  *            = plik pominięty (FILE_NAME_UNEXPECTED), nie zgadujemy URL.
  * WIĄZANIE   pobrane bajty muszą mieć %PDF- (fetcher) ORAZ rozmiar == file_size z API (gdy API go podało)
  *            — inaczej dokument bez tekstu (SIZE_MISMATCH), a nie dowód.
- * STOP       RATE_LIMITED / BLOCKED_HTML / FORBIDDEN (403) albo MAX_CONSECUTIVE_FAILURES kolejnych nieudanych
- *            pobrań (np. WAF z innym kodem) -> źródło zatrzymane: to i każde następne wywołanie rzuca
+ * STOP       RATE_LIMITED / BLOCKED_HTML / FORBIDDEN (403) albo MAX_CONSECUTIVE_FAILURES kolejnych AWARII HOSTA
+ *            (sieć / timeout / 5xx — DocumentFetchOutcome::isHostFailure; 404 / nie-PDF to błąd dokumentu i zeruje
+ *            serię) -> źródło zatrzymane: to i każde następne wywołanie rzuca
  *            ShoperAttachmentSourceHaltedException (batch oznaczy ERROR), zero kolejnych requestów.
  * THROTTLE   przerwa $throttleMs przed każdym pobraniem poza pierwszym.
  *
@@ -141,8 +144,11 @@ final class ShoperAttachmentPdfSource implements PdfEvidenceSource
             $doc = [
                 'source_type' => self::SOURCE_TYPE, 'source_url' => $url, 'final_url' => $url, 'document_hash' => null,
                 'is_official_source' => null, 'extraction_method' => self::EXTRACTION_METHOD, 'text' => '',
+                // status pobrania/ekstrakcji (bez treści): rdzeń odróżnia błąd przejściowy od stałego
+                'fetch_status' => $entry['fetch'], 'http_code' => $entry['http_code'], 'extract_status' => null,
             ];
-            $this->consecutiveFailures = $entry['fetch'] === 'OK' ? 0 : $this->consecutiveFailures + 1;
+            // seria liczy wyłącznie awarie HOSTA (sieć / 5xx); błąd dokumentu (404, nie-PDF...) = host odpowiedział -> reset
+            $this->consecutiveFailures = DocumentFetchOutcome::isHostFailure($entry['fetch'], $entry['http_code']) ? $this->consecutiveFailures + 1 : 0;
             if (in_array($entry['fetch'], self::HALT_STATUSES, true) || $this->consecutiveFailures >= self::MAX_CONSECUTIVE_FAILURES) {
                 $this->halted = in_array($entry['fetch'], self::HALT_STATUSES, true) ? $entry['fetch'] : 'CONSECUTIVE_FAILURES';
                 $this->log[] = $entry;
@@ -152,11 +158,13 @@ final class ShoperAttachmentPdfSource implements PdfEvidenceSource
                 $apiSize = $f['file_size'] ?? null;
                 if ($apiSize !== null && (int) $apiSize !== $entry['size']) {
                     $entry['fetch'] = 'SIZE_MISMATCH';
+                    $doc['fetch_status'] = 'SIZE_MISMATCH';
                 } else {
                     $entry['sha256'] = (string) $r['sha256'];
                     $doc['document_hash'] = $entry['sha256'];
                     $x = ($this->extract)((string) $r['bytes']);
                     $entry['extract'] = $x['status'];
+                    $doc['extract_status'] = (string) $x['status'];
                     if (is_string($x['text'])) {
                         $doc['text'] = $x['text'];
                         $entry['text_bytes'] = strlen(trim($x['text'])); // bez białych znaków na brzegach

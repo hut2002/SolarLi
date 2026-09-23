@@ -149,7 +149,8 @@ echo "C. IdentityRulesVersion\n";
 $rv = IdentityRulesVersion::current();
 sprawdz('format cand|dec|brand|pdfnorm|host', (bool) preg_match('/^cand-v\d+\|dec-v\d+\|brand-v\d+\|pdfnorm-v\d+\|host-v\d+$/', $rv), $rv);
 sprawdz('generator_version = czlon cand', IdentityRulesVersion::generatorVersion() === IdentityRulesVersion::CANDIDATE_RULES);
-sprawdz('trust_rule_version = host-v2 (pelny PSL, v4 7.3)', IdentityRulesVersion::trustRuleVersion() === 'host-v2');
+sprawdz('trust_rule_version = host-v3 (rejestr zweryfikowanych domen producentow)', IdentityRulesVersion::trustRuleVersion() === 'host-v3');
+sprawdz('rules_version produkcyjne = cand-v3|dec-v3|brand-v1|pdfnorm-v2|host-v3 (run B+C)', $rv === 'cand-v3|dec-v3|brand-v1|pdfnorm-v2|host-v3', $rv);
 sprawdz('current() sklada dokladnie 5 stalych w kolejnosci cand|dec|brand|pdfnorm|host',
     $rv === IdentityRulesVersion::CANDIDATE_RULES . '|' . IdentityRulesVersion::DECISION_RULES . '|' . IdentityRulesVersion::BRAND_RULES . '|' . IdentityRulesVersion::PDFNORM_RULES . '|' . IdentityRulesVersion::HOST_RULES);
 

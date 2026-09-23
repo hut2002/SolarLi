@@ -45,6 +45,7 @@ require_once __DIR__ . '/../../lib/identity/evidence/ManufacturerRegistry.php';
 require_once __DIR__ . '/../../lib/identity/evidence/OfficialManufacturerPdfSource.php';
 require_once __DIR__ . '/../../lib/identity/evidence/PdfHttpFetcher.php';
 require_once __DIR__ . '/../../lib/identity/evidence/PdftotextExtractor.php';
+require_once __DIR__ . '/../../lib/identity/adapter/JelonekPvIdentityProfile.php';
 
 const IDENTITY_MFR_FLAGS = [
     'confirm-live' => false, 'category' => true, 'limit' => true, 'product-ids' => true, 'pdftotext' => true,
@@ -168,21 +169,11 @@ function identity_mfr_load_products(string $path): array
 function identity_mfr_load_producers(string $path): array
 {
     $v = identity_mfr_read_json($path, 'producers-map-file');
-    $map = is_array($v) ? ($v['map'] ?? null) : null;
-    if (!is_array($map) || $map === [] || array_is_list($map)) {
+    try {
+        return JelonekPvIdentityProfile::producersFromMap($v);
+    } catch (InvalidArgumentException $e) {
         throw new InvalidArgumentException("--producers-map-file: brak obiektu 'map'");
     }
-    $out = [];
-    foreach ($map as $id => $name) {
-        if (is_array($name)) {
-            $name = $name['name'] ?? null;
-        }
-        if (preg_match('/^\d{1,10}\z/', (string) $id) === 1 && is_string($name) && trim($name) !== '') {
-            $out[(string) $id] = $name;
-        }
-    }
-
-    return $out;
 }
 
 /**
@@ -194,23 +185,8 @@ function identity_mfr_load_producers(string $path): array
  */
 function identity_mfr_classify(array $row, array $producers, ManufacturerRegistry $reg): array
 {
-    $raw = is_string($row['raw_json'] ?? null) ? json_decode($row['raw_json'], true) : ($row['raw_json'] ?? null);
-    $name = is_array($raw) ? (string) ($raw['translations']['pl_PL']['name'] ?? '') : '';
-    $pid = is_array($raw) ? (string) ($raw['producer_id'] ?? '') : '';
-    $label = $producers[$pid] ?? null;
-    $base = ['name' => $name, 'label' => $label, 'key' => null, 'via' => null, 'reason' => null];
-    if (IdentityNameGuards::isKit($name)) {
-        return ['class' => 'BUSINESS_DECISION_REQUIRED'] + $base;
-    }
-    $res = $reg->resolve($label, $name);
-    if ($res['key'] === null) {
-        return ['class' => $res['reason'] === 'NOT_IN_REGISTRY' ? 'NOT_IN_REGISTRY' : 'NO_MANUFACTURER', 'reason' => $res['reason']] + $base;
-    }
-    if ($reg->documents($res['key']) === []) {
-        return ['class' => 'NO_OFFICIAL_DOCUMENT', 'key' => $res['key'], 'via' => $res['via']] + $base;
-    }
-
-    return ['class' => 'BATCH', 'key' => $res['key'], 'via' => $res['via']] + $base;
+    // jedno źródło reguły produkcyjnej (run B+C): profil dostawcy
+    return JelonekPvIdentityProfile::classifyManufacturer($row, $producers, $reg);
 }
 
 /**

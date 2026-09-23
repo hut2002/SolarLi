@@ -1,7 +1,12 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../IdentityQueueClass.php';
+
 /**
+ * WARSTWA ADAPTERA (domena PV): słowa osprzętu PV, urządzenia (panel/falownik/magazyn) — heurystyka profilu
+ * JelonekPvIdentityProfile, nie rdzeń. Klasy i ich mapowanie na pola oceny: rdzeń IdentityQueueClass (generyczny).
+ *
  * Klasyfikacja ZAMKNIĘCIA kategorii (np. Allegro 322024): każdy produkt dostaje DOKŁADNIE jedną klasę i jedną
  * sugerowaną akcję operatora. PURE (zero DB / sieci / zegara). To jest kolejka decyzji dla operatora, NIE decyzja:
  * nic tu nie akceptuje MPN, nie nadaje kodów i nie ustawia NO_MPN.
@@ -24,13 +29,13 @@ declare(strict_types=1);
  */
 final class IdentityClosureClassifier
 {
-    public const VERIFIED = 'VERIFIED_MANUFACTURER_MPN';
-    public const OPERATOR_SET_CODE = 'OPERATOR_SET_CODE';
-    public const NO_MPN_CANDIDATE = 'NO_MPN_CANDIDATE';
-    public const BUSINESS = 'BUSINESS_DECISION_REQUIRED';
-    public const REVIEW = 'REVIEW';
-    public const UNKNOWN = 'UNKNOWN';
-    public const CLASSES = [self::VERIFIED, self::OPERATOR_SET_CODE, self::NO_MPN_CANDIDATE, self::BUSINESS, self::REVIEW, self::UNKNOWN];
+    public const VERIFIED = IdentityQueueClass::VERIFIED;
+    public const OPERATOR_SET_CODE = IdentityQueueClass::OPERATOR_SET_CODE;
+    public const NO_MPN_CANDIDATE = IdentityQueueClass::NO_MPN_CANDIDATE;
+    public const BUSINESS = IdentityQueueClass::BUSINESS;
+    public const REVIEW = IdentityQueueClass::REVIEW;
+    public const UNKNOWN = IdentityQueueClass::UNKNOWN;
+    public const CLASSES = IdentityQueueClass::CLASSES;
 
     /** Rdzenie słów typu osprzętu / materiału montażowego i instalacyjnego (lowercase, początek słowa). */
     private const COMMODITY_WORDS = [

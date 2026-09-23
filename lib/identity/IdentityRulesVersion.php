@@ -8,19 +8,25 @@ declare(strict_types=1);
  * członu -> triage REVERIFY 'rules' (predykat 3(a)) i supersede decyzji ACTIVE
  * (v4.1 3.5). Reguły są kodem, nie danymi w DB.
  *
- * Wartości startowe: cand-v2 / dec-v2 = wersje reguł, którymi wykonano
- * VALIDATION 282 (raport 20260911-080123, harness cand-v2/dec-v2); brand-v1 = v1 §5.4;
- * host-v2 = pełny PSL (v4 §7.3); pdfnorm-v1 = pierwsza wersja normalizacji komórek
- * (v1 §7.2 nie numeruje — etykieta własna kodu). Etykiety identyfikują TEN kod,
- * nie harness Pythona; przed M2 (backfill głów) zmiana etykiety jest bezkosztowa.
+ * Wartości startowe (pilot 3478, 2026-09-22): cand-v2|dec-v2|brand-v1|pdfnorm-v1|host-v2.
+ * Podbicie przed pierwszym produkcyjnym zapisem (run MPN-PRODUCTION-WORKFLOW-BC, delta zmierzona w kodzie):
+ *   cand-v3    strażnicy nazwy (IdentityNameGuards: odwołania kompatybilności, końcówki kodów ze spacją,
+ *              modyfikator wariantu) odrzucają kandydatów name_token z rejection_reason — dotąd tylko dry-run;
+ *   dec-v3     C1 (906d51c): wiązanie evidence decyzji z kandydatem + allowlista FOUND/MATCH_EXACT/FOR dla ACCEPT;
+ *   brand-v1   BEZ ZMIAN: rozpoznanie marki zapisywane w bazie (resolved_manufacturer_*, evidence brand_resolution)
+ *              nadal nie istnieje; rejestr producentów służy wyłącznie wyborowi dokumentów (człon host);
+ *   pdfnorm-v2 sklejanie komórek tabel (PdfTableCellJoiner) + reguły matchera (MIN_ALNUM, FAMILY_DESIGNATOR, DIMENSION);
+ *   host-v3    rejestr zweryfikowanych domen producentów (ManufacturerRegistry, >= 2 typy sygnałów).
+ * Głowa 3478 zachowuje starą etykietę: zwykły runner wybiera wyłącznie produkty NEW, więc REVERIFY 'rules'
+ * następuje tylko w jawnym trybie maintenance (bramka operatora).
  */
 final class IdentityRulesVersion
 {
-    public const CANDIDATE_RULES = 'cand-v2';
-    public const DECISION_RULES = 'dec-v2';
+    public const CANDIDATE_RULES = 'cand-v3';
+    public const DECISION_RULES = 'dec-v3';
     public const BRAND_RULES = 'brand-v1';
-    public const PDFNORM_RULES = 'pdfnorm-v1';
-    public const HOST_RULES = 'host-v2';
+    public const PDFNORM_RULES = 'pdfnorm-v2';
+    public const HOST_RULES = 'host-v3';
 
     public static function current(): string
     {

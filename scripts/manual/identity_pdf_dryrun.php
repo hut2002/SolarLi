@@ -46,6 +46,7 @@ require_once __DIR__ . '/../../lib/identity/evidence/IdentityBatchRunner.php';
 require_once __DIR__ . '/../../lib/identity/evidence/PdfHttpFetcher.php';
 require_once __DIR__ . '/../../lib/identity/evidence/PdftotextExtractor.php';
 require_once __DIR__ . '/../../lib/identity/evidence/ShoperAttachmentPdfSource.php';
+require_once __DIR__ . '/../../lib/identity/adapter/JelonekPvIdentityProfile.php';
 
 const IDENTITY_PDF_DRYRUN_FLAGS = [
     'confirm-live' => false, 'category' => true, 'limit' => true, 'product-ids' => true, 'max-pages' => true,
@@ -142,26 +143,8 @@ function identity_pdf_dryrun_parse_args(array $argv): array
  */
 function identity_pdf_dryrun_storefront(array $rawRows): string
 {
-    $hosts = [];
-    foreach ($rawRows as $row) {
-        $d = is_string($row['data_json'] ?? null) ? json_decode($row['data_json'], true) : ($row['data_json'] ?? null);
-        foreach (is_array($d['translations'] ?? null) ? $d['translations'] : [] as $tr) {
-            $p = is_array($tr) ? ($tr['permalink'] ?? null) : null;
-            if (!is_string($p)) {
-                continue;
-            }
-            $u = parse_url($p);
-            if (!is_array($u) || ($u['scheme'] ?? '') !== 'https' || !isset($u['host'])) {
-                throw new InvalidArgumentException('permalink RAW nie jest adresem https');
-            }
-            $hosts[strtolower($u['host'])] = true;
-        }
-    }
-    if (count($hosts) !== 1) {
-        throw new InvalidArgumentException('permalinki RAW wskazują ' . count($hosts) . ' hostów (oczekiwany dokładnie 1)');
-    }
-
-    return 'https://' . array_key_first($hosts);
+    // jedno źródło reguły (run B+C): profil dostawcy
+    return JelonekPvIdentityProfile::storefrontFromRaw($rawRows);
 }
 
 /**

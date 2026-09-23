@@ -9,9 +9,12 @@ Zadania zakończone nie są tu powtarzane — stan wykonany opisuje
 
 ## Ostatnia aktualizacja
 
-`2026-09-23` (pozycja `1` TERAZ: product identity / MPN — ścieżka PDF-first
-READ-ONLY PUSHED w `90fffc5`; fallback producenta w dry-run (34/591); LIVE pilot 3478
-WYKONANY; następne kroki i bramki zaktualizowane; reszta bez zmian)
+`2026-09-23` (pozycja `1` TERAZ: product identity / MPN — closure `322024` PUSHED
+w `1cfc484`; PRODUCTION WORKFLOW (run B+C) LOCAL, review PASS, NOT DEPLOYED; kroki ETAPU D
+i lista deployu uzupełnione; reszta bez zmian)
+
+Wcześniej tego dnia: ścieżka PDF-first READ-ONLY PUSHED w `90fffc5`; fallback producenta
+w dry-run; LIVE pilot 3478 WYKONANY.
 
 Poprzednio `2026-09-22` (pilot core PUSHED w `eed4691`; TARGET PDF-first).
 
@@ -1202,12 +1205,21 @@ załączników Shopera, pobranie PDF, ekstrakcja, dry-run. **LIVE pilot WYKONANY
 (`2026-09-22`): 1 głowa `product_identity` (produkt 3478) ACCEPTED, kod
 `SUN-12K-SG05LP3-EU-SM2`, decyzja operatora, evidence = oficjalny datasheet Deye.
 Fallback oficjalnych dokumentów producenta PUSHED (`a960b0e` == `origin/main`).
-**CLOSURE `322024`** (`2026-09-23`, dry-run + raport offline, kod LOKALNY pod
-bramką commit): 591/591 produktów ma jedną klasę i akcję operatora —
+**CLOSURE `322024`** (`2026-09-23`, dry-run + raport offline, PUSHED `1cfc484` ==
+`origin/main`): 591/591 produktów ma jedną klasę i akcję operatora —
 VERIFIED_MANUFACTURER_MPN 36, OPERATOR_SET_CODE 294, NO_MPN_CANDIDATE 10,
 BUSINESS_DECISION_REQUIRED 32, REVIEW 219, UNKNOWN 0; 0 znanych false-positive.
-Kod NIE DEPLOYED; żaden automatyczny wynik nie jest zapisany w bazie. To nadal
-**nie** jest production-live pipeline.
+
+**PRODUCTION WORKFLOW (run B+C, `2026-09-23`) — LOCAL, NIE commit, NIE DEPLOYED:**
+runner NEW-only (`cron/identity_mpn_run.php` + `scripts/cron/identity_mpn_weekly_apply.sh`,
+limit 100), generyczny rdzeń + profil `jelonek_pv` (zakres 322024), kolejka operatora
+(`scripts/manual/identity_queue_export.php` / `identity_queue_apply.php`, decyzje wyłącznie
+przez `SqlIdentityDecisionWriter`), `rules_version` w kodzie `cand-v3|dec-v3|brand-v1|pdfnorm-v2|host-v3`,
+zero migracji, zero AutoAccept, zero AI w runtime. Review 5x PASS (po poprawkach), 25 suit
+identity PASS, pilot READ-ONLY = closure 1:1 (36/294/10/32/219/0), selektor LIVE 587 NEW
+(3478 pominięty). Żaden automatyczny wynik nie jest zapisany w bazie; to jeszcze **nie**
+jest production-live pipeline. Szczegóły: `docs/00_CURRENT_STATE.md`, sekcja C,
+„Product identity — PRODUCTION WORKFLOW (run B+C)”.
 
 Poprzedni status `2026-09-22`: pilot core PUSHED (`eed4691`) na SCHEMA FOUNDATION LIVE.
 
@@ -1379,15 +1391,40 @@ datasheet producenta, inne wiarygodne źródła** — tylko gdy PDF nie rozstrzy
 - [x] web fallback (manufacturer site / datasheet) — `a960b0e` PUSHED: rejestr
       zweryfikowanych domen + oficjalne datasheety (6 producentów; dry-run
       `2026-09-23`: 36/591 FOUND); zapis evidence = osobna bramka
-- [~] closure `322024` — raport offline 591/591 (kod lokalny pod bramką commit);
+- [x] closure `322024` — raport offline 591/591, PUSHED `1cfc484`;
       kolejka operatora: SET_OWN_CODE 294, CONFIRM_NO_MPN 10, DECIDE_BUNDLE 32,
       REVIEW_MPN 156, VERIFY_MANUFACTURER 63
-- [ ] rozstrzygnąć jedną listę „to nie producent": rejestr `non_manufacturer_labels`
-      ma tylko Sklep Jelonek-dystrybutor, raport closure traktuje też DB Invest Energy
-      jako dystrybutora (review) — decyzja operatora
-- [ ] decyzja `rules_version` przed pierwszym zapisem automatycznego evidence
-      (propozycja: `pdfnorm-v2` — sklejanie komórek + reguły matchera; `host-v3` —
-      rejestr zweryfikowanych domen; wpływ: głowa 3478 przejdzie REVERIFY)
+- [x] production workflow w kodzie (run B+C) — LOCAL, review PASS; `rules_version`
+      podbite w kodzie do `cand-v3|dec-v3|brand-v1|pdfnorm-v2|host-v3` (baza bez zmian)
+
+**ETAP D — kolejność, każda pozycja = osobna bramka §8:**
+
+- [ ] commit B+C (lista plików w handoffie run B+C) — potem osobno push
+- [ ] `pdftotext` na hostingu (dziś NIEDOSTĘPNY; `php82`/`php83` + `intl` OK) — decyzja:
+      instalacja przez hosting albo wgranie binarki; ścieżka -> `config['identity']['pdftotext_bin']`
+- [ ] `config.php` na hostingu: klucze `identity.pdftotext_bin`, `identity.storefront_host`
+      (kotwica hosta sklepu dostawcy) — edycja pliku z sekretami przez operatora
+- [ ] decyzja: gdzie operator uruchamia narzędzia kolejki (hosting przez SSH = wgranie
+      `scripts/manual/identity_queue_*.php`, albo stacja robocza — wtedy poświadczenia DB
+      aplikacji na stacji; patrz lista deployu niżej)
+- [ ] deploy (lista niżej) + dry-run na hostingu (`php82 cron/identity_mpn_run.php --limit=5`)
+- [ ] jednorazowy backfill = TEN SAM runner: `--apply --limit=1000` (≈587 NEW), P1/P2
+- [ ] kolejka operatora po backfillu: wsadowe `ACCEPT_CANDIDATE` dla VERIFIED (35 bez 3478),
+      decyzje SET_CODE own / MARK_NO_MPN / zestawy
+- [ ] cron weekly w dPanel -> `scripts/cron/identity_mpn_weekly_apply.sh`, dzień/godzina poza
+      oknem nocnym 06:11–07:10 (także z czasem trwania przebiegu)
+- [ ] smoke: pierwszy weekly — `sys_sync_runs` (`source='identity'`) `complete`, `meta.selected`
+      = liczba nowych produktów, brak `running` z poprzednich przebiegów
+- [ ] (opcjonalnie) 3478: REVERIFY na nowej etykiecie reguł tylko jawnie
+      (`--maintenance=reverify --product-ids=3478`) — supersede decyzji ACTIVE, ponowne ACCEPT
+- [~] jedna lista „to nie producent": decyzja operatora (run B+C) — profil `jelonek_pv`
+      traktuje Sklep Jelonek-dystrybutor ORAZ DB Invest Energy jako etykiety dystrybutora
+      (klasyfikacja kolejki); rejestr JSON `non_manufacturer_labels` (rozpoznanie producenta)
+      świadomie bez zmian — scalenie zmieniłoby rozpoznanie 50 produktów DB Invest (osobna decyzja)
+- [x] decyzja `rules_version` przed pierwszym zapisem automatycznego evidence —
+      `cand-v3|dec-v3|brand-v1|pdfnorm-v2|host-v3` (decyzja operatora, run B+C; `brand-v1`
+      bez zmian: zapisywane rozpoznanie marki nie istnieje); 3478 NIE przechodzi REVERIFY
+      w zwykłym przebiegu
 - [ ] decyzja biznesowa: zestawy (32 produkty `322024`) — własny MPN, kod własny czy NO_MPN
 - [ ] weryfikacja domen kolejnych producentów (operator_attested) — FoxESS, Dyness,
       MUST, SolaX, Felicity, AIKO, Sungrow
@@ -2191,6 +2228,19 @@ Przed każdym deployem jawnie wykluczyć:
   `2026-08-16` było **zero plików `.php`/`.sh`/`.phar` w katalogu domowym**,
   a ten katalog cicho dokłada `.sh` do zbioru domyślnie wysyłanego
 - **`tests/`**, w tym `tests/githooks_layer1_test.sh` i `tests/task_registry_test.sh`
+
+**Workflow MPN / identity (run B+C, `2026-09-23`) — jawnie DOŁĄCZYĆ do wdrażanego zbioru:**
+
+- `cron/identity_mpn_run.php` oraz cały `lib/identity/` **razem z** `lib/identity/data/manufacturer_sources.json`
+  (rejestr = allowlista hostów; brak pliku = runner kończy się błędem bez pracy)
+- `scripts/cron/identity_mpn_weekly_apply.sh` — `scripts/` jest wdrażany selektywnie, więc wrapper
+  trzeba dopisać jawnie (inaczej wpis crona w dPanel nie ma czego wołać)
+- `scripts/manual/identity_queue_export.php` / `identity_queue_apply.php` — **tylko jeśli** operator
+  zdecyduje, że kolejkę obsługuje na hostingu (oba mają bramkę CLI przed odczytem `config.php`);
+  pozostałe `scripts/manual/identity_*` (dry-runy, pilot) NIE są wdrażane
+- `config.php` na hostingu: nowe klucze `identity.pdftotext_bin`, `identity.storefront_host`
+  (wzór: `config.example.php`); wymaga binarki `pdftotext` na hostingu (dziś brak)
+- `tests/` nadal wykluczone (w tym `tests/support/identity_*`)
 
 Osobno **`deploy/`**: to katalog ŹRÓDEŁ, a nie treści do wgrania pod tą nazwą.
 `deploy/logs-deny.htaccess` instaluje się **jako `logs/.htaccess`**, nie jako
